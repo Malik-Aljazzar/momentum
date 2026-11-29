@@ -7,7 +7,7 @@ import { nav } from "../nav"
 import { bulk, moveRule, pop, showToast, trigger } from "../store"
 import { S } from "../strings"
 import {
-  FitText, Label, PixelArrowButton, SlidingText, PixelCheckbox, PixelDivider, PixelIcon, PixelInfoIcon, PxButton, PxCard, SceneBg, SegBar, Sheet, usePress,
+  FitText, Label, PixelArrowButton, PixelCheckbox, PixelDivider, PixelIcon, PixelInfoIcon, PxButton, PxCard, SceneBg, SegBar, Sheet, usePress,
 } from "../ui/components"
 import { DecayEditor, RuleEditor } from "./Editors"
 import { GroupPicker, RuleDetailSheet, SelectionAction, SelectionBar, SharePicker } from "./shared"
@@ -175,14 +175,16 @@ function RulesBanner({ st, acc, onLimitInfo }: { st: AppState; acc: boolean; onL
     <div style={{ height: 6 }} />
     {acc && !ranked ? <span class="t-body" style={{ color: "var(--muted)" }}>{s.noLimitBanner}</span>
       : acc && st.limit.cap < 1e8 ? <div class="col" style={{ cursor: "pointer" }} onClick={onLimitInfo}>
+        {/* the whole sentence stays readable on a small phone: it gets the card's full width and wraps (2 lines,
+            3 with "provisional" in German at 360 px); the "?" sits by the bar */}
+        <span class="t-body limit-left clamp-3" style={{ color: "var(--muted)", fontSize: 14, lineHeight: "18px" }}>
+          {s.limitLeft(fmt(Math.floor(st.limit.remaining)), fmt(st.limit.cap)) + (st.limit.provisional ? " · " + s.limitProvisionalShort : "")}
+        </span>
+        <div style={{ height: 6 }} />
         <div class="row" style={{ gap: 8 }}>
-          <span class="t-body ellipsis" style={{ color: "var(--muted)" }}>
-            {s.limitLeft(fmt(Math.floor(st.limit.remaining)), fmt(st.limit.cap)) + (st.limit.provisional ? " · " + s.limitProvisionalShort : "")}
-          </span>
+          <div class="grow"><SegBar fraction={st.limit.cap > 0 ? st.limit.gained / st.limit.cap : 1} segments={16} color={st.limit.remaining < 1 ? "var(--orange)" : "var(--lime)"} /></div>
           <span class="center t-block" style={{ width: 20, height: 20, borderRadius: 10, background: "rgba(255,255,255,0.15)", fontSize: 11, flex: "none" }}>?</span>
         </div>
-        <div style={{ height: 8 }} />
-        <SegBar fraction={st.limit.cap > 0 ? st.limit.gained / st.limit.cap : 1} segments={16} color={st.limit.remaining < 1 ? "var(--orange)" : "var(--lime)"} />
       </div> : <span class="t-body" style={{ color: "var(--muted)" }}>{acc ? s.accSub : s.decSub}</span>}
   </div>
 }
@@ -264,8 +266,8 @@ function RuleCard({ r, selected, onLongPress, onMove, canUp, canDown, onTap, onE
         <PixelIcon name={r.icon} size={32} />
       </div>
       <div class="col grow" style={{ marginLeft: 14 }}>
-        {/* one line: a long name slides to its end and back instead of wrapping */}
-        <SlidingText text={r.name} class="t-strong" style={{ fontSize: 17, lineHeight: "20px" }} />
+        {/* a long name wraps onto a second line (cut with "…" only after that) */}
+        <span class="t-strong rule-name clamp-2" style={{ fontSize: 17, lineHeight: "20px" }}>{r.name}</span>
         {r.origin === "group"
           // "subscribed · [group icon] name", like "subscribed · name" for people
           ? <span class="row t-small" style={{ fontSize: 12, color: "var(--cyan)", gap: 4, minWidth: 0 }}>
@@ -278,7 +280,7 @@ function RuleCard({ r, selected, onLongPress, onMove, canUp, canDown, onTap, onE
           </span>}
         {(r.idle_days ?? 0) > 0 && r.idle_paused && <span class="t-small ellipsis" style={{ fontSize: 12 }}>{s.idlePausedShort}</span>}
       </div>
-      <span class="t-block" style={{ fontSize: 20, color: acc ? "var(--lime)" : "var(--orange)" }}>{(acc ? "+" : "−") + fmtVal(r.value)}</span>
+      <span class="t-block" style={{ fontSize: 20, flex: "none", marginLeft: 8, color: acc ? "var(--lime)" : "var(--orange)" }}>{(acc ? "+" : "−") + fmtVal(r.value)}</span>
       {onMove && <div class="col" style={{ gap: 6, marginLeft: 8 }} onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()}>
         <PixelArrowButton up enabled={canUp} onClick={() => onMove(-1)} />
         <PixelArrowButton up={false} enabled={canDown} onClick={() => onMove(1)} />

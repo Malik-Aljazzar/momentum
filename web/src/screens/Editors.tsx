@@ -3,7 +3,7 @@
 import type { ComponentChildren } from "preact"
 import { createContext } from "preact"
 import { useContext, useState } from "preact/hooks"
-import { applied, catalyst, fmtVal, nextValue, parseNum } from "../format"
+import { applied, catalyst, fieldText, fmtVal, nextValue, parseNum } from "../format"
 import type { Decay, Rule } from "../model"
 import { meta, save, showToast, state } from "../store"
 import { S } from "../strings"
@@ -57,7 +57,7 @@ function GapBox({ children, onClick }: { children: ComponentChildren; onClick?: 
 }
 
 const gapText = (color: string) => ({ ...CLOZE, color, fontWeight: 600 })
-const numText = (v: number) => (v % 1 === 0 ? String(Math.trunc(v)) : String(v).replace(".", ","))
+const numText = (v: number) => fieldText(v)
 
 /** An input exactly as wide as its content (a hidden twin sets the width). */
 function AutoInput({ value, placeholder, onInput, numeric, center }: {

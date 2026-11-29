@@ -3,6 +3,7 @@ package com.momentum.app.ui
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.momentum.app.data.Rule
+import com.momentum.app.fmt
 import com.momentum.app.fmtVal
 
 enum class Lang(val code: String) { DE("de"), EN("en") }
@@ -200,7 +201,7 @@ interface Strings {
     fun nineName(key: String): String
     fun nineLore(key: String): String
     fun nineHow(key: String): String
-    fun nineUnit(key: String, n: String): String
+    fun nineUnit(key: String, n: Double): String
     val nineHolder: String
     val nineNobody: String
     fun nineMine(value: String, rank: Int): String
@@ -893,7 +894,7 @@ object De : Strings {
         "heute Nacht · Grundwert $base" + if (streak > 0) " · Strähne $streak" else ""
     override fun collectedToday(a: String, b: String) = "Heute gesammelt $a / $b"
     override fun modeHint(r: Rule) = when (r.mode) {
-        "linear" -> "linear · −${fmtVal(r.param)} pro Klick"
+        "linear" -> "linear · −${fmtVal(r.param, lang)} pro Klick"
         "exponential" -> "exponentiell · ${Math.round(r.param * 100)}% bleiben"
         else -> "konstant"
     }
@@ -1096,17 +1097,17 @@ object De : Strings {
         "clown" to "Mach die meisten Posts und Stories. Gelöschte zählen weiter, mehr als 100 am Tag gehen nicht.",
         "supercharged" to "Hol in den letzten 30 Tagen das meiste gewertete Momentum von allen.",
     )[key] ?: ""
-    override fun nineUnit(key: String, n: String) = when (key) {
-        "goat" -> "$n Momentum"
-        "larper" -> "$n Stimmen"
-        "hermes" -> "$n Meldungen"
-        "yapper" -> "$n Kommentare"
-        "charmeur" -> "$n Likes"
-        "gamemaster" -> "$n Abonnenten"
-        "veteran" -> "$n Tage"
-        "clown" -> "$n Posts"
-        "supercharged" -> "+$n in 30 Tagen"
-        else -> n
+    override fun nineUnit(key: String, n: Double) = when (key) {
+        "goat" -> "${fmt(n, lang)} Momentum"
+        "larper" -> if (n == 1.0) "1 Stimme" else "${fmt(n, lang)} Stimmen"
+        "hermes" -> if (n == 1.0) "1 Meldung" else "${fmt(n, lang)} Meldungen"
+        "yapper" -> if (n == 1.0) "1 Kommentar" else "${fmt(n, lang)} Kommentare"
+        "charmeur" -> if (n == 1.0) "1 Like" else "${fmt(n, lang)} Likes"
+        "gamemaster" -> if (n == 1.0) "1 Abonnent" else "${fmt(n, lang)} Abonnenten"
+        "veteran" -> if (n == 1.0) "1 Tag" else "${fmt(n, lang)} Tage"
+        "clown" -> if (n == 1.0) "1 Post" else "${fmt(n, lang)} Posts"
+        "supercharged" -> "+${fmt(n, lang)} in 30 Tagen"
+        else -> fmt(n, lang)
     }
     override val nineHolder = "Trägt den Titel"
     override val nineNobody = "Noch niemand"
@@ -1845,7 +1846,7 @@ object En : Strings {
         "tonight · base $base" + if (streak > 0) " · streak $streak" else ""
     override fun collectedToday(a: String, b: String) = "Collected today $a / $b"
     override fun modeHint(r: Rule) = when (r.mode) {
-        "linear" -> "linear · −${fmtVal(r.param)} per tap"
+        "linear" -> "linear · −${fmtVal(r.param, lang)} per tap"
         "exponential" -> "exponential · ${Math.round(r.param * 100)}% remain"
         else -> "constant"
     }
@@ -2044,17 +2045,17 @@ object En : Strings {
         "clown" to "Make the most posts and stories. Deleted ones still count, more than 100 a day isn't possible.",
         "supercharged" to "Gain the most ranked momentum of all in the last 30 days.",
     )[key] ?: ""
-    override fun nineUnit(key: String, n: String) = when (key) {
-        "goat" -> "$n momentum"
-        "larper" -> "$n votes"
-        "hermes" -> "$n reports"
-        "yapper" -> "$n comments"
-        "charmeur" -> "$n likes"
-        "gamemaster" -> "$n subscribers"
-        "veteran" -> "$n days"
-        "clown" -> "$n posts"
-        "supercharged" -> "+$n in 30 days"
-        else -> n
+    override fun nineUnit(key: String, n: Double) = when (key) {
+        "goat" -> "${fmt(n, lang)} momentum"
+        "larper" -> if (n == 1.0) "1 vote" else "${fmt(n, lang)} votes"
+        "hermes" -> if (n == 1.0) "1 report" else "${fmt(n, lang)} reports"
+        "yapper" -> if (n == 1.0) "1 comment" else "${fmt(n, lang)} comments"
+        "charmeur" -> if (n == 1.0) "1 like" else "${fmt(n, lang)} likes"
+        "gamemaster" -> if (n == 1.0) "1 subscriber" else "${fmt(n, lang)} subscribers"
+        "veteran" -> if (n == 1.0) "1 day" else "${fmt(n, lang)} days"
+        "clown" -> if (n == 1.0) "1 post" else "${fmt(n, lang)} posts"
+        "supercharged" -> "+${fmt(n, lang)} in 30 days"
+        else -> fmt(n, lang)
     }
     override val nineHolder = "Holds the title"
     override val nineNobody = "Nobody yet"

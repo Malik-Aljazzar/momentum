@@ -163,9 +163,11 @@ fun ContentReportSheet(vm: AppViewModel, target: ReportTarget, onBlocked: (Strin
             Text("✓ " + S.reportDone, style = T.title.copy(fontSize = 20.sp, color = Px.Lime))
             Text(S.reportDoneHint, style = T.small)
             error?.let { Text(it, style = T.small.copy(color = Px.Orange)) }
+            // "done" first and big; blocking is offered below it, smaller (it was tapped by reflex when it came first)
+            PxButton(S.done, Modifier.fillMaxWidth()) { onDismiss() }
             val owner = done.owner
             if (owner != null && !done.blocked && !blocked) {
-                PxButton(S.reportBlockToo(owner), Modifier.fillMaxWidth(), style = BtnStyle.Danger) {
+                PxButton(S.reportBlockToo(owner), Modifier.align(Alignment.CenterHorizontally), style = BtnStyle.Danger, small = true) {
                     if (!sending) scope.launch {
                         sending = true
                         try {
@@ -182,9 +184,6 @@ fun ContentReportSheet(vm: AppViewModel, target: ReportTarget, onBlocked: (Strin
                         }
                     }
                 }
-            }
-            PxButton(S.done, Modifier.fillMaxWidth(), style = if (owner != null && !done.blocked && !blocked) BtnStyle.Ghost else BtnStyle.Primary) {
-                onDismiss()
             }
         }
     }

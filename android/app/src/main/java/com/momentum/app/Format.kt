@@ -1,18 +1,33 @@
 package com.momentum.app
 
-import java.text.NumberFormat
+import com.momentum.app.ui.Lang
 import java.time.Duration
 import java.time.OffsetDateTime
-import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.math.roundToLong
 
-private val intFmt = NumberFormat.getIntegerInstance(Locale.GERMANY)
+/**
+ * The app language's way of writing numbers: German 128.200 / 12,5K, English 128,200 / 12.5K (= numberLang in
+ * web/src/format.ts). Follows the language setting: MomentumApplication sets it at start (widgets, notifications),
+ * AppViewModel.setLanguage on a change.
+ */
+@Volatile var numberLang: Lang = Lang.DE
 
+/** Digits in groups of three: 128.200 (German) / 128,200 (English). */
+private fun grouped(v: Long, lang: Lang): String {
+    val digits = if (v == Long.MIN_VALUE) "9223372036854775808" else abs(v).toString()
+    val sep = if (lang == Lang.DE) '.' else ','
+    val out = StringBuilder(if (v < 0) "-" else "")
+    digits.forEachIndexed { i, c ->
+        if (i > 0 && (digits.length - i) % 3 == 0) out.append(sep)
+        out.append(c)
+    }
+    return out.toString()
+}
 
-/** Momentum totals: whole numbers with German grouping. */
-fun fmt(n: Double): String = intFmt.format(n.roundToLong())
+/** Momentum totals: whole numbers, grouped the app language's way. */
+fun fmt(n: Double, lang: Lang = numberLang): String = grouped(n.roundToLong(), lang)
 
 /** Whole numbers only: accelerators round up, decelerators round down (same as the server). */
 fun applied(kind: String, value: Double): Double {
@@ -21,7 +36,7 @@ fun applied(kind: String, value: Double): Double {
 }
 
 /** Rule values are whole numbers (already rounded by the server or via [applied]). */
-fun fmtVal(n: Double): String = intFmt.format(n.roundToLong())
+fun fmtVal(n: Double, lang: Lang = numberLang): String = fmt(n, lang)
 
 fun signed(n: Double, f: (Double) -> String = ::fmtVal) = (if (n >= 0) "+" else "−") + f(abs(n))
 
@@ -48,15 +63,24 @@ fun nextValue(mode: String, value: Double, param: Double, min: Double): Double =
 
 fun parseNum(s: String): Double? = s.replace(',', '.').toDoubleOrNull()
 
+/** A number in an editor field: 12 · 0,9 (German) / 0.9 (English); [parseNum] reads both. */
+fun fieldText(v: Double, lang: Lang = numberLang): String =
+    if (v % 1.0 == 0.0) v.toLong().toString() else v.toString().let { if (lang == Lang.DE) it.replace('.', ',') else it }
 
-/** Big numbers shortened: 950 · 12,3K · 1,2M (whole numbers below 10,000 stay as they are). */
-fun fmtShort(n: Double): String {
+
+/** Big numbers shortened: 950 · 12,3K · 1,2M in German, 12.3K · 1.2M in English (whole numbers below 10,000 stay as they are). */
+fun fmtShort(n: Double, lang: Lang = numberLang): String {
     val a = kotlin.math.abs(n)
-    fun one(v: Double) = java.text.NumberFormat.getNumberInstance().apply { maximumFractionDigits = 1 }.format(v)
+    // at most one decimal, none for a whole number
+    fun one(v: Double): String {
+        val tenths = Math.round(abs(v) * 10)
+        val sign = if (v < 0 && tenths > 0) "-" else ""
+        return sign + grouped(tenths / 10, lang) + if (tenths % 10 != 0L) (if (lang == Lang.DE) "," else ".") + tenths % 10 else ""
+    }
     return when {
         a >= 1e9 -> one(n / 1e9) + "B"
         a >= 1e6 -> one(n / 1e6) + "M"
         a >= 1e4 -> one(n / 1e3) + "K"
-        else -> fmt(n)
+        else -> fmt(n, lang)
     }
 }

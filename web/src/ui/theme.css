@@ -56,6 +56,10 @@ img { display: block; }
   font-family: system-ui, -apple-system, sans-serif, "Apple Color Emoji", "Noto Color Emoji", "Segoe UI Emoji"; letter-spacing: 0;
 }
 .ellipsis { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+/* wraps, at most 2 / 3 lines, then "…" (Android: maxLines + TextOverflow.Ellipsis) */
+.clamp-2, .clamp-3 { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: break-word; min-width: 0; }
+.clamp-2 { -webkit-line-clamp: 2; line-clamp: 2; }
+.clamp-3 { -webkit-line-clamp: 3; line-clamp: 3; }
 
 /* layout helpers */
 .row { display: flex; flex-direction: row; align-items: center; }
@@ -77,6 +81,8 @@ img { display: block; }
 .btn.primary:active { transform: translateY(2px); box-shadow: 0 2px 0 var(--silver); }
 .btn.ghost { background: var(--faint); color: var(--text); }
 .btn.danger { background: var(--faint); color: var(--orange); }
+/* a lesser action under the main button (= PxButton(small = true) on Android) */
+.btn.small { padding: 9px 14px; font-size: 11px; }
 .btn:disabled { opacity: .5; }
 
 .icon-btn { position: relative; border-radius: 12px; padding: 10px; display: inline-flex; }

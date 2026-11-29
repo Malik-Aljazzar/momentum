@@ -11,7 +11,7 @@ const rewardsLine = (rewards: string[]) => rewards.map((r, i) => `${i + 1}. +${r
 
 export const manualDe: Manual = {
   vehicle: (_key: string, fallback: string) => fallback,
-  modeHint: (r: Rule) => r.mode === "linear" ? `linear · −${fmtVal(r.param)} pro Klick`
+  modeHint: (r: Rule) => r.mode === "linear" ? `linear · −${fmtVal(r.param, "de")} pro Klick`
     : r.mode === "exponential" ? `exponentiell · ${Math.round(r.param * 100)}% bleiben` : "konstant",
   challengeResult: (title: string, rank: number | null, reward: string) =>
     `„${title}“ ist vorbei` + (rank != null ? ` – Platz ${rank}` : "") + (reward !== "0" ? `, +${reward} Momentum.` : "."),
@@ -79,7 +79,7 @@ const VEHICLES_EN: Record<string, string> = {
 
 export const manualEn: Manual = {
   vehicle: (key: string, fallback: string) => VEHICLES_EN[key] ?? fallback,
-  modeHint: (r: Rule) => r.mode === "linear" ? `linear · −${fmtVal(r.param)} per tap`
+  modeHint: (r: Rule) => r.mode === "linear" ? `linear · −${fmtVal(r.param, "en")} per tap`
     : r.mode === "exponential" ? `exponential · ${Math.round(r.param * 100)}% remain` : "constant",
   challengeResult: (title: string, rank: number | null, reward: string) =>
     `“${title}” is over` + (rank != null ? ` – place ${rank}` : "") + (reward !== "0" ? `, +${reward} momentum.` : "."),

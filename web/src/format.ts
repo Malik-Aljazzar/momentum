@@ -1,9 +1,19 @@
 // Number and time formatting, same as android/.../Format.kt.
+import type { Lang } from "./strings/types"
 
-const intFmt = new Intl.NumberFormat("de-DE", { maximumFractionDigits: 0 })
+/**
+ * The app language's way of writing numbers: German 128.200 / 12,5K, English 128,200 / 12.5K (= numberLang in
+ * Format.kt). strings/index.ts keeps it on the chosen language.
+ */
+let numberLang: Lang = "de"
+export const setNumberLang = (l: Lang) => { numberLang = l }
 
-/** Momentum totals: whole numbers with German grouping. */
-export const fmt = (n: number) => intFmt.format(Math.round(n))
+const LOCALE: Record<Lang, string> = { de: "de-DE", en: "en-US" }
+const intFmts = { de: new Intl.NumberFormat(LOCALE.de, { maximumFractionDigits: 0 }), en: new Intl.NumberFormat(LOCALE.en, { maximumFractionDigits: 0 }) }
+const oneFmts = { de: new Intl.NumberFormat(LOCALE.de, { maximumFractionDigits: 1 }), en: new Intl.NumberFormat(LOCALE.en, { maximumFractionDigits: 1 }) }
+
+/** Momentum totals: whole numbers, grouped the app language's way. */
+export const fmt = (n: number, lang: Lang = numberLang) => intFmts[lang].format(Math.round(n))
 
 /** Rule values are whole numbers (already rounded by the server or via applied()). */
 export const fmtVal = fmt
@@ -41,13 +51,16 @@ export function parseNum(s: string): number | null {
   return s.trim() === "" || Number.isNaN(v) ? null : v
 }
 
-const oneFmt = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 })
+/** A number in an editor field: 12 · 0,9 (German) / 0.9 (English); parseNum reads both. */
+export const fieldText = (v: number, lang: Lang = numberLang) =>
+  v % 1 === 0 ? String(Math.trunc(v)) : lang === "de" ? String(v).replace(".", ",") : String(v)
 
-/** Big numbers shortened: 950 · 12,3K · 1,2M (whole numbers below 10,000 stay as they are). */
-export function fmtShort(n: number): string {
+/** Big numbers shortened: 950 · 12,3K · 1,2M in German, 12.3K · 1.2M in English (whole numbers below 10,000 stay as they are). */
+export function fmtShort(n: number, lang: Lang = numberLang): string {
   const a = Math.abs(n)
-  if (a >= 1e9) return oneFmt.format(n / 1e9) + "B"
-  if (a >= 1e6) return oneFmt.format(n / 1e6) + "M"
-  if (a >= 1e4) return oneFmt.format(n / 1e3) + "K"
-  return fmt(n)
+  const one = oneFmts[lang]
+  if (a >= 1e9) return one.format(n / 1e9) + "B"
+  if (a >= 1e6) return one.format(n / 1e6) + "M"
+  if (a >= 1e4) return one.format(n / 1e3) + "K"
+  return fmt(n, lang)
 }

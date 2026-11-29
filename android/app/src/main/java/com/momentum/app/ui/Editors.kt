@@ -132,7 +132,7 @@ private fun GapBox(onClick: (() -> Unit)? = null, content: @Composable () -> Uni
 
 private fun gapStyle(color: Color) = clozeText.copy(color = color, fontWeight = FontWeight.SemiBold)
 
-private fun numText(v: Double) = if (v % 1.0 == 0.0) v.toLong().toString() else v.toString().replace('.', ',')
+private fun numText(v: Double) = com.momentum.app.fieldText(v)
 
 /** Width of a single-line text field that exactly fits its content (no inner scrolling). */
 @Composable

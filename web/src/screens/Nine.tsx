@@ -4,7 +4,6 @@
 import { useEffect, useState } from "preact/hooks"
 import { NINE_COLORS } from "../gfx/banners"
 import { pixelScale } from "../gfx/engine"
-import { fmt } from "../format"
 import type { ElectionState, NineResponse, NineTitle, UserCard } from "../model"
 import { nav } from "../nav"
 import { nineLore, online, req, showToast, state } from "../store"
@@ -25,7 +24,7 @@ export function NineIcon({ nkey, size = 32, style }: { nkey: string; size?: numb
   }} />
 }
 
-const unit = (key: string, n: number) => S.value.nineUnit(key, fmt(n))
+const unit = (key: string, n: number) => S.value.nineUnit(key, n)
 
 /** "12 Kommentare · Platz 3 weltweit" for me, or that nothing is counted yet. */
 function Mine({ t }: { t: NineTitle }) {

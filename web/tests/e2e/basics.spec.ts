@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test"
+import { devices, expect, test } from "@playwright/test"
 import { api, longPress, mailedCode, newUser, openApp, tab } from "./helpers"
 
 test("sign up, confirm the e-mail address with the mailed code, choose a username, see the own profile", async ({ page, request }) => {
@@ -109,3 +109,59 @@ test("coming back from the Google sign-in logs in and clears the address", async
   await expect(fresh.getByText("Mit Google fortfahren")).toHaveCount(0)
   await fresh.close()
 })
+
+for (const [lang, limitText, value] of [
+  ["de", "Heute noch 12.800 von 12.800 Momentum möglich · vorläufig", "+2.500"],
+  ["en", "12,800 of 12,800 momentum left today · provisional", "+2,500"],
+] as const) {
+  test(`a 360 px phone (${lang}): the daily limit line and long rule names show in full, numbers the ${lang} way`, async ({ browser, request }) => {
+    const { token } = await newUser(request)
+    await api(request, token, "POST", "/rules", { kind: "acc", name: "Am Side-Project gearbeitet", icon: "star", mode: "constant", base: 2500 })
+    const long = "Mit dem Hund die ganz lange Runde durch den Stadtpark und am Fluss entlang zurück gelaufen"
+    await api(request, token, "POST", "/rules", { kind: "acc", name: long, icon: "star", mode: "constant", base: 50 })
+    const ctx = await browser.newContext({ ...devices["iPhone 13"], viewport: { width: 360, height: 780 },
+      baseURL: test.info().project.use.baseURL, serviceWorkers: "block" })
+    try {
+      const page = await ctx.newPage()
+      // the longest the line gets: five-digit numbers and "provisional"
+      await page.route((url) => url.pathname === "/api/state", async (route) => {
+        const res = await route.fetch()
+        const body = await res.json()
+        body.state.limit = { ...body.state.limit, cap: 12800, remaining: 12800, gained: 0, provisional: true }
+        await route.fulfill({ response: res, json: body })
+      })
+      await openApp(page, token, lang)
+      await tab(page, "rules").click()
+      const line = page.locator(".limit-left")
+      await expect(line).toHaveText(limitText)
+      const banner = await line.evaluate((el) => {
+        const card = el.closest(".banner-card")!
+        const r = el.getBoundingClientRect(), c = card.getBoundingClientRect()
+        return { cut: el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1, lines: Math.round(r.height / 18),
+          inside: r.top >= c.top && r.bottom <= c.bottom && r.left >= c.left && r.right <= c.right }
+      })
+      expect(banner).toMatchObject({ cut: false, inside: true })
+      expect(banner.lines).toBeLessThanOrEqual(3)
+
+      const card = page.locator('[data-rule="Am Side-Project gearbeitet"]')
+      await expect(card).toContainText(value)
+      const name = card.locator(".rule-name")
+      const named = await name.evaluate((el) => ({ cut: el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1,
+        height: el.getBoundingClientRect().height }))
+      expect(named.cut).toBe(false)                               // the whole name (it wraps if it must)
+      expect(named.height).toBeLessThanOrEqual(41)
+      // a very long one: two lines, then cut ("…")
+      const longName = page.locator(`[data-rule="${long}"] .rule-name`)
+      const clamped = await longName.evaluate((el) => ({ more: el.scrollHeight > el.clientHeight + 1, height: el.getBoundingClientRect().height }))
+      expect(clamped.more).toBe(true)
+      expect(clamped.height).toBeGreaterThan(30)
+      expect(clamped.height).toBeLessThanOrEqual(41)
+      // the value stays whole next to it
+      const v = await card.locator(".t-block").filter({ hasText: value }).evaluate((el) => el.scrollWidth <= el.clientWidth + 1)
+      expect(v).toBe(true)
+      await page.screenshot({ path: test.info().outputPath(`rules-360-${lang}.png`) })
+    } finally {
+      await ctx.close()
+    }
+  })
+}

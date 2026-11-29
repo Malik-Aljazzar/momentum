@@ -58,7 +58,6 @@ import com.momentum.app.data.ElectionState
 import com.momentum.app.data.NineResponse
 import com.momentum.app.data.NineTitle
 import com.momentum.app.data.UserCard
-import com.momentum.app.fmt
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -99,7 +98,7 @@ fun NineIcon(key: String, size: Dp, modifier: Modifier = Modifier) {
     }
 }
 
-private fun unit(S: Strings, key: String, n: Double) = S.nineUnit(key, fmt(n))
+private fun unit(S: Strings, key: String, n: Double) = S.nineUnit(key, n)
 
 private fun dateOf(iso: String, lang: Lang): String = runCatching {
     java.time.Instant.parse(iso).atZone(java.time.ZoneId.systemDefault()).toLocalDate()

@@ -344,6 +344,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setLanguage(l: Lang) {
+        numberLang = l
         lang = l
         prefs.language = l.code
         api.language = l.code

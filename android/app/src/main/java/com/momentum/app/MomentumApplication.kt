@@ -9,6 +9,8 @@ import com.momentum.app.ui.Fonts
 class MomentumApplication : Application() {
     override fun onCreate() {
         super.onCreate()
+        // numbers the app language's way (also in widgets and notifications, which run without a screen)
+        numberLang = if (com.momentum.app.data.Prefs(this).language == "de") com.momentum.app.ui.Lang.DE else com.momentum.app.ui.Lang.EN
         // the pixel emoji font as the fallback of the app's fonts (Android 10+)
         Fonts.init(this)
         // calls: pushes can ring before any screen is open (data/Calls.kt)

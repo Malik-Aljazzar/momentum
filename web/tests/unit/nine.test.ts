@@ -27,11 +27,30 @@ describe("the nine titles", () => {
       expect(L.nineName(k).length, k).toBeGreaterThan(2)
       expect(L.nineLore(k).length, k).toBeGreaterThan(40)
       expect(L.nineHow(k).length, k).toBeGreaterThan(15)
-      expect(L.nineUnit(k, "7")).toContain("7")
+      expect(L.nineUnit(k, 7)).toContain("7")
+      expect(L.nineUnit(k, 1), k).toContain("1")
     }
     expect(DE.nineName("goat")).toBe("GOAT")
-    expect(EN.nineUnit("yapper", "3")).toBe("3 comments")
+    expect(EN.nineUnit("yapper", 3)).toBe("3 comments")
     expect(DE.nineMine("12 Posts", 4)).toBe("Du: 12 Posts · Platz 4 weltweit")
     expect(EN.electionVotes(3, 10)).toBe("3 of 10 votes needed")
+  })
+  it("say 1 day, not 1 days - and group big numbers in their language", () => {
+    expect(EN.nineUnit("veteran", 1)).toBe("1 day")
+    expect(EN.nineUnit("veteran", 2)).toBe("2 days")
+    expect(DE.nineUnit("veteran", 1)).toBe("1 Tag")
+    expect(DE.nineUnit("veteran", 5)).toBe("5 Tage")
+    const one: Record<string, [string, string]> = {
+      larper: ["1 Stimme", "1 vote"], hermes: ["1 Meldung", "1 report"], yapper: ["1 Kommentar", "1 comment"],
+      charmeur: ["1 Like", "1 like"], gamemaster: ["1 Abonnent", "1 subscriber"], clown: ["1 Post", "1 post"],
+      goat: ["1 Momentum", "1 momentum"], supercharged: ["+1 in 30 Tagen", "+1 in 30 days"],
+    }
+    for (const [k, [de, en]] of Object.entries(one)) {
+      expect(DE.nineUnit(k, 1)).toBe(de)
+      expect(EN.nineUnit(k, 1)).toBe(en)
+    }
+    expect(EN.nineUnit("goat", 128200)).toBe("128,200 momentum")
+    expect(DE.nineUnit("goat", 128200)).toBe("128.200 Momentum")
+    expect(EN.nineUnit("supercharged", 12800)).toBe("+12,800 in 30 days")
   })
 })

@@ -39,7 +39,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
@@ -82,36 +81,6 @@ fun FitText(text: String, style: TextStyle, maxSize: TextUnit, modifier: Modifie
             s
         }
         HyperText(text, style = style.copy(fontSize = size.sp, lineHeight = (size * 1.05f).sp), maxLines = 1, softWrap = false)
-    }
-}
-
-/**
- * One line of text; when it doesn't fit, it slides to the end and back (pausing at both ends) so the
- * whole text can be read - instead of wrapping.
- */
-@Composable
-fun SlidingText(text: String, style: TextStyle, modifier: Modifier = Modifier) {
-    // a plain Layout (no BoxWithConstraints / SubcomposeLayout): the rule card measures its height
-    // with IntrinsicSize.Min, which SubcomposeLayout doesn't support (it crashed the app)
-    var over by remember(text) { androidx.compose.runtime.mutableIntStateOf(0) }
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    val shift = if (over > 0) {
-        val slideMs = (over / density.density / 40f * 1000).toInt().coerceAtLeast(600)       // ~40 dp per second
-        androidx.compose.animation.core.rememberInfiniteTransition(label = "slide").animateFloat(
-            0f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.keyframes {
-                durationMillis = 2 * slideMs + 2400
-                0f at 0; 0f at 1200; 1f at 1200 + slideMs; 1f at 2400 + slideMs; 0f at 2400 + 2 * slideMs
-            }), label = "shift")
-    } else null
-    androidx.compose.ui.layout.Layout(
-        content = { Text(text, style = style, maxLines = 1, softWrap = false) },
-        modifier = modifier.clipToBounds(),
-    ) { measurables, c ->
-        val p = measurables.first().measure(c.copy(minWidth = 0, maxWidth = androidx.compose.ui.unit.Constraints.Infinity))
-        val width = if (c.hasBoundedWidth) minOf(p.width, c.maxWidth).coerceAtLeast(c.minWidth) else p.width
-        val o = (p.width - width).coerceAtLeast(0)
-        if (o != over) over = o
-        layout(width, p.height) { p.place((-o * (shift?.value ?: 0f)).toInt(), 0) }
     }
 }
 
@@ -174,8 +143,9 @@ fun SegBar(fraction: Double, segments: Int = 20, color: Color = Px.Yellow, modif
 
 enum class BtnStyle { Primary, Ghost, Danger }
 
+/** [small]: a lesser action under the main button (less padding, smaller letters; = `.btn.small` in the PWA). */
 @Composable
-fun PxButton(text: String, modifier: Modifier = Modifier, style: BtnStyle = BtnStyle.Primary, onClick: () -> Unit) {
+fun PxButton(text: String, modifier: Modifier = Modifier, style: BtnStyle = BtnStyle.Primary, small: Boolean = false, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val primary = style == BtnStyle.Primary
@@ -189,12 +159,13 @@ fun PxButton(text: String, modifier: Modifier = Modifier, style: BtnStyle = BtnS
             .clip(RoundedCornerShape(16.dp))
             .background(if (primary) Px.Text else Px.Faint)
             .clickable(interactionSource = source, indication = null, onClick = onClick)
-            .padding(horizontal = 18.dp, vertical = 15.dp),
+            .padding(horizontal = if (small) 14.dp else 18.dp, vertical = if (small) 9.dp else 15.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text.uppercase(),
             style = T.button.copy(
+                fontSize = if (small) 11.sp else T.button.fontSize,
                 color = when (style) {
                     BtnStyle.Primary -> Color.Black
                     BtnStyle.Ghost -> Px.Text

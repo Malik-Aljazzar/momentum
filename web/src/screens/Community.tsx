@@ -21,7 +21,7 @@ import {
 } from "./shared"
 
 const rewardText = (s: Strings, c: Challenge) => c.mode === "target"
-  ? s.targetLine(fmt(c.target ?? 0), fmt(c.rewards?.[0] ?? 0)) : s.rewardsLine((c.rewards ?? []).map(fmt))
+  ? s.targetLine(fmt(c.target ?? 0), fmt(c.rewards?.[0] ?? 0)) : s.rewardsLine((c.rewards ?? []).map((r) => fmt(r)))
 
 export function ChallengeMini({ c, onClick }: { c: Challenge; onClick: () => void }) {
   const s = S.value

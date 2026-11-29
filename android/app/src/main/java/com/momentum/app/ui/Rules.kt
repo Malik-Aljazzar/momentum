@@ -370,19 +370,21 @@ private fun RulesBanner(st: AppState, acc: Boolean, onLimitInfo: () -> Unit, mod
         if (acc && !st.settings.dailyLimit) {
             Text(S.noLimitBanner, style = T.body.copy(color = Px.Muted), maxLines = 2)
         } else if (acc && st.limit.cap < 1e8) {
-            // tap: how the limit comes about
+            // tap: how the limit comes about. The whole sentence stays readable on a small phone: it gets the
+            // card's full width and wraps (2 lines, 3 with "provisional" in German at 360 dp); the "?" sits by the bar
             Column(Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onLimitInfo)) {
+                Text(S.limitLeft(fmt(kotlin.math.floor(st.limit.remaining)), fmt(st.limit.cap)) +
+                    if (st.limit.provisional) " · " + S.limitProvisionalShort else "",
+                    style = T.body.copy(fontSize = 14.sp, lineHeight = 18.sp, color = Px.Muted), maxLines = 3,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                Spacer(Modifier.height(6.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(S.limitLeft(fmt(kotlin.math.floor(st.limit.remaining)), fmt(st.limit.cap)) +
-                        if (st.limit.provisional) " · " + S.limitProvisionalShort else "",
-                        style = T.body.copy(color = Px.Muted), modifier = Modifier.weight(1f, fill = false), maxLines = 1)
+                    SegBar(if (st.limit.cap > 0) st.limit.gained / st.limit.cap else 1.0, 16,
+                        if (st.limit.remaining < 1) Px.Orange else Px.Lime, Modifier.weight(1f))
                     Spacer(Modifier.width(8.dp))
                     Box(Modifier.size(20.dp).clip(RoundedCornerShape(10.dp)).background(Color(0x26FFFFFF)),
                         contentAlignment = Alignment.Center) { Text("?", style = T.block.copy(fontSize = 11.sp, color = Px.Text)) }
                 }
-                Spacer(Modifier.height(8.dp))
-                SegBar(if (st.limit.cap > 0) st.limit.gained / st.limit.cap else 1.0, 16,
-                    if (st.limit.remaining < 1) Px.Orange else Px.Lime)
             }
         } else {
             Text(if (acc) S.accSub else S.decSub, style = T.body.copy(color = Px.Muted), maxLines = 2)
@@ -515,8 +517,9 @@ private fun RuleCard(r: Rule, pop: Pop?, onPopDone: (Pop) -> Unit, selected: Boo
             ) { PixelIcon(r.icon, 32.dp) }
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
-                // one line: a long name slides to its end and back instead of wrapping
-                SlidingText(r.name, T.bodyStrong.copy(fontSize = 17.sp, lineHeight = 20.sp))
+                // a long name wraps onto a second line (cut with "…" only after that)
+                Text(r.name, style = T.bodyStrong.copy(fontSize = 17.sp, lineHeight = 20.sp), maxLines = 2,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 if (r.origin == "group") Row(verticalAlignment = Alignment.CenterVertically) {
                     // "subscribed · [group icon] name", like "subscribed · name" for people
                     Text(S.subscribedLabel + " · ", style = T.small.copy(fontSize = 12.sp, color = Px.Cyan), maxLines = 1)
@@ -528,6 +531,7 @@ private fun RuleCard(r: Rule, pop: Pop?, onPopDone: (Pop) -> Unit, selected: Boo
                     color = if (r.origin == "challenge") Px.Yellow else Px.Cyan), maxLines = 1)
                 if (r.idleDays > 0 && r.idlePaused) Text(S.idlePausedShort, style = T.small.copy(fontSize = 12.sp), maxLines = 1)
             }
+            Spacer(Modifier.width(8.dp))
             Text((if (acc) "+" else "−") + fmtVal(r.value),
                 style = T.block.copy(fontSize = 20.sp, color = if (acc) Px.Lime else Px.Orange))
             if (onMove != null) {

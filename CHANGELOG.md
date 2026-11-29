@@ -10,9 +10,17 @@ change gets a line, no empty versions.
 
 ### DE
 - Android: Schaltet ein Anruf den Bildschirm nicht ein, zeigt dein Profil, wo du „Vollbild-Benachrichtigungen“ erlaubst – dann erscheinen Anrufe wie bei WhatsApp groß über dem Sperrbildschirm.
+- Regeln: Das Tageslimit auf der Beschleuniger-Karte ist auch auf kleinen Handys ganz lesbar, und lange Regelnamen brechen in eine zweite Zeile um, statt abgeschnitten zu werden.
+- Auf Englisch stehen Zahlen jetzt englisch da: 128,200 statt 128.200 (und 12.5K statt 12,5K).
+- One of the Nine: „1 Tag“ statt „1 Tage“ (und so auch bei Stimmen, Likes, Posts …).
+- Melden: Nach dem Senden steht „Fertig“ oben – „Blockieren“ kommt kleiner darunter, damit du niemanden aus Versehen blockierst.
 
 ### EN
 - Android: if calls don't turn your screen on, your profile shows where to allow "full-screen notifications" – then calls show up big over the lock screen, like on WhatsApp.
+- Rules: the daily limit on the accelerators card is readable in full on small phones too, and long rule names wrap onto a second line instead of being cut off.
+- In English, numbers now look English: 128,200 instead of 128.200 (and 12.5K instead of 12,5K).
+- One of the Nine: "1 day" instead of "1 days" (and the same for votes, likes, posts …).
+- Report: after sending, "Done" is on top – "Block" comes smaller below it, so you don't block anyone by accident.
 
 ## 2026-11-29
 

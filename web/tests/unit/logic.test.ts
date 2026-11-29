@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
-import { applied, catalyst, fmt, fmtShort, nextValue } from "../../src/format"
+import { applied, catalyst, fieldText, fmt, fmtShort, fmtVal, nextValue, parseNum, setNumberLang, signed } from "../../src/format"
+import { DE, EN, setLang } from "../../src/strings"
 import { applyLocal, applyTap, dropUndone, limitCounted, moveRule, revertLocal, vehicleFor } from "../../src/logic"
 import type { AppState, Rule } from "../../src/model"
 
@@ -34,9 +35,49 @@ describe("format (same as Format.kt)", () => {
     expect(applied("acc", 10.0000001)).toBe(10)        // float noise isn't a fraction
   })
   it("formats momentum with German grouping and short big numbers", () => {
-    expect(fmt(1234567)).toBe("1.234.567")
-    expect(fmtShort(950)).toBe("950")
-    expect(fmtShort(4_000_000)).toMatch(/^4M$/)
+    expect(fmt(1234567, "de")).toBe("1.234.567")
+    expect(fmt(128200.4, "de")).toBe("128.200")
+    expect(fmt(-1500, "de")).toBe("-1.500")
+    expect(fmt(999, "de")).toBe("999")
+    expect(fmtShort(950, "de")).toBe("950")
+    expect(fmtShort(9999, "de")).toBe("9.999")
+    expect(fmtShort(12_345, "de")).toBe("12,3K")
+    expect(fmtShort(4_000_000, "de")).toBe("4M")
+    expect(fmtShort(1_250_000_000, "de")).toBe("1,3B")
+    expect(fieldText(0.9, "de")).toBe("0,9")
+    expect(fieldText(12, "de")).toBe("12")
+  })
+  it("formats the English way in English: 128,200 · 12.3K · 0.9", () => {
+    expect(fmt(128200, "en")).toBe("128,200")
+    expect(fmt(1234567, "en")).toBe("1,234,567")
+    expect(fmt(-1500, "en")).toBe("-1,500")
+    expect(fmtShort(9999, "en")).toBe("9,999")
+    expect(fmtShort(12_345, "en")).toBe("12.3K")
+    expect(fmtShort(-12_345, "en")).toBe("-12.3K")
+    expect(fmtShort(4_000_000, "en")).toBe("4M")
+    expect(fieldText(0.9, "en")).toBe("0.9")
+    expect(parseNum(fieldText(0.9, "en"))).toBe(.9)
+    expect(parseNum(fieldText(0.9, "de"))).toBe(.9)
+  })
+  it("follows the app language by default", () => {
+    try {
+      setLang("en")
+      expect(fmt(12800)).toBe("12,800")
+      expect(fmtVal(2500)).toBe("2,500")
+      expect(signed(-1500)).toBe("−1,500")
+      expect(fmtShort(12_345)).toBe("12.3K")
+      expect(EN.limitLeft(fmt(800), fmt(12800))).toBe("800 of 12,800 momentum left today")
+      setLang("de")
+      expect(fmt(12800)).toBe("12.800")
+      expect(fmtShort(12_345)).toBe("12,3K")
+      expect(DE.limitLeft(fmt(1700), fmt(12800))).toBe("Heute noch 1.700 von 12.800 Momentum möglich")
+      // a text with a number in it uses its own language, whatever the app shows
+      setNumberLang("en")
+      expect(DE.modeHint(rule({ mode: "linear", param: 1500 }))).toBe("linear · −1.500 pro Klick")
+      expect(EN.modeHint(rule({ mode: "linear", param: 1500 }))).toBe("linear · −1,500 per tap")
+    } finally {
+      setLang("de")
+    }
   })
   it("rule and decay formulas match server/momentum.py", () => {
     expect(nextValue("linear", 100, 30, 20)).toBe(70)

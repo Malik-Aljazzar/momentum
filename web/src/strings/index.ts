@@ -1,4 +1,5 @@
-import { computed, signal } from "@preact/signals"
+import { computed, effect, signal } from "@preact/signals"
+import { setNumberLang } from "../format"
 import { autoDe, autoEn, type Strings } from "./strings.gen"
 import { manualDe, manualEn } from "./manual"
 import type { Lang } from "./types"
@@ -32,6 +33,8 @@ function deviceLang(): Lang {
 /** The chosen language (stored on the device, default: the phone's language). */
 export const lang = signal<Lang>(deviceLang())
 export const S = computed(() => stringsFor(lang.value))
+// numbers follow the chosen language (128.200 / 128,200)
+effect(() => setNumberLang(lang.value))
 
 export function setLang(l: Lang) {
   lang.value = l

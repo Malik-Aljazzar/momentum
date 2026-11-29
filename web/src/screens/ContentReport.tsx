@@ -85,8 +85,10 @@ export function ContentReportSheet({ target, onClose, onBlocked }: { target: Rep
       <div class="t-title" style={{ fontSize: 20, color: "var(--lime)" }}>✓ {s.reportDone}</div>
       <span class="t-small">{s.reportDoneHint}</span>
       {error && <span class="t-small" role="alert" style={{ color: "var(--orange)" }}>{error}</span>}
-      {owner && <PxButton text={s.reportBlockToo(owner)} kind="danger" style={{ width: "100%" }} onClick={() => void block(owner)} />}
-      <PxButton text={s.done} kind={owner ? "ghost" : "primary"} style={{ width: "100%" }} onClick={onClose} />
+      {/* "done" first and big; blocking is offered below it, smaller (it was tapped by reflex when it came first) */}
+      <PxButton text={s.done} style={{ width: "100%" }} onClick={onClose} />
+      {owner && <PxButton text={s.reportBlockToo(owner)} kind="danger" class="small report-block" style={{ alignSelf: "center" }}
+        onClick={() => void block(owner)} />}
     </>}
   </Sheet>
 }
