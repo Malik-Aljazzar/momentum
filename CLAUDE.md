@@ -312,7 +312,9 @@ builds the PWA, uploads to `sz-dev-environments:/opt/momentum`,
   2026-11-29); the website APK keeps `com.momentum.app` on the debug key, both can be installed side by side.
   Owner's call 2026-11-29: Android goes out **only via Play**; the website APK (`/app.apk`, `deploy.sh --apk`) ends
   once the Play app is public (no new website APKs meanwhile). On that day: `MOMENTUM_PLAY_LIVE=1` in the server's
-  `.env` + `docker compose up -d app` (the welcome page's Android button then leads to Play instead of `/app.apk`). Firebase: release builds (= Play) read
+  `.env` + `docker compose up -d app` (the welcome page's Android button then leads to Play instead of `/app.apk`).
+  Play's reviewers log in as `playreview` (user 17, `momentum+playreview@scriptum-zeta.com`, confirmed, daily limit
+  off; password only in the Play Console "Anmeldedaten") - keep that account working. Firebase: release builds (= Play) read
   `app/src/release/google-services.json` (new project `momentum-4759c` in the company's Google account, only the Play
   package - a release build without `-Pplay` fails there, on purpose); debug builds still read
   `app/google-services.json` (old `momentum-df519`, wrong account, also what installed website APKs use) until
