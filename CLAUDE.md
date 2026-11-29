@@ -38,8 +38,6 @@ Platform-only things are listed here and nowhere else:
 - Texts: `web/src/strings/strings.gen.ts` is generated from `Strings.kt` (`npm run strings`);
   never edit it by hand – change `Strings.kt`, hand-written exceptions live in `manual.ts`.
 
-`client/` is an old web prototype – don't extend it, it's superseded by `web/`.
-
 ## Repo map
 
 ```
