@@ -9,6 +9,9 @@ Two workflows in `.github/workflows/`:
 
 The Playwright e2e suite and the emulator checks stay local. Server + PWA are still deployed with `bash deploy/deploy.sh`.
 The very first Play upload had to be manual (Google requires it); since then the API works.
+While the app has never been published (Google calls it a "draft app") the API only accepts **draft** releases:
+the first production release (1.0.0, 2026-11-30) went up with Run workflow -> `production` + `draft` and was sent for
+review by hand in the Play Console. From the second release on, tags / `completed` work.
 
 ## Secrets (repository environment `play` + repository secrets)
 
