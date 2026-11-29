@@ -41,6 +41,7 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci
+      - run: npm run assets      # sprites, fonts, precache.gen.json (generated, not in git)
       - run: npm test
       - run: npm run build
 
