@@ -52,10 +52,13 @@ test("a chat message from the long-press menu", async ({ page, request }) => {
   // my own message has no "report", hers does
   await longPress(page, page.locator(".bubble", { hasText: "Lass das" }))
   await expect(page.locator("[role=menu][aria-label=reactions]")).toBeVisible()
-  await expect(page.locator("[role=menu] button", { hasText: "Melden" })).toHaveCount(0)
+  await expect(page.locator("[role=menu][aria-label=reactions]").getByRole("menuitem", { name: "Melden" })).toHaveCount(0)
   await page.mouse.click(5, 300)
   await longPress(page, page.locator(".bubble", { hasText: "Du bist so schlecht" }))
-  await page.locator("[role=menu] button", { hasText: "Melden" }).click()
+  const bar = await page.locator("[role=menu][aria-label=reactions]").boundingBox()
+  expect(bar!.x).toBeGreaterThanOrEqual(0)
+  expect(bar!.x + bar!.width).toBeLessThanOrEqual(page.viewportSize()!.width)   // the flag isn't cut off
+  await page.locator("[role=menu][aria-label=reactions]").getByRole("menuitem", { name: "Melden" }).click()
   const sheet = page.getByRole("dialog", { name: "Nachricht melden" })
   await expect(sheet).not.toContainText("verschlüsselt")      // a plain chat: the server has the message itself
   await sheet.getByRole("radio", { name: "Belästigung" }).click()
@@ -126,7 +129,7 @@ test("an encrypted message: the phone sends what it opened, a photo as the opene
   const text = b.locator(".bubble", { hasText: "Geheime Drohung" })
   await expect(text).toBeVisible({ timeout: 15_000 })
   await longPress(b, text)
-  await b.locator("[role=menu] button", { hasText: "Melden" }).click()
+  await b.locator("[role=menu][aria-label=reactions]").getByRole("menuitem", { name: "Melden" }).click()
   let sheet = b.getByRole("dialog", { name: "Nachricht melden" })
   await expect(sheet).toContainText("verschlüsselt")          // the reporter is told it goes out readable
   await sheet.getByRole("radio", { name: "Hass oder Gewalt" }).click()
@@ -137,7 +140,7 @@ test("an encrypted message: the phone sends what it opened, a photo as the opene
   const img = b.locator(".chat-photo img").first()
   await expect.poll(() => img.evaluate((i: HTMLImageElement) => i.src.startsWith("blob:") && i.complete ? i.naturalWidth : 0), { timeout: 20_000 }).toBeGreaterThan(0)
   await longPress(b, b.locator(".bubble", { has: b.locator(".chat-photo") }))
-  await b.locator("[role=menu] button", { hasText: "Melden" }).click()
+  await b.locator("[role=menu][aria-label=reactions]").getByRole("menuitem", { name: "Melden" }).click()
   sheet = b.getByRole("dialog", { name: "Nachricht melden" })
   await sheet.getByRole("radio", { name: "Nacktheit oder sexuelle Inhalte" }).click()
   await sheet.getByRole("button", { name: "Senden" }).click()

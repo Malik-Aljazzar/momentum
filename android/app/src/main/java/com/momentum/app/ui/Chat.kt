@@ -59,6 +59,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -727,9 +729,14 @@ private fun Bubble(vm: AppViewModel, m: ChatMessage, photos: List<ChatMessage> =
                 // my message: who read it (report #44)
                 if (m.mine) Box(Modifier.clip(RoundedCornerShape(16.dp)).clickable { picking = false; readers = true }
                     .padding(horizontal = 8.dp, vertical = 8.dp)) { PixelIcon("ui_eye", 20.dp) }
-                // someone else's: report it to the team (an encrypted one goes with the text opened here)
-                else ReportMenuText(Modifier.align(Alignment.CenterVertically).clip(RoundedCornerShape(16.dp))
-                    .clickable { picking = false; reporting = true }.padding(horizontal = 10.dp, vertical = 8.dp))
+                // someone else's: report it to the team (an encrypted one goes with the text opened here) - a flag as
+                // small as the eye: the word didn't fit next to the six emojis on a phone (the popup cut it off)
+                else {
+                    val label = LocalStrings.current.reportAction
+                    Box(Modifier.clip(RoundedCornerShape(16.dp)).clickable { picking = false; reporting = true }
+                        .semantics { contentDescription = label }
+                        .padding(horizontal = 8.dp, vertical = 8.dp)) { PixelIcon("tab_flag", 20.dp, tint = Px.Orange) }
+                }
             }
         }
         if (readers) ReadersSheet(vm, m.id) { readers = false }

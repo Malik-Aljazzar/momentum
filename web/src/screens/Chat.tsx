@@ -815,8 +815,10 @@ function Bubble({ m, photos = [], tz, last = true, group, read, highlighted, onO
           {m.mine && <button role="menuitem" aria-label="read by" class="center" onClick={() => { setPicking(false); setReaders(true) }}
             style={{ padding: "4px 8px", borderRadius: 16 }}><PixelIcon name="ui_eye" size={20} /></button>}
           {/* someone else's message: report it (encrypted: this device sends what it opened) */}
-          {!m.mine && <button role="menuitem" class="t-small" onClick={() => { setPicking(false); setReporting(true) }}
-            style={{ padding: "4px 10px", borderRadius: 16, fontSize: 12, fontWeight: 600, color: "var(--orange)", whiteSpace: "nowrap" }}>{s.reportAction}</button>}
+          {/* a flag as small as the eye: the word didn't fit next to the six emojis on Android phones (= Chat.kt) */}
+          {!m.mine && <button role="menuitem" aria-label={s.reportAction} title={s.reportAction} class="center"
+            onClick={() => { setPicking(false); setReporting(true) }}
+            style={{ padding: "4px 8px", borderRadius: 16 }}><PixelIcon name="tab_flag" size={20} color="var(--orange)" /></button>}
         </div>
       </>}
       {reporting && <ContentReportSheet target={messageTarget(m)} onClose={() => setReporting(false)} />}
