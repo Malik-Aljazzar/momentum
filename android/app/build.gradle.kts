@@ -9,7 +9,8 @@ plugins {
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
     id("org.jetbrains.kotlin.plugin.serialization")
-    id("com.google.gms.google-services")      // reads google-services.json (Firebase project momentum-df519)
+    // Firebase config: src/release/google-services.json (Play, project momentum-4759c), debug builds app/google-services.json
+    id("com.google.gms.google-services")
 }
 
 // Sprites come straight from the pixel-art generator output (single source of truth).
@@ -59,7 +60,8 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.momentum.app"
+        // Play has its own package (com.momentum.app was taken there): both apps can sit side by side on a phone
+        applicationId = if (play) "com.scriptum_zeta.momentum" else "com.momentum.app"
         minSdk = 26
         targetSdk = 36
         // every build is a new version: Android offers "update" and the settings show which build runs

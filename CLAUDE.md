@@ -308,8 +308,14 @@ https://momentum.mal-zeta.de, builds the PWA, uploads to `sz-dev-environments:/o
 - Play build: `cd android && ./gradlew.bat :app:bundleRelease -Pplay -PmomentumServer=https://momentum.mal-zeta.de`
   -> `app/build/outputs/bundle/release/app-release.aab`, signed with the upload key (`secrets/momentum-upload.jks`,
   passwords in `android/keystore.properties` - both never in a repo / never uploaded; losing them = Play support
-  ticket). Same package `com.momentum.app` as the website APK, which stays on the debug key (both can't update over
-  each other). `BuildConfig.PLAY`: sends `X-App-Channel: play` (the server's APK version gate skips it), the update
+  ticket). Own package `com.scriptum_zeta.momentum` (com.momentum.app was taken on Play; Play Console app created
+  2026-11-29); the website APK keeps `com.momentum.app` on the debug key, both can be installed side by side.
+  Owner's call 2026-11-29: Android goes out **only via Play**; the website APK (`/app.apk`, `deploy.sh --apk`) ends
+  once the Play app is public (no new website APKs meanwhile). Firebase: release builds (= Play) read
+  `app/src/release/google-services.json` (new project `momentum-4759c` in the company's Google account, only the Play
+  package - a release build without `-Pplay` fails there, on purpose); debug builds still read
+  `app/google-services.json` (old `momentum-df519`, wrong account, also what installed website APKs use) until
+  `com.momentum.app` is added to the new project. `BuildConfig.PLAY`: sends `X-App-Channel: play` (the server's APK version gate skips it), the update
   screen opens the Play page. targetSdk 36 (Play's minimum since 08/2026), AGP 8.10.
 - Legal pages `/legal` (`/privacy`, `/terms`, `/delete-account` redirect to its anchors), `server/legal.html`; the
   operator block comes from `MOMENTUM_OPERATOR` in the server's `.env` (`
@@ -362,8 +368,8 @@ through `app.blobs` (the MeteredStore) so they're counted; new media kinds need 
 by the server, stored in the config table as PEM – pywebpush needs it as a `Vapid` object, a
 PEM string makes every round crash) with the text in the user's language (`TEXTS`, keep in
 sync with Strings.kt). Android: FCM data message = wake-up, the app runs `checkUpdates` itself
-(`data/Push.kt`); WorkManager polling stays as fallback. Firebase project `momentum-df519`,
-`android/app/google-services.json` is not in the repo (ignored since 2026-11-05: GitHub's secret scanning
+(`data/Push.kt`); WorkManager polling stays as fallback. Firebase projects: see "Play Store" above;
+`android/app/google-services.json` and `android/app/src/release/google-services.json` are not in the repo (ignored since 2026-11-05: GitHub's secret scanning
 flagged its API key, the history was rewritten without it); the build needs it - it stays in the main tree, copy it
 into worktrees (like `local.properties`), a fresh clone gets it from the Firebase console. The service account key is on the server at
 `/data/firebase-admin.json` (in the data volume, survives deploys; locally `secrets/firebase-admin.json`) –
