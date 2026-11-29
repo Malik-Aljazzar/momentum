@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -145,7 +146,10 @@ fun LoginScreen(vm: AppViewModel) {
                                 textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().clickable { forgot = true }.padding(4.dp))
                             vm.meta?.googleClientId?.let { clientId ->
                                 val context = LocalContext.current
-                                PxButton(S.googleSignIn, Modifier.fillMaxWidth(), style = BtnStyle.Ghost) {
+                                PxButton(S.googleSignIn, Modifier.fillMaxWidth(), style = BtnStyle.Ghost, leading = {
+                                    androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(com.momentum.app.R.drawable.ic_google_g),
+                                        contentDescription = null, modifier = Modifier.size(20.dp))
+                                }) {
                                     if (!busy) {
                                         busy = true
                                         if (vm.devMode) vm.setServer(server)

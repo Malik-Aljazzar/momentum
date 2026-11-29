@@ -7,7 +7,7 @@ import {
   auth, boot, confirmEmail, confirmSentTo, forgotPassword, lockedLogin, logout, meta, resetPassword, save, sendConfirmCode, state, toggleDevMode,
 } from "../store"
 import { lang, S, setLang, type Lang } from "../strings"
-import { FitText, Label, PixelIcon, PxButton, PxCard, PxTextField, SceneBg, TopBar, VehicleSprite } from "../ui/components"
+import { FitText, GoogleG, Label, PixelIcon, PxButton, PxCard, PxTextField, SceneBg, TopBar, VehicleSprite } from "../ui/components"
 
 /** DE | EN switch. */
 export function LanguageSwitch() {
@@ -59,7 +59,7 @@ export function LoginScreen() {
             <PxButton text={register ? s.register : s.login} onClick={submit} disabled={busy} style={{ width: "100%" }} />
             {!register && meta.value?.mail && <button type="button" class="t-small forgot-link" style={{ color: "var(--cyan)", padding: 4 }}
               onClick={() => setForgot(true)}>{s.forgotPassword}</button>}
-            {meta.value?.google_web && <PxButton text={s.googleSignIn} kind="ghost" style={{ width: "100%" }}
+            {meta.value?.google_web && <PxButton text={s.googleSignIn} kind="ghost" style={{ width: "100%" }} icon={<GoogleG />}
               onClick={() => { location.href = googleStartUrl(lang.value) }} />}
             <a class="t-small" href="/terms" target="_blank" style={{ color: "var(--muted)", fontSize: 12, textAlign: "center", textDecoration: "none" }}>
               {s.acceptTerms}

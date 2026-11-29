@@ -6,6 +6,14 @@ points. A version heading is any unique text (the date; a second release on the 
 e.g. `2026-11-02 b`) - only the order in this file matters. Rules: keep the format, every user-facing
 change gets a line, no empty versions.
 
+## 2026-11-30
+
+### DE
+- Anmelden mit Google: Auf dem Login-Bildschirm gibt es jetzt „Mit Google fortfahren“ (mit dem Google-Logo).
+
+### EN
+- Sign in with Google: the login screen now has "Continue with Google" (with the Google logo).
+
 ## 2026-11-29 b
 
 ### DE

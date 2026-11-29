@@ -145,7 +145,8 @@ enum class BtnStyle { Primary, Ghost, Danger }
 
 /** [small]: a lesser action under the main button (less padding, smaller letters; = `.btn.small` in the PWA). */
 @Composable
-fun PxButton(text: String, modifier: Modifier = Modifier, style: BtnStyle = BtnStyle.Primary, small: Boolean = false, onClick: () -> Unit) {
+fun PxButton(text: String, modifier: Modifier = Modifier, style: BtnStyle = BtnStyle.Primary, small: Boolean = false,
+             leading: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val primary = style == BtnStyle.Primary
@@ -162,18 +163,22 @@ fun PxButton(text: String, modifier: Modifier = Modifier, style: BtnStyle = BtnS
             .padding(horizontal = if (small) 14.dp else 18.dp, vertical = if (small) 9.dp else 15.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text.uppercase(),
-            style = T.button.copy(
-                fontSize = if (small) 11.sp else T.button.fontSize,
-                color = when (style) {
-                    BtnStyle.Primary -> Color.Black
-                    BtnStyle.Ghost -> Px.Text
-                    BtnStyle.Danger -> Px.Orange
-                },
-            ),
-            textAlign = TextAlign.Center,
-        )
+        // an optional mark in front of the text (e.g. Google's "G" on its sign-in button)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            leading?.invoke()
+            Text(
+                text.uppercase(),
+                style = T.button.copy(
+                    fontSize = if (small) 11.sp else T.button.fontSize,
+                    color = when (style) {
+                        BtnStyle.Primary -> Color.Black
+                        BtnStyle.Ghost -> Px.Text
+                        BtnStyle.Danger -> Px.Orange
+                    },
+                ),
+                textAlign = TextAlign.Center,
+            )
+        }
     }
 }
 
