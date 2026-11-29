@@ -502,6 +502,10 @@ def create_app(db_url=None, blobs=None, push_enabled=None, e2e_default=None, goo
     async def delete_account_info():
         return redirect("/legal#delete")
 
+    @app.get("/child-safety")
+    async def child_safety_page():
+        return redirect("/legal#child-safety")
+
     @app.get("/delete-data")
     async def delete_data_info():
         """Deleting some data without the account (Play's data safety form)."""
