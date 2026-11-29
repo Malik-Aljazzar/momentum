@@ -12,6 +12,7 @@ import { Avatar, IconBtn, Label, LoadMore, PixelIcon, PxButton, PxTextField, Rem
 import { storiesVersion } from "./Compose"
 import { isCovered, SensitiveCover, TriggerList } from "./media"
 import { SharePicker } from "./shared"
+import { ContentReportSheet } from "./ContentReport"
 import { streamFailed, useCoverLayer, videoSrc } from "../ui/video"
 
 /** Quick reactions to a story: sent at once as a message to the author. */
@@ -93,7 +94,7 @@ function StoryViewer({ rows, row: startRow, highlight, onClose }: { rows: StoryR
   const [i, setI] = useState(highlight ? 0 : Math.max(0, first ?? 0))
   const [progress, setProgress] = useState(0)
   const [paused, setPaused] = useState(false)
-  const [menu, setMenu] = useState<"highlight" | "viewers" | "share" | null>(null)
+  const [menu, setMenu] = useState<"highlight" | "viewers" | "share" | "report" | null>(null)
   const [reply, setReply] = useState("")
   const [replyFocus, setReplyFocus] = useState(false)
   const holding = !!menu || replyFocus || reply !== ""      // typing an answer holds the story
@@ -199,6 +200,8 @@ function StoryViewer({ rows, row: startRow, highlight, onClose }: { rows: StoryR
         <span class="t-strong" style={{ color: "#fff" }}>{highlight ? highlight.title : user.username}</span>
         <span class="t-small" style={{ color: "rgba(255,255,255,0.7)" }}>{sec != null ? s.timeAgo(sec) : ""}</span>
       </div>
+      {/* someone else's story: report it (the story holds meanwhile) */}
+      {!st.mine && <IconBtn icon="ui_dots" onClick={() => setMenu("report")} label="story menu" />}
       <IconBtn icon="ui_close" onClick={onClose} label="close" />
     </div>
     <TriggerList triggers={st.triggers} top={st.sound ? 112 : 92} />
@@ -231,6 +234,8 @@ function StoryViewer({ rows, row: startRow, highlight, onClose }: { rows: StoryR
     {menu === "highlight" && <HighlightPicker story={st} onClose={() => setMenu(null)} />}
     {menu === "viewers" && <ViewersSheet story={st} onClose={() => setMenu(null)} />}
     {menu === "share" && <SharePicker shares={[{ kind: "story", id: st.id }]} onClose={() => setMenu(null)} />}
+    {menu === "report" && <ContentReportSheet target={{ kind: "story", id: st.id }} onClose={() => setMenu(null)}
+      onBlocked={() => { storiesVersion.value++; onClose() }} />}
   </div>
 }
 

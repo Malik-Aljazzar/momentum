@@ -864,6 +864,8 @@ fun GroupInfoScreen(vm: AppViewModel, convId: Int) {
     var groupSel by remember { mutableStateOf(setOf<Int>()) }             // long-pressed group rules
     var confirmGroupRemove by remember { mutableStateOf(false) }
     var sharingGroupRules by remember { mutableStateOf<List<JsonObject>?>(null) }
+    var groupMenu by remember { mutableStateOf(false) }
+    var reportingGroup by remember { mutableStateOf(false) }
     LaunchedEffect(section) { groupSel = emptySet() }
     androidx.activity.compose.BackHandler(enabled = groupSel.isNotEmpty()) { groupSel = emptySet() }
     var editLook by remember { mutableStateOf(false) }
@@ -892,7 +894,19 @@ fun GroupInfoScreen(vm: AppViewModel, convId: Int) {
         ranking = vm.req<RankingResponse>("GET", "/conversations/$convId/ranking" + if (RankPeriod.day) "?period=today" else "")?.entries.orEmpty()
     }
     Column(Modifier.fillMaxSize()) {
-        TopBar(conv?.name ?: S.groupInfo)
+        TopBar(conv?.name ?: S.groupInfo) {
+            // report the group (content reports): not for its admins, they change it themselves
+            conv?.takeIf { !it.isAdmin }?.let {
+                Box {
+                    IconBtn("ui_dots", alpha = .8f) { groupMenu = true }
+                    androidx.compose.material3.DropdownMenu(groupMenu, { groupMenu = false }, containerColor = Px.Card2) {
+                        androidx.compose.material3.DropdownMenuItem(text = { ReportMenuText() },
+                            onClick = { groupMenu = false; reportingGroup = true })
+                    }
+                }
+            }
+        }
+        if (reportingGroup) ContentReportSheet(vm, ReportTarget("group", convId)) { reportingGroup = false }
         OfflineStrip(vm.online)
         val c = conv ?: run { if (!vm.online) OfflineState(); return@Column }
         val sections = GroupSection.entries.filter { c.member || it != GroupSection.Challenges }

@@ -818,6 +818,20 @@ async def keep_an_admin(s, conv_id):
         first.admin = True
 
 
+async def delete_messages(s, blobs, message_ids):
+    """Messages with their reactions and photos / videos / voice (a reported message the admins remove)."""
+    from .posts import delete_media_blobs
+    if not message_ids:
+        return
+    media_ids = {i for i in await s.scalars(select(Message.media_id).where(Message.id.in_(message_ids))) if i}
+    media = list(await s.scalars(select(Media).where(Media.id.in_(media_ids)))) if media_ids else []
+    await delete_media_blobs(blobs, media)
+    await delete_reactions(s, select(Message.id).where(Message.id.in_(message_ids)))
+    await s.execute(delete(Message).where(Message.id.in_(message_ids)))
+    if media_ids:
+        await s.execute(delete(Media).where(Media.id.in_(media_ids)))
+
+
 async def delete_user_chats(s, user_id):
     """Account deletion: leave all chats, delete own messages (and reactions), drop empty conversations."""
     await s.execute(delete(MessageReaction).where(MessageReaction.user_id == user_id))

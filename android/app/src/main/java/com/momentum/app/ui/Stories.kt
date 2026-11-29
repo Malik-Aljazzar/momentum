@@ -177,12 +177,13 @@ private fun StoryViewer(vm: AppViewModel, o: StoryViewing.Open, onClose: () -> U
     var picking by remember { mutableStateOf(false) }
     var viewers by remember { mutableStateOf(false) }
     var sharing by remember { mutableStateOf(false) }
+    var reporting by remember { mutableStateOf(false) }
     var reply by remember { mutableStateOf("") }
     var replySent by remember { mutableStateOf(0) }          // "Gesendet" shown in the viewer (toasts sit under it)
     LaunchedEffect(replySent) { if (replySent > 0) { kotlinx.coroutines.delay(2500); replySent = 0 } }
     // typing an answer (keyboard up) holds the story
     val keyboardUp = androidx.compose.foundation.layout.WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
-    val holding = picking || viewers || sharing || keyboardUp || reply.isNotEmpty()
+    val holding = picking || viewers || sharing || reporting || keyboardUp || reply.isNotEmpty()
     val list = stories.getOrNull(row).orEmpty()
     val st: Story? = list.getOrNull(i)
     val user = o.rows.getOrNull(row)?.user
@@ -262,6 +263,8 @@ private fun StoryViewer(vm: AppViewModel, o: StoryViewing.Open, onClose: () -> U
                     Spacer(Modifier.width(8.dp))
                     Text(secondsSince(st.at)?.let(S::timeAgo).orEmpty(), style = T.small.copy(color = Color.White.copy(alpha = .7f)))
                 }
+                // someone else's story: report it (content reports)
+                if (!st.mine) IconBtn("ui_dots", alpha = .9f) { reporting = true }
                 IconBtn("ui_close") { onClose() }
             }
             st.sound?.let { Text("♪ ${it.title}", style = T.small.copy(color = Color.White), maxLines = 1, modifier = Modifier.padding(start = 6.dp)) }
@@ -341,6 +344,7 @@ private fun StoryViewer(vm: AppViewModel, o: StoryViewing.Open, onClose: () -> U
             }
         }
         if (sharing) SharePicker(vm, buildJsonObject { put("kind", "story"); put("id", st.id) }) { sharing = false }
+        if (reporting) ContentReportSheet(vm, ReportTarget("story", st.id), onBlocked = { onClose() }) { reporting = false }
         if (picking) HighlightPicker(vm, st) { picking = false }
         if (viewers) ViewersSheet(vm, st, onOpen = { u -> viewers = false; onClose(); nav.push(Route.UserProfile(u)) }) { viewers = false }
     }

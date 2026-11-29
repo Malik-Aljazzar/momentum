@@ -74,7 +74,7 @@ fun PostDetailScreen(vm: AppViewModel, id: Int) {
     var post by remember { mutableStateOf<Post?>(null) }
     var comment by remember { mutableStateOf("") }
     var likersPath by remember { mutableStateOf<String?>(null) }
-    var selected by remember { mutableStateOf<Int?>(null) }      // long-pressed comment: can be deleted
+    var selected by remember { mutableStateOf<Int?>(null) }      // long-pressed comment: delete / report
     var replyTo by remember { mutableStateOf<CommentItem?>(null) }  // the comment being answered
     val expanded = remember { mutableStateListOf<Int>() }           // threads with their replies shown
     val focus = remember { androidx.compose.ui.focus.FocusRequester() }
@@ -169,6 +169,7 @@ private fun CommentRow(
     val view = androidx.compose.ui.platform.LocalView.current
     val scope = rememberCoroutineScope()
     val reply = c.parentId != null
+    var reporting by remember { mutableStateOf(false) }
     Row(
         Modifier.fillMaxWidth()
             .background(if (isSelected) Px.Faint else Color.Transparent)
@@ -177,7 +178,7 @@ private fun CommentRow(
                 indication = null,
                 onClick = { onSelect(null) },
                 onLongClick = {
-                    if (c.canDelete) {
+                    if (c.canDelete || !c.user.isMe) {
                         view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
                         onSelect(c.id)
                     }
@@ -209,12 +210,16 @@ private fun CommentRow(
             })
             if (c.likes > 0) Text("${c.likes}", style = T.small.copy(fontSize = 11.sp), modifier = Modifier.clickable { onLikers() })
         }
-        // the delete button only after a long press on the comment
+        // after a long press on the comment: report (someone else's) and delete (mine / on my post)
+        if (!c.user.isMe && isSelected) Text(S.reportAction, style = T.small.copy(fontSize = 12.sp, color = Px.Orange),
+            modifier = Modifier.align(Alignment.CenterVertically).clip(androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
+                .clickable { onSelect(null); reporting = true }.padding(horizontal = 8.dp, vertical = 8.dp))
         if (c.canDelete && isSelected) IconBtn("ui_close", alpha = .8f) {
             onSelect(null)
             scope.launch { vm.req<PostResponse>("DELETE", "/comments/${c.id}")?.let { onPost(it.post) } }
         }
     }
+    if (reporting) ContentReportSheet(vm, ReportTarget("comment", c.id)) { reporting = false }
 }
 
 /** A picked file being uploaded (or done). */

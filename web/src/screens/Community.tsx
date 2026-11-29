@@ -15,6 +15,7 @@ import { RuleEditor } from "./Editors"
 import { DecayDetailSheet, DecayIconBox, DecayRow, decayRef, GroupDecaysSection } from "./Decays"
 import { PeriodSwitch, rankPeriod, RankRow } from "./Leaderboard"
 import { EncryptionSection } from "./Secure"
+import { ContentReportSheet } from "./ContentReport"
 import {
   kindColor, RuleDetailRow, RuleDetailSheet, RuleIconBox, SectionTitle, SelectionAction, SelectionBar, SharePicker, signedValue, SwitchRow,
 } from "./shared"
@@ -264,6 +265,7 @@ export function GroupInfoScreen({ convId }: { convId: number }) {
   const [editLook, setEditLook] = useState(false)
   const [memberMenu, setMemberMenu] = useState<UserCard | null>(null)
   const [confirmKick, setConfirmKick] = useState(false)
+  const [groupMenu, setGroupMenu] = useState<"menu" | "report" | null>(null)
   useEffect(() => setConfirmKick(false), [memberMenu])
   const bump = () => setReload((n) => n + 1)
   useEffect(() => setSel(new Set()), [section])
@@ -294,7 +296,14 @@ export function GroupInfoScreen({ convId }: { convId: number }) {
   const myRules = (state.value?.rules ?? []).filter((r) => r.id > 0 && r.origin !== "challenge")
 
   return <div class="fill col">
-    <TopBar title={c?.name ?? s.groupInfo} />
+    <TopBar title={c?.name ?? s.groupInfo}>
+      {/* report the group (not for its admins) */}
+      {c && !c.is_admin && <IconBtn icon="ui_dots" alpha={.8} onClick={() => setGroupMenu("menu")} label="group menu" />}
+    </TopBar>
+    {groupMenu === "menu" && <Sheet onClose={() => setGroupMenu(null)}>
+      <PxButton text={s.reportAction} kind="ghost" onClick={() => setGroupMenu("report")} />
+    </Sheet>}
+    {groupMenu === "report" && <ContentReportSheet target={{ kind: "group", id: convId }} onClose={() => setGroupMenu(null)} />}
     <OfflineStrip />
     {!c ? (!online.value && <OfflineState />) : <div class="scroll" style={{ flex: 1, paddingBottom: 40 }}>
       {/* the group's banner (a pixel banner or an own image), name, total momentum */}

@@ -18,6 +18,7 @@ import { cache } from "../storage"
 import { lang, S, type Strings } from "../strings"
 import { DraftLink, LinkCard, shownLink, useLinkDraft } from "../linkpreview"
 import { CHAT_MEDIA, videoLength } from "../chatphoto"
+import { messageTarget } from "../contentreport"
 import { isVideoFile, secureVideo } from "../chatvideo"
 import {
   Avatar, EmptyFriends, IconBtn, Label, LoadMore, MentionSuggestions, MentionText, OfflineState, OfflineStrip, PixelIcon,
@@ -28,6 +29,7 @@ import { AudioBubble, MicButton, RecordingIndicator } from "../ui/voice"
 import { ChallengeMini } from "./Community"
 import { UploadBar } from "./Compose"
 import { ConnectedPeople } from "./Feed"
+import { ContentReportSheet } from "./ContentReport"
 import { openViewer } from "./media"
 import { loadStoryRings, openSharedStory, openStoriesOf, StoryAvatar, unseenStories } from "./Stories"
 import { ConversationAvatar, ConversationName, conversationTitle, MilestoneTile, RuleDetailSheet, RuleIconBox } from "./shared"
@@ -742,6 +744,7 @@ function Bubble({ m, photos = [], tz, last = true, group, read, highlighted, onO
   const [picking, setPicking] = useState(false)
   const [readers, setReaders] = useState(false)
   const [reactors, setReactors] = useState(false)
+  const [reporting, setReporting] = useState(false)
   const press = useRef<{ timer: number; x: number; y: number; last: number }>({ timer: 0, x: 0, y: 0, last: 0 })
   const react = async (emoji: string) => {
     const r = await req<{ reactions: Reaction[] }>("PUT", `/messages/${m.id}/reaction`, { emoji })
@@ -811,8 +814,12 @@ function Bubble({ m, photos = [], tz, last = true, group, read, highlighted, onO
           {/* my message: who read it (report #44) */}
           {m.mine && <button role="menuitem" aria-label="read by" class="center" onClick={() => { setPicking(false); setReaders(true) }}
             style={{ padding: "4px 8px", borderRadius: 16 }}><PixelIcon name="ui_eye" size={20} /></button>}
+          {/* someone else's message: report it (encrypted: this device sends what it opened) */}
+          {!m.mine && <button role="menuitem" class="t-small" onClick={() => { setPicking(false); setReporting(true) }}
+            style={{ padding: "4px 10px", borderRadius: 16, fontSize: 12, fontWeight: 600, color: "var(--orange)", whiteSpace: "nowrap" }}>{s.reportAction}</button>}
         </div>
       </>}
+      {reporting && <ContentReportSheet target={messageTarget(m)} onClose={() => setReporting(false)} />}
       {readers && <ReadersSheet messageId={m.id} onClose={() => setReaders(false)} />}
       {reactors && <ReactorsSheet messageId={m.id} onClose={() => setReactors(false)} />}
       <div class="col bubble" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={() => clearTimeout(press.current.timer)}

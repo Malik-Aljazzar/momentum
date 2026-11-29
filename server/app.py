@@ -16,7 +16,7 @@ from sqlalchemy import delete, func, select, update
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from . import momentum as m
-from . import adminapi, security, calls, challenges, chat, community, decays, e2e, emoji, extensions, limits, linkpreview, mentions, moderation, nine, posts, push, service, social, stories, storage, tablayout, updates
+from . import adminapi, security, calls, challenges, chat, community, contentreports, decays, e2e, emoji, extensions, limits, linkpreview, mentions, moderation, nine, posts, push, service, social, stories, storage, tablayout, updates
 from . import google as google_mod
 from . import github as github_mod
 from . import mail as mail_mod
@@ -259,11 +259,13 @@ def create_app(db_url=None, blobs=None, push_enabled=None, e2e_default=None, goo
             logging.getLogger(__name__).info("GitHub issues off (GITHUB_REPO / GITHUB_TOKEN not set)")
 
     async def archive_loop():
-        """Hourly: chat photos older than two weeks keep only their small copy (report #48)."""
+        """Hourly: chat photos older than two weeks keep only their small copy (report #48); old handled content
+        reports go."""
         while True:
             try:
                 async with db.session() as s:
                     await chat.archive_chat_images(s, blobs)
+                    await contentreports.purge(s, blobs)     # handled content reports after KEEP_DAYS
                     await s.commit()
             except Exception:
                 logging.getLogger(__name__).exception("archiving chat images failed")
@@ -499,6 +501,11 @@ def create_app(db_url=None, blobs=None, push_enabled=None, e2e_default=None, goo
     @app.get("/delete-account")
     async def delete_account_info():
         return redirect("/legal#delete")
+
+    @app.get("/delete-data")
+    async def delete_data_info():
+        """Deleting some data without the account (Play's data safety form)."""
+        return redirect("/legal#delete-data")
 
     @app.get("/app")
     async def web_app_redirect():
@@ -1199,6 +1206,7 @@ def create_app(db_url=None, blobs=None, push_enabled=None, e2e_default=None, goo
         await posts.delete_user_content(g.s, blobs, g.user.id)
         await g.s.execute(delete(AuthToken).where(AuthToken.user_id == g.user.id))
         await mail_mod.delete_user_codes(g.s, g.user.id)
+        await contentreports.forget_reporter(g.s, g.user.id)
         await nine.delete_user(g.s, g.user.id)
         await extensions.delete_user_data(g.s, g.user.id)
         await g.s.execute(delete(UserActivity).where(UserActivity.user_id == g.user.id))   # no longer a player
@@ -1213,6 +1221,7 @@ def create_app(db_url=None, blobs=None, push_enabled=None, e2e_default=None, goo
     adminapi.register(app, db, ApiError, quota, check_password_login, issue_token)
     posts.register(app, authed, ApiError, blobs, moderator)
     stories.register(app, authed, ApiError, blobs)
+    contentreports.register(app, authed, ApiError, blobs)
     chat.register(app, authed, ApiError)
     calls.register(app, authed, ApiError, session_user)
     e2e.register(app, authed, ApiError, blobs)

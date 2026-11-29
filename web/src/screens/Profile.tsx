@@ -16,6 +16,7 @@ import {
 } from "../ui/components"
 import { MilestoneTile, RuleDetailSheet, SharePicker, stamp } from "./shared"
 import { DecayDetailSheet, DecayRow } from "./Decays"
+import { ContentReportSheet } from "./ContentReport"
 import { HighlightsRow, StoryAvatar, storyViewer } from "./Stories"
 import { MyHistory, MyNotes, todayStats, useCountUp } from "./Me"
 
@@ -60,6 +61,7 @@ export function ProfileScreen({ username, isTab }: { username: string; isTab: bo
   }
   const p = profile
   const [menu, setMenu] = useState(false)
+  const [reporting, setReporting] = useState(false)
   const [confirmBlock, setConfirmBlock] = useState(false)
   const setBlock = async (on: boolean) => {
     const r = await req<{ profile: Profile }>(on ? "POST" : "DELETE", `/users/${username}/block`)
@@ -72,11 +74,14 @@ export function ProfileScreen({ username, isTab }: { username: string; isTab: bo
       {p && !p.is_me && <IconBtn icon="ui_dots" alpha={.8} onClick={() => setMenu(true)} label="menu" />}
     </TopBar>
     {menu && p && <Sheet onClose={() => setMenu(false)}>
+      <PxButton text={s.reportAction} kind="ghost" onClick={() => { setMenu(false); setReporting(true) }} />
       <PxButton text={p.blocked ? s.unblockUser : s.blockUser} kind={p.blocked ? "ghost" : "danger"} onClick={() => {
         setMenu(false)
         if (p.blocked) void setBlock(false); else setConfirmBlock(true)
       }} />
     </Sheet>}
+    {reporting && p && <ContentReportSheet target={{ kind: "user", username: p.username }} onClose={() => setReporting(false)}
+      onBlocked={() => setReload((n) => n + 1)} />}
     {confirmBlock && p && <Sheet onClose={() => setConfirmBlock(false)}>
       <div class="t-title" style={{ fontSize: 20 }}>{s.blockConfirm(p.username)}</div>
       <span class="t-small">{s.blockConfirmHint}</span>

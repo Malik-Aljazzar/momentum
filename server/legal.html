@@ -7,7 +7,7 @@
 <meta name="theme-color" content="#000000">
 <link rel="icon" href="/sprites/app_icon_192.png">
 <style>
-  /* served at /privacy, /terms and /delete-account (server/app.py fills in the operator) */
+  /* served at /privacy, /terms, /delete-account and /delete-data (server/app.py fills in the operator) */
   :root { --bg: #000; --card: #13151d; --text: #f4f4f4; --muted: rgba(244,244,244,.62); --yellow: #ffcd75; }
   * { box-sizing: border-box; }
   html, body { background: var(--bg); color: var(--text); margin: 0; }
@@ -30,11 +30,12 @@
   <a href="/privacy">Datenschutz / Privacy</a>
   <a href="/terms">Nutzungsbedingungen / Terms</a>
   <a href="/delete-account">Konto löschen / Delete account</a>
+  <a href="/delete-data">Einzelne Daten löschen / Delete some data</a>
   <a href="#en">English</a>
 </nav>
 
 <h1>Momentum</h1>
-<p>Stand: 29.10.2026</p>
+<p>Stand: 29.11.2026</p>
 
 <h3>Betreiber / Verantwortlicher</h3>
 <div class="card">{{OPERATOR}}</div>
@@ -62,7 +63,13 @@ werden, wofür und wie lange.</p>
     Web-App: der Push-Dienst deines Browsers, z. B. Apple oder Google), an dein Login gebunden.</li>
   <li><b>Technische Daten:</b> IP-Adresse und Zeitpunkte, um Anmeldeversuche zu begrenzen (Schutz vor dem Erraten von
     Passwörtern) und für Server-Logs; Statistiken wie die Zahl aktiver Spieler pro Tag.</li>
-  <li><b>Meldungen:</b> Fehlerberichte und Wünsche, die du in der App abschickst, mit Screenshots, wenn du welche anhängst.</li>
+  <li><b>Fehlerberichte:</b> Fehlerberichte und Wünsche, die du in der App abschickst, mit Screenshots, wenn du welche anhängst.</li>
+  <li><b>Gemeldete Inhalte:</b> Meldest du einen Beitrag, Kommentar, eine Story, Chatnachricht, ein Profil oder eine
+    Gruppe („Melden“), speichern wir den Grund, deinen freiwilligen Text, wer gemeldet hat, wer gemeldet wurde, und eine
+    Kopie des Inhalts zum Zeitpunkt der Meldung (Text und ein verkleinertes Bild), damit er auch geprüft werden kann,
+    wenn er inzwischen gelöscht wurde. Meldest du eine Nachricht aus einem verschlüsselten Chat, schickt deine App diese
+    Nachricht dafür <b>unverschlüsselt</b> mit (bei einem Foto ein verkleinertes Bild) – nur diese eine Nachricht, der
+    Chat selbst bleibt verschlüsselt. Darauf weist die App beim Melden hin.</li>
 </ul>
 
 <h3>Wofür und auf welcher Grundlage</h3>
@@ -77,13 +84,16 @@ bei einem privaten Profil sehen Inhalte nur bestätigte Follower. Deine E-Mail-A
 Dienstleister: der Server-Hoster des Betreibers, Google Firebase für
 Android-Benachrichtigungen, die Push-Dienste der Browser, Google für die Anmeldung mit Google (nur wenn du sie nutzt).
 Die Song-Suche (Deezer) und die Ortssuche (OpenStreetMap/Photon) laufen über unseren Server; deine IP-Adresse
-geht dabei nicht an diese Dienste.</p>
+geht dabei nicht an diese Dienste. Gemeldete Inhalte und Meldungen sehen nur die Administratoren des Betreibers; wer
+gemeldet wurde, erfährt nicht, von wem.</p>
 
 <h3>Wie lange</h3>
 <p>Solange dein Konto besteht. Stories verschwinden nach 24 Stunden (außer Highlights), Chatfotos werden nach 14 Tagen
 verkleinert, Logins enden nach 180 Tagen ohne Nutzung. Wenn du dein Konto löschst, werden Profil, Regeln, Verlauf,
 Beiträge, Stories, Kommentare, Chats und Medien sofort gelöscht (siehe <a href="#delete">Konto löschen</a>);
-Server-Logs und Sicherungen werden spätestens nach 30 Tagen überschrieben.</p>
+Server-Logs und Sicherungen werden spätestens nach 30 Tagen überschrieben. Meldungen von Inhalten werden 90 Tage,
+nachdem sie bearbeitet wurden, samt der Kopie des Inhalts gelöscht; eine Meldung, die du abgeschickt hast, bleibt
+auch nach dem Löschen deines Kontos bis dahin bestehen (ohne Verbindung zu deinem Konto).</p>
 
 <h3>Deine Rechte</h3>
 <p>Du hast das Recht auf Auskunft, Berichtigung, Löschung, Einschränkung, Datenübertragbarkeit und Widerspruch sowie auf
@@ -115,6 +125,27 @@ an die oben genannte Adresse. Gib dabei deinen Benutzernamen an; wir löschen da
 Stories, Kommentare, Likes, Follows, Chats, Medien und Login-Sitzungen. Gruppen-Challenges laufen für die anderen
 Mitglieder weiter, ohne deine Daten. Server-Logs und Sicherungen werden spätestens nach 30 Tagen überschrieben.</p>
 
+<h2 id="delete-data">Einzelne Daten löschen (ohne Konto)</h2>
+<p>Du kannst Teile deiner Daten löschen und dein Konto behalten – direkt in der App (Android und Web-App gleich):</p>
+<ul>
+  <li><b>Beiträge:</b> am eigenen Beitrag ⋯ → „Post löschen“. Fotos, Videos, Kommentare und Likes daran gehen mit.</li>
+  <li><b>Stories:</b> die eigene Story öffnen → „Löschen“. Aus einem Highlight: die Story im Highlight öffnen →
+    „Aus Highlight entfernen“.</li>
+  <li><b>Kommentare:</b> den eigenen Kommentar gedrückt halten → ✕ (auch Kommentare unter deinen eigenen Beiträgen).</li>
+  <li><b>Likes und Reaktionen:</b> das Herz am Beitrag oder Kommentar noch einmal antippen; im Chat die eigene Reaktion
+    unter der Nachricht antippen.</li>
+  <li><b>Follows:</b> im Profil der Person den Folgen-Knopf noch einmal antippen (eine offene Anfrage zieht das zurück).</li>
+  <li><b>Profilbild und Bio:</b> Profil → Einstellungen → Profil → „Bild entfernen“; die Bio leeren und speichern.</li>
+  <li><b>Regeln:</b> im Regeln-Tab die Regel öffnen → „Löschen“ (abonnierte Regeln: „Abo beenden“).</li>
+  <li><b>Gruppen:</b> in der Gruppe → „Gruppe verlassen“.</li>
+  <li><b>Erweiterungen und ihre Daten:</b> Profil → Einstellungen → Erweiterungen → „Entfernen“.</li>
+</ul>
+<p><b>Alles andere</b> – etwa einzelne Chatnachrichten, Einträge im Verlauf oder deine Fehlerberichte und Meldungen –
+kannst du per E-Mail an die oben genannte Adresse löschen lassen. Gib dabei deinen Benutzernamen an und was gelöscht
+werden soll; wir löschen es innerhalb von 30 Tagen.</p>
+<p><b>Was bleibt:</b> Server-Logs und Sicherungen werden spätestens nach 30 Tagen überschrieben. Gelöschte Inhalte, die
+vorher gemeldet wurden, bleiben als Kopie in der Meldung, bis diese 90 Tage nach der Bearbeitung gelöscht wird.</p>
+
 <div class="lang" id="en">English</div>
 
 <h2 id="privacy-en">Privacy policy</h2>
@@ -134,7 +165,12 @@ Android app and a web app (PWA). The operator is named at the top of this page.<
     recorded in the background.</li>
   <li><b>Notifications:</b> a push token (Android: Google Firebase Cloud Messaging; web app: your browser's push service).</li>
   <li><b>Technical data:</b> IP address and times, to limit login attempts and for server logs; daily usage statistics.</li>
-  <li><b>Reports:</b> bug reports and requests you send in the app, with screenshots if you attach them.</li>
+  <li><b>Bug reports:</b> bug reports and requests you send in the app, with screenshots if you attach them.</li>
+  <li><b>Reported content:</b> when you report a post, comment, story, chat message, profile or group ("Report"), we
+    store the reason, your optional text, who reported, who was reported and a copy of the content as it was (text and a
+    small picture), so it can be reviewed even if it was deleted since. When you report a message from an encrypted
+    chat, your app sends that message along <b>unencrypted</b> (a photo as a small picture) – only that one message,
+    the chat stays encrypted. The app tells you so when you report.</li>
 </ul>
 <h3>Why</h3>
 <p>To run the app: your account, the game and the social features (Art. 6(1)(b) GDPR). For security and abuse
@@ -144,11 +180,13 @@ protection, such as login limits, reports and blocking (Art. 6(1)(f)). Push noti
 <p>Public: username, profile picture, bio, public rules, posts and leaderboard places; with a private profile only
 accepted followers see your content. Your e-mail is never public. Processors: the operator's server host, Google Firebase for Android notifications, the browsers' push services, and Google for "Continue
 with Google" (only if you use it). Song search (Deezer) and place search (OpenStreetMap/Photon) go through our server,
-so your IP address isn't sent to them.</p>
+so your IP address isn't sent to them. Reports and reported content are only seen by the operator's administrators; the
+reported person doesn't learn who reported them.</p>
 <h3>How long</h3>
 <p>As long as your account exists. Stories go after 24 hours (except highlights), chat photos shrink after 14 days,
 logins end after 180 days unused. Deleting your account removes everything at once (see below); server logs and
-backups are overwritten within 30 days.</p>
+backups are overwritten within 30 days. Content reports are deleted with their copy 90 days after they were handled; a
+report you sent stays until then even if you delete your account (no longer linked to it).</p>
 <h3>Your rights</h3>
 <p>Access, correction, deletion, restriction, portability, objection, and a complaint with a data protection authority.
 Write to the address at the top. The app is not meant for children under 16.</p>
@@ -173,6 +211,27 @@ username; we delete the account after checking it is yours.</p>
 <p><b>What is deleted:</b> right away and for good your account, profile, picture, rules, history, posts, stories,
 comments, likes, follows, chats, media and login sessions. Group challenges go on for the other members without your
 data. Server logs and backups are overwritten within 30 days.</p>
+
+<h2 id="delete-data-en">Delete some of your data (keep the account)</h2>
+<p>You can delete parts of your data and keep your account – right in the app (the same on Android and in the web app):</p>
+<ul>
+  <li><b>Posts:</b> on your post ⋯ → "Delete post". Its photos, videos, comments and likes go too.</li>
+  <li><b>Stories:</b> open your story → "Delete". From a highlight: open the story in the highlight → "Remove from
+    highlight".</li>
+  <li><b>Comments:</b> press and hold your comment → ✕ (also comments under your own posts).</li>
+  <li><b>Likes and reactions:</b> tap the heart on the post or comment again; in a chat, tap your reaction under the
+    message.</li>
+  <li><b>Follows:</b> on the person's profile tap the follow button again (a pending request is withdrawn).</li>
+  <li><b>Profile picture and bio:</b> Profile → Settings → Profile → "Remove picture"; empty the bio and save.</li>
+  <li><b>Rules:</b> in the rules tab open the rule → "Delete" (subscribed rules: "Unsubscribe").</li>
+  <li><b>Groups:</b> in the group → "Leave group".</li>
+  <li><b>Extensions and their data:</b> Profile → Settings → Extensions → "Remove".</li>
+</ul>
+<p><b>Everything else</b> – such as single chat messages, history entries or your bug reports and content reports – we
+delete on request: e-mail the address at the top of this page with your username and what should be deleted; we delete
+it within 30 days.</p>
+<p><b>What stays:</b> server logs and backups are overwritten within 30 days. Deleted content that was reported before
+stays as a copy in the report until the report is deleted, 90 days after it was handled.</p>
 </main>
 </body>
 </html>

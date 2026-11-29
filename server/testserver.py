@@ -90,6 +90,22 @@ if __name__ == "__main__":
             await s.commit()
         return jsonify(done=len(rows))
 
+    @app.get("/api/test/content-reports")
+    async def test_content_reports():
+        """Test-only: the content reports ?reporter=<username> filed (what the admin app lists), with their snapshot."""
+        import json
+
+        from quart import jsonify, request
+        from sqlalchemy import select
+
+        from .db import ContentReport
+        async with app.db.session() as s:
+            rows = list(await s.scalars(select(ContentReport).where(
+                ContentReport.reporter_name == request.args.get("reporter", "")).order_by(ContentReport.id)))
+        return jsonify(reports=[dict(kind=r.target_kind, target_id=r.target_id, reason=r.reason, text=r.text,
+                                     owner=r.owner_name, platform=r.platform, snapshot=json.loads(r.snapshot))
+                                for r in rows])
+
     @app.post("/api/test/limit/yesterday")
     async def test_limit_yesterday():
         """Test-only: yesterday's daily limit {"cap": n} (today's stays) - the apps compare them on a day's first start.

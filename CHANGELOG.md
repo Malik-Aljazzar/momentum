@@ -6,6 +6,14 @@ points. A version heading is any unique text (the date; a second release on the 
 e.g. `2026-11-02 b`) - only the order in this file matters. Rules: keep the format, every user-facing
 change gets a line, no empty versions.
 
+## 2026-11-29
+
+### DE
+- Melden: Beiträge, Kommentare, Storys, Chatnachrichten, Profile und Gruppen anderer kannst du jetzt über ⋯ bzw. langes Drücken melden – Grund wählen, auf Wunsch ein paar Worte dazu. Wir schauen es uns an, und du kannst die Person danach gleich blockieren. Aus verschlüsselten Chats schickt deine App die gemeldete Nachricht dafür lesbar mit.
+
+### EN
+- Report: you can now report other people's posts, comments, stories, chat messages, profiles and groups via ⋯ or a long press – pick a reason, add a few words if you like. We'll take a look, and you can block the person right afterwards. From encrypted chats, your app sends the reported message along readable.
+
 ## 2026-11-18 f
 
 ### DE

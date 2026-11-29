@@ -63,6 +63,39 @@ data class FlaggedMedia(
 @Serializable
 data class FlaggedPage(val items: List<FlaggedMedia>, val counts: Map<String, Int>)
 
+/** A file kept with a content report (its picture's small version, a voice message): an admin blob path. */
+@Serializable
+data class SnapshotMedia(val kind: String = "image", val url: String)
+
+/** What was reported, as it was then (server/contentreports.py): the text and copies of the pictures, plus where. */
+@Serializable
+data class Snapshot(
+    val text: String = "", val media: List<SnapshotMedia> = emptyList(),
+    /** an encrypted chat's message: the text (and picture) the reporter's app opened and sent along */
+    val e2e: Boolean = false, val from_reporter: Boolean = false, val media_kind: String? = null,
+    val chat: String = "", val chat_kind: String = "", val conversation_id: Int? = null, val share: String = "",
+    val group: String = "", val public: Boolean? = null, val members: Int? = null,
+    val username: String = "", val post_id: Int? = null,
+    val post_kind: String = "", val rule: String = "", val vehicle: String = "", val location: String = "", val sound: String = "",
+)
+
+/** A player's report of someone else's post / comment / story / message / profile / group. */
+@Serializable
+data class ContentReport(
+    val id: Int, val kind: String, val target_id: Int = 0, val reason: String, val text: String = "", val status: String,
+    val reporter: String = "", val owner: String = "", val snapshot: Snapshot = Snapshot(), val platform: String = "",
+    val created_at: String? = null, val handled_at: String? = null, val handled_by: String = "",
+    /** false: the content is gone already (deleted by its author or removed) */
+    val exists: Boolean? = null,
+    /** other open reports of the same content (they get the same answer) */
+    val others: Int = 0,
+    /** posts, comments, stories, messages; profiles / groups are only marked done */
+    val removable: Boolean = false,
+)
+
+@Serializable
+data class ContentReportPage(val reports: List<ContentReport>, val counts: Map<String, Int>)
+
 @Serializable
 data class Day(val day: String, val active: Int, val signups: Int, val posts: Int, val messages: Int)
 
@@ -150,6 +183,15 @@ class Api(var baseUrl: String, var token: String?) {
     suspend fun reviewFlagged(mediaId: Int, action: String) {
         call("PUT", "/admin/flagged/$mediaId", buildJsonObject { put("action", action) })
     }
+
+    /** status: open | removed | ok | done */
+    suspend fun contentReports(status: String, offset: Int, limit: Int = 30): ContentReportPage =
+        json.decodeFromString(call("GET", "/admin/content-reports?status=$status&offset=$offset&limit=$limit"))
+
+    /** action: remove (deleted for everyone) | ok (nothing wrong) | done (profiles / groups) | open (back to the queue) */
+    suspend fun handleContentReport(id: Int, action: String): ContentReport =
+        json.decodeFromJsonElement(ContentReport.serializer(), json.parseToJsonElement(
+            call("PUT", "/admin/content-reports/$id", buildJsonObject { put("action", action) })).jsonObject["report"]!!)
 
     suspend fun storage(refresh: Boolean = false): Storage =
         json.decodeFromString(call("GET", "/admin/storage" + if (refresh) "?refresh=1" else ""))

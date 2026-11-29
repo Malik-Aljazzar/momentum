@@ -825,6 +825,19 @@ interface Strings {
     val extensionPermRules: String
     /** the icon picker an extension opens (bridge pickIcon): the rules' icons and every emoji */
     val extensionPickIcon: String
+    // content reports (report someone's post / comment / story / message / profile / group to the team)
+    val reportAction: String
+    fun reportTitleFor(kind: String): String
+    val reportWhy: String
+    fun reportReason(reason: String): String
+    val reportDetails: String
+    /** an encrypted chat's message: the reporter's app sends it readable */
+    val reportE2EHint: String
+    val reportSendIt: String
+    val reportDone: String
+    val reportDoneHint: String
+    fun reportBlockToo(name: String): String
+    fun reportBlocked(name: String): String
 }
 
 object De : Strings {
@@ -1744,6 +1757,31 @@ object De : Strings {
     override val extensionArrangeTabs = "Tabs anordnen"
     override val extensionPermRules = "Darf deine antippbaren Regeln sehen und für dich antippen"
     override val extensionPickIcon = "Icon wählen"
+    override val reportAction = "Melden"
+    override fun reportTitleFor(kind: String) = when (kind) {
+        "post" -> "Beitrag melden"
+        "comment" -> "Kommentar melden"
+        "story" -> "Story melden"
+        "message" -> "Nachricht melden"
+        "user" -> "Profil melden"
+        "group" -> "Gruppe melden"
+        else -> "Melden"
+    }
+    override val reportWhy = "Warum meldest du das?"
+    override fun reportReason(reason: String) = when (reason) {
+        "spam" -> "Spam"
+        "harassment" -> "Belästigung"
+        "sexual" -> "Nacktheit oder sexuelle Inhalte"
+        "hate" -> "Hass oder Gewalt"
+        else -> "Sonstiges"
+    }
+    override val reportDetails = "Mehr dazu (optional)"
+    override val reportE2EHint = "Der Chat ist verschlüsselt: Zum Melden schickt deine App die Nachricht lesbar an das Momentum-Team."
+    override val reportSendIt = "Senden"
+    override val reportDone = "Danke, wir schauen es uns an."
+    override val reportDoneHint = "Wer gemeldet wurde, erfährt nicht, dass du es warst."
+    override fun reportBlockToo(name: String) = "$name blockieren"
+    override fun reportBlocked(name: String) = "$name ist blockiert."
 }
 
 object En : Strings {
@@ -2665,6 +2703,31 @@ object En : Strings {
     override val extensionArrangeTabs = "Arrange tabs"
     override val extensionPermRules = "May see your tappable rules and tap them for you"
     override val extensionPickIcon = "Choose an icon"
+    override val reportAction = "Report"
+    override fun reportTitleFor(kind: String) = when (kind) {
+        "post" -> "Report post"
+        "comment" -> "Report comment"
+        "story" -> "Report story"
+        "message" -> "Report message"
+        "user" -> "Report profile"
+        "group" -> "Report group"
+        else -> "Report"
+    }
+    override val reportWhy = "Why are you reporting this?"
+    override fun reportReason(reason: String) = when (reason) {
+        "spam" -> "Spam"
+        "harassment" -> "Harassment"
+        "sexual" -> "Nudity or sexual content"
+        "hate" -> "Hate or violence"
+        else -> "Other"
+    }
+    override val reportDetails = "More details (optional)"
+    override val reportE2EHint = "This chat is encrypted: to report it, your app sends the message readable to the Momentum team."
+    override val reportSendIt = "Send"
+    override val reportDone = "Thanks, we'll take a look."
+    override val reportDoneHint = "The person you reported won't find out it was you."
+    override fun reportBlockToo(name: String) = "Block $name"
+    override fun reportBlocked(name: String) = "$name is blocked."
 }
 
 fun stringsFor(lang: Lang): Strings = if (lang == Lang.DE) De else En

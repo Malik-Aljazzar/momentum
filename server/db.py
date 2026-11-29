@@ -515,6 +515,33 @@ class Report(Base):
     issue_sync: Mapped[str] = mapped_column(String(40), default="")
 
 
+class ContentReport(Base):
+    """A player reported someone's post / comment / story / chat message / profile / group (server/contentreports.py,
+    admin app "Meldungen"). Never sent to GitHub. The snapshot keeps what was reported as it was (the author may
+    delete it): JSON {"text", "media": [{"kind", "key"}], ...}; its files live under reports/content/ (only the
+    admin API serves them), one key per line in media_keys. An encrypted message's text is what the reporter's
+    app opened and sent along.
+
+    Status: open -> removed (the content was deleted) | ok (nothing wrong) | done (profiles / groups: dealt with)."""
+    __tablename__ = "content_reports"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    reporter_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)   # None: account deleted
+    reporter_name: Mapped[str] = mapped_column(String(40), default="")
+    target_kind: Mapped[str] = mapped_column(String(8))          # post | comment | story | message | user | group
+    target_id: Mapped[int] = mapped_column(Integer, index=True)  # user: the user's id, group: the conversation's
+    owner_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)      # who wrote / posted it
+    owner_name: Mapped[str] = mapped_column(String(40), default="")
+    reason: Mapped[str] = mapped_column(String(12))              # spam | harassment | sexual | hate | other
+    text: Mapped[str] = mapped_column(Text, default="")          # the reporter's own words (optional)
+    snapshot: Mapped[str] = mapped_column(Text, default="{}")
+    media_keys: Mapped[str] = mapped_column(Text, default="")
+    platform: Mapped[str] = mapped_column(String(10), default="")    # android | pwa
+    status: Mapped[str] = mapped_column(String(8), default="open", index=True)
+    handled_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    handled_by: Mapped[str] = mapped_column(String(40), default="")  # the admin's username
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
+
+
 class Config(Base):
     """Server-wide settings (e.g. daily_cap_bias)."""
     __tablename__ = "config"

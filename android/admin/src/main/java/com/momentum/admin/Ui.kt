@@ -104,6 +104,7 @@ object S {
         "chat_voice" -> t("Sprachnachrichten", "Voice messages")
         "avatar" -> t("Profilbilder", "Profile pictures"); "group_image" -> t("Gruppenbilder", "Group pictures")
         "report_image" -> t("Report-Screenshots", "Report screenshots")
+        "content_report" -> t("Inhalts-Meldungen", "Content reports")
         "draft" -> t("Entwürfe (nie gepostet)", "Drafts (never posted)")
         "other_media" -> t("Andere Medien", "Other media"); "orphan" -> t("Verwaiste Dateien", "Orphaned files")
         "db_users" -> t("DB: Nutzerprofile", "DB: user profiles"); "db_rules" -> t("DB: Regeln & Decays", "DB: rules & decays")

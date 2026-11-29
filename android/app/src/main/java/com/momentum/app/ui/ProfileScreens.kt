@@ -83,6 +83,7 @@ fun ProfileScreen(vm: AppViewModel, username: String, isTab: Boolean, list: Lazy
     var morePosts by remember { mutableStateOf(true) }
     var menu by remember { mutableStateOf(false) }
     var confirmBlock by remember { mutableStateOf(false) }
+    var reporting by remember { mutableStateOf(false) }
     val history = remember(username) { MyHistory() }      // my own whole history (pages loaded so far)
     LaunchedEffect(username, reload, vm.state?.user) {
         profile = vm.req<ProfileResponse>("GET", "/users/$username")?.profile
@@ -111,6 +112,8 @@ fun ProfileScreen(vm: AppViewModel, username: String, isTab: Boolean, list: Lazy
                 Box {
                     IconBtn("ui_dots", alpha = .8f) { menu = true }
                     androidx.compose.material3.DropdownMenu(menu, { menu = false }, containerColor = Px.Card2) {
+                        androidx.compose.material3.DropdownMenuItem(text = { ReportMenuText(color = Px.Text) },
+                            onClick = { menu = false; reporting = true })
                         androidx.compose.material3.DropdownMenuItem(
                             text = { Text(if (p.blocked) S.unblockUser else S.blockUser, style = T.body.copy(color = if (p.blocked) Px.Text else Px.Orange)) },
                             onClick = {
@@ -121,6 +124,9 @@ fun ProfileScreen(vm: AppViewModel, username: String, isTab: Boolean, list: Lazy
                     }
                 }
             }
+        }
+        if (reporting) profile?.let { p ->
+            ContentReportSheet(vm, ReportTarget("user", username = p.username), onBlocked = { reload++ }) { reporting = false }
         }
         if (confirmBlock) profile?.let { p ->
             PxSheet({ confirmBlock = false }) {

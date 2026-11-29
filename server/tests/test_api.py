@@ -177,7 +177,9 @@ def test_outdated_app_is_asked_to_update(tmp_path, monkeypatch):
             monkeypatch.setenv("MOMENTUM_OPERATOR", "Ann <Admin>\\nStreet 1")
             page = await (await c.get("/legal")).get_data(as_text=True)
             assert "Ann &lt;Admin&gt;\nStreet 1" in page and "Konto löschen" in page
-            for path, anchor in (("/privacy", "privacy"), ("/terms", "terms"), ("/delete-account", "delete")):
+            assert 'id="delete-data"' in page and 'id="delete-data-en"' in page
+            for path, anchor in (("/privacy", "privacy"), ("/terms", "terms"), ("/delete-account", "delete"),
+                                 ("/delete-data", "delete-data")):
                 assert (await c.get(path)).headers["Location"] == f"/legal#{anchor}"
             # the background's read-only calls (notifications, widgets) aren't blocked
             r = await c.get("/api/updates", headers={"X-App-Version": "499"})

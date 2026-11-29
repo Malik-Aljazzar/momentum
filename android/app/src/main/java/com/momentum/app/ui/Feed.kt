@@ -267,7 +267,9 @@ fun PostCard(vm: AppViewModel, post: Post, onChange: (Post) -> Unit, onDeleted: 
     var menu by remember { mutableStateOf(false) }
     var showLikers by remember { mutableStateOf(false) }
     var sharing by remember { mutableStateOf(false) }
+    var reporting by remember { mutableStateOf(false) }
     if (showLikers) LikersSheet(vm, "/posts/${post.id}/likes") { showLikers = false }
+    if (reporting) ContentReportSheet(vm, ReportTarget("post", post.id), onBlocked = { onDeleted() }) { reporting = false }
 
     Column(Modifier.fillMaxWidth().padding(bottom = 18.dp)) {
         Row(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -282,15 +284,15 @@ fun PostCard(vm: AppViewModel, post: Post, onChange: (Post) -> Unit, onDeleted: 
                     Text(secondsSince(post.at)?.let(S::timeAgo).orEmpty(), style = T.small.copy(fontSize = 12.sp))
                 }
             }
-            if (post.mine) {
-                Box {
-                    IconBtn("ui_dots", alpha = .7f) { menu = true }
-                    DropdownMenu(menu, { menu = false }, containerColor = Px.Card2) {
-                        DropdownMenuItem(text = { Text(S.deletePost, style = T.body.copy(color = Px.Orange)) }, onClick = {
-                            menu = false
-                            scope.launch { if (vm.call("DELETE", "/posts/${post.id}")) onDeleted() }
-                        })
-                    }
+            Box {
+                IconBtn("ui_dots", alpha = .7f) { menu = true }
+                DropdownMenu(menu, { menu = false }, containerColor = Px.Card2) {
+                    if (post.mine) DropdownMenuItem(text = { Text(S.deletePost, style = T.body.copy(color = Px.Orange)) }, onClick = {
+                        menu = false
+                        scope.launch { if (vm.call("DELETE", "/posts/${post.id}")) onDeleted() }
+                    })
+                    // someone else's post: report it to the team (content reports)
+                    else DropdownMenuItem(text = { ReportMenuText() }, onClick = { menu = false; reporting = true })
                 }
             }
         }

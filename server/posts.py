@@ -273,6 +273,15 @@ async def delete_posts(s, blobs, post_ids):
     await s.execute(delete(Post).where(Post.id.in_(post_ids)))
 
 
+async def delete_comments(s, comment):
+    """A comment and, for a top-level one, its thread (replies), with their likes and notifications."""
+    ids = [comment.id] + list(await s.scalars(select(Comment.id).where(Comment.parent_id == comment.id)))
+    await s.execute(delete(Notification).where(Notification.comment_id.in_(ids)))
+    await s.execute(delete(CommentLike).where(CommentLike.comment_id.in_(ids)))
+    await s.execute(delete(Comment).where(Comment.id.in_(ids)))
+    await s.flush()
+
+
 async def protect_report_media(blobs, media_rows):
     """Report screenshots aren't public: their files move from media/ (served to anyone with the link)
     to reports/ (only the admin API serves it). Rows whose files can't be moved now keep their keys."""
@@ -687,12 +696,7 @@ def register(app, authed, api_error, blobs, moderator):
         post = await g.s.get(Post, c.post_id) if c else None
         if c is None or g.user.id not in (c.user_id, post.user_id):
             raise api_error("Nicht erlaubt", "Not allowed", 403)
-        # a top-level comment takes its thread with it
-        ids = [c.id] + list(await g.s.scalars(select(Comment.id).where(Comment.parent_id == c.id)))
-        await g.s.execute(delete(Notification).where(Notification.comment_id.in_(ids)))
-        await g.s.execute(delete(CommentLike).where(CommentLike.comment_id.in_(ids)))
-        await g.s.execute(delete(Comment).where(Comment.id.in_(ids)))
-        await g.s.flush()
+        await delete_comments(g.s, c)          # a top-level comment takes its thread with it
         return jsonify(post=await one(post, with_comments=True))
 
 

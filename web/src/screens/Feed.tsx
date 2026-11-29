@@ -13,6 +13,7 @@ import {
 import { OVERLAY_COLORS, OverlayText, SoundArea, SoundLabel, VideoPlayer } from "../ui/video"
 import { isCovered, openViewer, SensitiveCover, TriggerBadges } from "./media"
 import { StoriesRow } from "./Stories"
+import { ContentReportSheet } from "./ContentReport"
 import { MilestoneTile, RuleDetailSheet, RuleIconBox, SharePicker } from "./shared"
 
 export function FeedScreen() {
@@ -137,6 +138,7 @@ function RuleTile({ rule, onOpen }: { rule: NonNullable<Post["rule"]>; onOpen: (
 export function PostCard({ post, onChange, onDeleted, detail = false }: { post: Post; onChange: (p: Post) => void; onDeleted: () => void; detail?: boolean }) {
   const s = S.value
   const [menu, setMenu] = useState(false)
+  const [reporting, setReporting] = useState(false)
   const [likers, setLikers] = useState(false)
   const [sharing, setSharing] = useState(false)
   const [openRule, setOpenRule] = useState(false)
@@ -178,7 +180,8 @@ export function PostCard({ post, onChange, onDeleted, detail = false }: { post: 
           <span class="t-small" style={{ fontSize: 12 }}>{sec != null ? s.timeAgo(sec) : ""}</span>
         </div>
       </div>
-      {post.mine && <IconBtn icon="ui_dots" alpha={.7} onClick={() => setMenu(true)} label="menu" />}
+      {/* mine: delete; someone else's: report */}
+      <IconBtn icon="ui_dots" alpha={.7} onClick={() => setMenu(true)} label="menu" />
     </div>
     <div class="dbltap" style={{ position: "relative" }} onPointerDownCapture={onDown} onPointerUpCapture={onUp}>
     {/* a sound over photos plays like a video's sound; videos play it instead of their own */}
@@ -210,11 +213,13 @@ export function PostCard({ post, onChange, onDeleted, detail = false }: { post: 
       {!detail && post.comments > 0 && <span class="t-small" style={{ cursor: "pointer" }} onClick={() => nav.push({ r: "post", id: post.id })}>{s.viewComments(post.comments)}</span>}
     </div>
     {menu && <Sheet onClose={() => setMenu(false)}>
-      <PxButton text={s.deletePost} kind="danger" onClick={async () => {
+      {post.mine ? <PxButton text={s.deletePost} kind="danger" onClick={async () => {
         setMenu(false)
         if (await call("DELETE", `/posts/${post.id}`)) onDeleted()
-      }} />
+      }} /> : <PxButton text={s.reportAction} kind="ghost" onClick={() => { setMenu(false); setReporting(true) }} />}
     </Sheet>}
+    {/* blocking the author afterwards: the post leaves the list */}
+    {reporting && <ContentReportSheet target={{ kind: "post", id: post.id }} onClose={() => setReporting(false)} onBlocked={onDeleted} />}
     {likers && <LikersSheet path={`/posts/${post.id}/likes`} onClose={() => setLikers(false)} />}
     {openRule && post.rule && <RuleDetailSheet ruleId={post.rule.id} onClose={() => setOpenRule(false)} />}
     {sharing && <SharePicker shares={[{ kind: "post", id: post.id }]} onClose={() => setSharing(false)} />}
@@ -251,11 +256,13 @@ export function PostDetailScreen({ id }: { id: number }) {
   const [post, setPost] = useState<Post | null>(null)
   const [comment, setComment] = useState("")
   const [likers, setLikers] = useState<string | null>(null)
-  const [selected, setSelected] = useState<number | null>(null)     // long-pressed comment: can be deleted
+  const [selected, setSelected] = useState<number | null>(null)     // long-pressed comment: delete / report
+  const [reporting, setReporting] = useState<CommentItem | null>(null)
   const [replyTo, setReplyTo] = useState<CommentItem | null>(null)  // the comment being answered
   const [expanded, setExpanded] = useState<Set<number>>(new Set())  // threads with their replies shown
   const input = useRef<HTMLDivElement>(null)
-  useEffect(() => { void req<{ post: Post }>("GET", `/posts/${id}`).then((r) => setPost(r?.post ?? null)) }, [id])
+  const reload = () => void req<{ post: Post }>("GET", `/posts/${id}`).then((r) => setPost(r?.post ?? null))
+  useEffect(reload, [id])
   const send = async () => {
     const text = comment.trim()
     if (!text) return
@@ -274,7 +281,8 @@ export function PostDetailScreen({ id }: { id: number }) {
     input.current?.querySelector<HTMLElement>("input, textarea")?.focus()
   }
   const row = (c: CommentItem) => <CommentRow key={c.id} c={c} selected={selected === c.id}
-    onSelect={() => { if (c.can_delete) setSelected(c.id) }} onDeselect={() => setSelected(null)}
+    onSelect={() => { if (c.can_delete || c.user.username !== me?.username) setSelected(c.id) }} onDeselect={() => setSelected(null)}
+    onReport={c.user.username !== me?.username ? () => { setSelected(null); setReporting(c) } : undefined}
     onLikers={() => setLikers(`/comments/${c.id}/likes`)} onReply={() => reply(c)}
     onLike={async () => { const r = await req<{ post: Post }>(c.liked ? "DELETE" : "POST", `/comments/${c.id}/like`); if (r) setPost(r.post) }}
     onDelete={async () => { setSelected(null); const r = await req<{ post: Post }>("DELETE", `/comments/${c.id}`); if (r) setPost(r.post) }} />
@@ -311,14 +319,18 @@ export function PostDetailScreen({ id }: { id: number }) {
       </div>
     </>}
     {likers && <LikersSheet path={likers} onClose={() => setLikers(null)} />}
+    {/* blocking the writer afterwards: their comments disappear (reload) */}
+    {reporting && <ContentReportSheet target={{ kind: "comment", id: reporting.id }} onClose={() => setReporting(null)} onBlocked={reload} />}
   </div>
 }
 
 /** One comment: avatar, the username on its own line above the text, time + "reply", like heart.
  *  Replies are indented and get a smaller avatar. */
-function CommentRow({ c, selected, onSelect, onDeselect, onLike, onLikers, onDelete, onReply }: {
+function CommentRow({ c, selected, onSelect, onDeselect, onLike, onLikers, onDelete, onReply, onReport }: {
   c: CommentItem; selected: boolean; onSelect: () => void; onDeselect: () => void
   onLike: () => void; onLikers: () => void; onDelete: () => void; onReply: () => void
+  /** someone else's comment: "report" once it's long-pressed */
+  onReport?: () => void
 }) {
   const s = S.value
   const press = usePress(onDeselect, onSelect)
@@ -343,7 +355,9 @@ function CommentRow({ c, selected, onSelect, onDeselect, onLike, onLikers, onDel
       <LikeHeart liked={!!c.liked} size={16} onToggle={onLike} onShowLikers={onLikers} />
       {(c.likes ?? 0) > 0 && <span class="t-small" style={{ fontSize: 11, cursor: "pointer" }} onClick={onLikers}>{c.likes}</span>}
     </div>
-    {/* the delete button only after a long press on the comment */}
+    {/* report / delete only after a long press on the comment */}
+    {selected && onReport && <button class="t-small" {...stop} onClick={(e) => { e.stopPropagation(); onReport() }}
+      style={{ fontSize: 12, fontWeight: 600, color: "var(--orange)", padding: "6px 4px", alignSelf: "center" }}>{s.reportAction}</button>}
     {c.can_delete && selected && <div onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()}>
       <IconBtn icon="ui_close" alpha={.8} onClick={onDelete} label="delete" />
     </div>}

@@ -1,5 +1,5 @@
 """API of the admin app (android/admin): reports with their status, server statistics, storage and its limit,
-the content filter's review list.
+the content filter's review list, the players' content reports (server/contentreports.py).
 
 Only accounts with `User.admin` (python -m server.admin grant <username>) get in, through their own login
 (password + a code from an authenticator app) and their own sessions (scope "admin", 30 days). Game
@@ -224,6 +224,11 @@ def register(app, db, api_error, quota, check_password_login, issue_token):
                 raise api_error("Limit: höchstens die ganze Festplatte", "Limit: at most the whole disk")
             await quota.save(g.s, value)
         return jsonify(await storage.overview(g.s, quota))
+
+    # ---- content reports (server/contentreports.py)
+
+    from . import contentreports
+    contentreports.register_admin(app, admin_only, api_error)
 
     # ---- content filter (server/moderation.py): flagged photos / videos of posts and stories
 

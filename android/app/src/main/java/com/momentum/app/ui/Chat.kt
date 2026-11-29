@@ -671,6 +671,7 @@ private fun Bubble(vm: AppViewModel, m: ChatMessage, photos: List<ChatMessage> =
     val link = if (photos.size > 1) null else shownLink(m)
     var readers by remember { mutableStateOf(false) }
     var reactors by remember { mutableStateOf(false) }
+    var reporting by remember { mutableStateOf(false) }
     fun react(emoji: String) = scope.launch {
         vm.req<com.momentum.app.data.ReactionsResponse>("PUT", "/messages/${m.id}/reaction", buildJsonObject { put("emoji", emoji) })
             ?.let { onReactions(it.reactions) }
@@ -726,9 +727,13 @@ private fun Bubble(vm: AppViewModel, m: ChatMessage, photos: List<ChatMessage> =
                 // my message: who read it (report #44)
                 if (m.mine) Box(Modifier.clip(RoundedCornerShape(16.dp)).clickable { picking = false; readers = true }
                     .padding(horizontal = 8.dp, vertical = 8.dp)) { PixelIcon("ui_eye", 20.dp) }
+                // someone else's: report it to the team (an encrypted one goes with the text opened here)
+                else ReportMenuText(Modifier.align(Alignment.CenterVertically).clip(RoundedCornerShape(16.dp))
+                    .clickable { picking = false; reporting = true }.padding(horizontal = 10.dp, vertical = 8.dp))
             }
         }
         if (readers) ReadersSheet(vm, m.id) { readers = false }
+        if (reporting) ContentReportSheet(vm, ReportTarget.message(m)) { reporting = false }
         if (reactors) ReactorsSheet(vm, m.id) { reactors = false }
         Column(
             Modifier.widthIn(max = 280.dp)
