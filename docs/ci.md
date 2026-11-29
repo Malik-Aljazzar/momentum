@@ -1,0 +1,46 @@
+# CI/CD (GitHub Actions)
+
+Two workflows in `.github/workflows/`:
+
+| Workflow | When | What |
+|---|---|---|
+| `ci.yml` | every push to `main`, every pull request, by hand | server pytest, PWA Vitest + build, Android unit tests (skipped without the debug Firebase secret, e.g. on forks) |
+| `play-release.yml` | by hand: Actions -> "Play release" -> Run workflow | Android unit tests, signed Play bundle (`-Pplay`), release notes from the newest `CHANGELOG.md` section (`.github/scripts/whatsnew.py`, 500 characters per language), upload to the chosen track (`internal` / `production`, status `completed` or `draft`), bundle + R8 mapping kept as an artifact for 30 days |
+
+The Playwright e2e suite and the emulator checks stay local. Server + PWA are still deployed with `bash deploy/deploy.sh`.
+The very first Play upload had to be manual (Google requires it); since then the API works.
+
+## Secrets (repository environment `play` + repository secrets)
+
+The repo is public: secrets only ever go into GitHub's encrypted secrets, never into files in the repo. Pull requests from
+forks get no secrets.
+
+| Secret | Content | Where it comes from |
+|---|---|---|
+| `PLAY_SERVICE_ACCOUNT_JSON` | JSON key of a Google Cloud service account with release rights in the Play Console | see below |
+| `ANDROID_UPLOAD_KEYSTORE_BASE64` | `secrets/momentum-upload.jks`, base64 | `base64 -w0 secrets/momentum-upload.jks` |
+| `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` | the values of `android/keystore.properties` | that file (no `\`, `=` or `:` in them, it's written as a .properties file) |
+| `GOOGLE_SERVICES_RELEASE_JSON` | `android/app/src/release/google-services.json` (Firebase `momentum-4759c`) | that file |
+| `GOOGLE_SERVICES_DEBUG_JSON` | `android/app/google-services.json` (debug builds; also needed by `ci.yml` -> set it as a repository secret, not only in the environment) | that file |
+
+`gh secret set NAME --env play < file` / `gh secret set NAME < file` set them from the files without printing them.
+Optional: in Settings -> Environments -> `play` add the owner as required reviewer, so every release run waits for an OK.
+
+## The Play service account (once)
+
+1. Google Cloud console, project `momentum-4759c` (or any project of the company account): APIs & Services -> enable
+   **Google Play Android Developer API**.
+2. IAM & Admin -> Service accounts -> create `play-publisher` (no project roles needed) -> Keys -> Add key -> JSON.
+   That file is `PLAY_SERVICE_ACCOUNT_JSON` (then delete the downloaded copy).
+3. Play Console -> **Users and permissions** -> Invite new users -> the service account's e-mail -> app **Momentum** ->
+   permissions: *Release to testing tracks* and *Release apps to production, exclude devices, and use Play App Signing*
+   (plus *Manage testing tracks and edit tester lists*). It can take a while until Google accepts the new account.
+
+## Release
+
+1. Write the user-facing points into a new `CHANGELOG.md` section (DE + EN) - they become Play's "What's new".
+2. Actions -> **Play release** -> Run workflow -> `internal` -> test it on the phone.
+3. Same workflow with `production` (status `completed` sends it to Google's review; `draft` only prepares it in the
+   Play Console). Alternatively promote the internal release in the Play Console.
+
+versionCode is the build minute (always increasing), versionName `1.0.<yyMMdd.HHmm>`.

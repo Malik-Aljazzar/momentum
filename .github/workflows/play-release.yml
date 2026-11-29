@@ -1,0 +1,96 @@
+# Google Play release by hand: Actions -> "Play release" -> Run workflow -> pick the track.
+# Builds the signed bundle (-Pplay), runs the Android unit tests first, takes the release notes from the newest
+# CHANGELOG.md section and uploads it with the Play Developer API. Secrets and setup: docs/ci.md.
+name: Play release
+
+on:
+  workflow_dispatch:
+    inputs:
+      track:
+        description: "internal = only the testers, right away; production = everyone in the chosen countries (after Google's review)"
+        type: choice
+        options: [internal, production]
+        default: internal
+      status:
+        description: "completed = roll out (production: goes to review); draft = only prepare it in the Play Console"
+        type: choice
+        options: [completed, draft]
+        default: completed
+
+permissions:
+  contents: read
+
+concurrency:
+  group: play-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    # repository environment "play": holds the secrets; add the owner as required reviewer there to approve each run
+    environment: play
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Signing key and Firebase configs from the secrets
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          GS_RELEASE: ${{ secrets.GOOGLE_SERVICES_RELEASE_JSON }}
+          GS_DEBUG: ${{ secrets.GOOGLE_SERVICES_DEBUG_JSON }}
+        run: |
+          set -euo pipefail
+          umask 077
+          for v in KEYSTORE_B64 STORE_PASSWORD KEY_ALIAS KEY_PASSWORD GS_RELEASE GS_DEBUG; do
+            [ -n "${!v}" ] || { echo "missing secret for $v (docs/ci.md)"; exit 1; }
+          done
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/upload.jks"
+          printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
+            "$RUNNER_TEMP/upload.jks" "$STORE_PASSWORD" "$KEY_ALIAS" "$KEY_PASSWORD" > android/keystore.properties
+          mkdir -p android/app/src/release
+          printf '%s' "$GS_RELEASE" > android/app/src/release/google-services.json
+          printf '%s' "$GS_DEBUG" > android/app/google-services.json
+
+      - name: Unit tests
+        working-directory: android
+        run: ./gradlew --no-daemon :app:testDebugUnitTest
+
+      - name: Signed Play bundle
+        working-directory: android
+        run: ./gradlew --no-daemon :app:bundleRelease -Pplay -PmomentumServer=https://momentum.mal-zeta.de
+
+      - name: Release notes from CHANGELOG.md
+        run: python3 .github/scripts/whatsnew.py CHANGELOG.md whatsnew
+
+      - name: Keep the bundle and R8 mapping (30 days)
+        uses: actions/upload-artifact@v4
+        with:
+          name: play-bundle-${{ github.run_number }}
+          path: |
+            android/app/build/outputs/bundle/release/app-release.aab
+            android/app/build/outputs/mapping/release/mapping.txt
+          retention-days: 30
+
+      - name: Upload to Google Play
+        uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1.1.5
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: com.scriptum_zeta.momentum
+          releaseFiles: android/app/build/outputs/bundle/release/app-release.aab
+          mappingFile: android/app/build/outputs/mapping/release/mapping.txt
+          track: ${{ inputs.track }}
+          status: ${{ inputs.status }}
+          whatsNewDirectory: whatsnew
+
+      - name: Remove the signing files
+        if: always()
+        run: rm -f "$RUNNER_TEMP/upload.jks" android/keystore.properties

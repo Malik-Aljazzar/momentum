@@ -295,6 +295,8 @@ cd web && npm test && npm run e2e          # Vitest + Playwright (starts its own
 `--apk` is retired and refuses). `bash deploy/deploy.sh` deploys server + PWA (the old APK on the server stays):
 builds the PWA, uploads to `sz-dev-environments:/opt/momentum`,
 `docker compose up -d --build`. Run all tests first. Old APKs get HTTP 426 (background GETs exempt).
+CI/CD: GitHub Actions `ci.yml` (tests on push/PR) and `play-release.yml` (manual: signed bundle -> Play track,
+notes from the newest CHANGELOG section); secrets and the Play service account: `docs/ci.md`.
 
 - `deploy.sh` unpacks over the host's tree: files deleted in the repo STAY on the host (`/opt/momentum/server/...`) -
   remove them there by hand and `docker compose up -d --build app` (happened with the retired journal extension).
