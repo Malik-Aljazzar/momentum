@@ -112,8 +112,15 @@ jobs:
         working-directory: android
         run: ./gradlew --no-daemon :app:bundleRelease -Pplay -PappVersion=${{ steps.v.outputs.version }} -PmomentumServer=https://momentum.mal-zeta.de
 
-      - name: Release notes from CHANGELOG.md
-        run: python3 .github/scripts/whatsnew.py CHANGELOG.md whatsnew
+      - name: Release notes (docs/play/release-notes/<version>/ if written by hand, else the newest CHANGELOG.md section)
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          if [ -d "docs/play/release-notes/$VERSION" ]; then
+            mkdir -p whatsnew && cp docs/play/release-notes/"$VERSION"/whatsnew-* whatsnew/ && head -c 500 whatsnew/*
+          else
+            python3 .github/scripts/whatsnew.py CHANGELOG.md whatsnew
+          fi
 
       - name: Keep the bundle and R8 mapping (30 days)
         uses: actions/upload-artifact@v4
