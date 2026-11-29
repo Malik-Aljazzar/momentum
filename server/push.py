@@ -11,8 +11,8 @@ A loop in the server looks every few seconds for new chat messages and activity 
     (iOS shows every push, so the text comes from here). An encrypted message comes with its preview
     for this reader (still encrypted); the service worker opens it with the key on the phone and shows
     the text - the server never sees it (server/e2e.py).
-FCM needs the Firebase service account key (secrets/firebase-admin.json, /data/firebase-admin.json
-or $FIREBASE_CREDENTIALS); without it Android keeps polling. Web Push keys are made on first start.
+FCM needs a Firebase service account key per Firebase project (firebase-admin*.json in /data or secrets/, or
+$FIREBASE_CREDENTIALS; FcmSenders tries each project for a token); without one Android keeps polling. Web Push keys are made on first start.
 """
 import asyncio
 import base64
@@ -85,20 +85,35 @@ TEXTS = {
 
 # ---------------------------------------------------------------- senders
 
+def credential_files() -> list:
+    """The Firebase service account keys: $FIREBASE_CREDENTIALS (paths, os.pathsep between them), else every
+    firebase-admin*.json in /data (the server's data volume), else in secrets/ (local)."""
+    env = os.environ.get("FIREBASE_CREDENTIALS")
+    if env:
+        return [Path(p) for p in env.split(os.pathsep) if p and Path(p).is_file()]
+    for d in (Path("/data"), ROOT / "secrets"):
+        found = sorted(d.glob("firebase-admin*.json")) if d.is_dir() else []
+        if found:
+            return found
+    return []
+
+
+def fcm_status(code: int, body: bytes) -> str:
+    """An FCM error answer: "dead" (the app is gone), "foreign" (the token is another Firebase project's) or "error"."""
+    if code in (400, 404):                      # UNREGISTERED / INVALID_ARGUMENT
+        return "dead"
+    if code == 403 and b"SENDER_ID_MISMATCH" in body:
+        return "foreign"
+    return "error"                              # e.g. 403 without the right, 429, 5xx: keep the token
+
+
 class FcmSender:
-    """Firebase Cloud Messaging HTTP v1 with a service account (OAuth token via a signed JWT)."""
+    """Firebase Cloud Messaging HTTP v1 for one Firebase project, with its service account (OAuth token via a signed JWT)."""
 
     def __init__(self, creds: dict):
         self.creds = creds
         self.project = creds["project_id"]
         self._token, self._expires = None, 0.0
-
-    @classmethod
-    def from_env(cls):
-        for p in (os.environ.get("FIREBASE_CREDENTIALS"), "/data/firebase-admin.json", ROOT / "secrets" / "firebase-admin.json"):
-            if p and Path(p).is_file():
-                return cls(json.loads(Path(p).read_text()))
-        return None
 
     def _access_token(self) -> str:
         if self._token and time.time() < self._expires - 60:
@@ -119,8 +134,8 @@ class FcmSender:
         self._token, self._expires = data["access_token"], time.time() + data.get("expires_in", 3600)
         return self._token
 
-    def send(self, token: str, data: dict, ttl: int = 3600) -> bool:
-        """Data-only, high priority (wakes the app). False = the token is dead and should be dropped.
+    def deliver(self, token: str, data: dict, ttl: int = 3600) -> str:
+        """Data-only, high priority (wakes the app): "ok" or fcm_status's answer.
         ttl: a call's ringing is worthless after it stopped (server/calls.py)."""
         msg = {"message": {"token": token, "data": {k: str(v) for k, v in data.items()},
                            "android": {"priority": "HIGH", "ttl": f"{int(ttl)}s"}}}
@@ -129,12 +144,49 @@ class FcmSender:
                                                                 "Authorization": "Bearer " + self._access_token()})
         try:
             with urllib.request.urlopen(req, timeout=15):
-                return True
+                return "ok"
         except urllib.error.HTTPError as e:
-            if e.code in (400, 404):            # UNREGISTERED / INVALID_ARGUMENT: the app is gone
-                return False
-            log.warning("fcm %s: %s", e.code, e.read()[:200])
-            return True
+            body = e.read()[:2000]
+            status = fcm_status(e.code, body)
+            if status == "error":
+                log.warning("fcm %s %s: %s", self.project, e.code, body[:200])
+            return status
+
+
+class FcmSenders:
+    """Every Firebase project the server has a key for: the Play app's and the old one that installed website APKs
+    still use (CLAUDE.md "Play Store"). A token goes to the project that took it last time, else each one in turn
+    until one takes it. send() is False only when none knows the token (dead: drop it)."""
+
+    def __init__(self, senders):
+        self.senders = list(senders)
+        self.taken_by = {}                      # token -> the sender that delivered to it
+
+    @classmethod
+    def from_env(cls):
+        senders = {}
+        for p in credential_files():
+            creds = json.loads(Path(p).read_text())
+            senders.setdefault(creds["project_id"], FcmSender(creds))
+        if senders:
+            log.info("FCM projects: %s", ", ".join(senders))
+        return cls(senders.values()) if senders else None
+
+    def send(self, token: str, data: dict, ttl: int = 3600) -> bool:
+        known = self.taken_by.get(token)
+        alive = False
+        for sender in ([known] if known else []) + [s for s in self.senders if s is not known]:
+            try:
+                status = sender.deliver(token, data, ttl)
+            except Exception:                   # no access token (network): try again next time
+                log.exception("fcm %s", getattr(sender, "project", "?"))
+                status = "error"
+            if status == "ok":
+                self.taken_by[token] = sender
+                return True
+            alive = alive or status == "error"
+        self.taken_by.pop(token, None)
+        return alive
 
 
 class WebPushSender:
@@ -362,7 +414,7 @@ def register(app, authed, ApiError, enabled: bool):
         async with app.db.session() as s:
             pem, _ = await vapid_keys(s)
             await s.commit()
-        fcm = FcmSender.from_env()
+        fcm = FcmSenders.from_env()
         if fcm is None:
             log.warning("no Firebase service account: Android keeps polling (secrets/firebase-admin.json)")
         web = WebPushSender(pem)

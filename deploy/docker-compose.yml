@@ -24,6 +24,7 @@ services:
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       MOMENTUM_OPERATOR: ${MOMENTUM_OPERATOR:-}
+      MOMENTUM_PLAY_LIVE: ${MOMENTUM_PLAY_LIVE:-}       # 1 = the welcome page sends Android users to Google Play
       # bug reports / feature requests as issues of the public repo (server/github.py) - empty = off
       GITHUB_REPO: ${GITHUB_REPO:-}
       GITHUB_TOKEN: ${GITHUB_TOKEN:-}

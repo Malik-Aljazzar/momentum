@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Upload server + PWA and (re)start the containers; with --apk also build and publish the Android app.
+# Upload server + PWA and (re)start the containers.
 #   deploy/deploy.sh            server + PWA (the Android app on the server stays as it is)
-#   deploy/deploy.sh --apk      also a new release APK - only when the user explicitly asks for it
-#   deploy/deploy.sh --admin    also the admin app (android/admin) at /admin.apk (flags can be combined)
+#   deploy/deploy.sh --admin    also the admin app (android/admin) at /admin.apk
 #   (from the project root, Git Bash)
+# The website APK (--apk) is retired: Android goes out only via Google Play since 2026-11-29 (CLAUDE.md "Play Store").
 set -euo pipefail
 APK=0
 ADMIN=0
@@ -11,6 +11,10 @@ for arg in "$@"; do
     [ "$arg" = "--apk" ] && APK=1
     [ "$arg" = "--admin" ] && ADMIN=1
 done
+if [ "$APK" = 1 ]; then
+    echo "--apk: the website APK is retired, Android goes out via Google Play only (CLAUDE.md \"Play Store\")" >&2
+    exit 1
+fi
 HOST=sz-dev-environments
 DIR=/opt/momentum
 cd "$(dirname "$0")/.."

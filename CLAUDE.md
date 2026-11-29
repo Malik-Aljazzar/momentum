@@ -284,9 +284,9 @@ cd web && npm test && npm run e2e          # Vitest + Playwright (starts its own
 
 ## Ship
 
-**Android releases only when the user explicitly says so.** `bash deploy/deploy.sh` deploys server + PWA
-(the APK on the server stays); `bash deploy/deploy.sh --apk` also builds and publishes the release APK for
-https://momentum.mal-zeta.de, builds the PWA, uploads to `sz-dev-environments:/opt/momentum`,
+**Android releases only when the user explicitly says so** - since 2026-11-29 only as a Play AAB ("Play Store" below;
+`--apk` is retired and refuses). `bash deploy/deploy.sh` deploys server + PWA (the old APK on the server stays):
+builds the PWA, uploads to `sz-dev-environments:/opt/momentum`,
 `docker compose up -d --build`. Run all tests first. Old APKs get HTTP 426 (background GETs exempt).
 
 - `deploy.sh` unpacks over the host's tree: files deleted in the repo STAY on the host (`/opt/momentum/server/...`) -
@@ -311,7 +311,8 @@ https://momentum.mal-zeta.de, builds the PWA, uploads to `sz-dev-environments:/o
   ticket). Own package `com.scriptum_zeta.momentum` (com.momentum.app was taken on Play; Play Console app created
   2026-11-29); the website APK keeps `com.momentum.app` on the debug key, both can be installed side by side.
   Owner's call 2026-11-29: Android goes out **only via Play**; the website APK (`/app.apk`, `deploy.sh --apk`) ends
-  once the Play app is public (no new website APKs meanwhile). Firebase: release builds (= Play) read
+  once the Play app is public (no new website APKs meanwhile). On that day: `MOMENTUM_PLAY_LIVE=1` in the server's
+  `.env` + `docker compose up -d app` (the welcome page's Android button then leads to Play instead of `/app.apk`). Firebase: release builds (= Play) read
   `app/src/release/google-services.json` (new project `momentum-4759c` in the company's Google account, only the Play
   package - a release build without `-Pplay` fails there, on purpose); debug builds still read
   `app/google-services.json` (old `momentum-df519`, wrong account, also what installed website APKs use) until
@@ -371,9 +372,11 @@ sync with Strings.kt). Android: FCM data message = wake-up, the app runs `checkU
 (`data/Push.kt`); WorkManager polling stays as fallback. Firebase projects: see "Play Store" above;
 `android/app/google-services.json` and `android/app/src/release/google-services.json` are not in the repo (ignored since 2026-11-05: GitHub's secret scanning
 flagged its API key, the history was rewritten without it); the build needs it - it stays in the main tree, copy it
-into worktrees (like `local.properties`), a fresh clone gets it from the Firebase console. The service account key is on the server at
-`/data/firebase-admin.json` (in the data volume, survives deploys; locally `secrets/firebase-admin.json`) –
-without it the log says "Android keeps polling". Devices are bound to their login session (logout = no pushes).
+into worktrees (like `local.properties`), a fresh clone gets it from the Firebase console. One service account key per
+Firebase project, on the server `/data/firebase-admin*.json` (data volume, survives deploys; `firebase-admin.json` = old
+momentum-df519, `firebase-admin-play.json` = momentum-4759c; locally `secrets/firebase-admin-play.json`): `FcmSenders`
+tries each project for a token (SENDER_ID_MISMATCH = "foreign") and remembers which took it; drop the old key when
+the website APKs are gone. Without any key the log says "Android keeps polling". Devices are bound to their login session (logout = no pushes).
 Read notifications disappear: tags `chat:<id>` / `activity` (Android) and `chat-<id>` / `note-<id>`
 (PWA) are cleared when the chat / activity list is opened; Android also clears what
 `/api/updates` no longer lists in `unread_chats` / `unread_notifications` (read on another device).

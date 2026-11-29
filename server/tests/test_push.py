@@ -1,7 +1,7 @@
 """Real-time pushes: who gets one for a chat message or an activity, and what the PWA shows."""
 from sqlalchemy import select
 
-from ..push import Dispatcher, PushToken
+from ..push import Dispatcher, FcmSenders, PushToken, credential_files, fcm_status
 from .test_social import run, user
 
 
@@ -132,3 +132,45 @@ def test_web_push_signs_with_the_stored_key(monkeypatch):
     monkeypatch.setattr(requests, "post", post)
     assert WebPushSender(pem).send(sub, {"title": "ann", "body": "Servus"})
     assert seen and seen[0][0] == "https://push.example/x" and seen[0][1]["authorization"].startswith("vapid t=")
+
+
+class FakeProject:
+    """One Firebase project: knows its own tokens, says "foreign" to the others."""
+    def __init__(self, project, tokens, status="foreign"):
+        self.project, self.tokens, self.status, self.calls = project, set(tokens), status, []
+
+    def deliver(self, token, data, ttl=3600):
+        self.calls.append(token)
+        return "ok" if token in self.tokens else self.status
+
+
+def test_fcm_several_projects():
+    """The Play app's project and the old website APK's: each token reaches its own, the next time directly."""
+    play, old = FakeProject("play", {"p"}), FakeProject("old", {"o"})
+    fcm = FcmSenders([play, old])
+    assert fcm.send("p", {}) and fcm.send("o", {})
+    assert (play.calls, old.calls) == (["p", "o"], ["o"])
+    assert fcm.send("o", {}) and old.calls == ["o", "o"] and play.calls == ["p", "o"]      # remembered
+    assert not fcm.send("gone", {})                     # no project knows it: drop the token
+    old.tokens.discard("o")                             # the APK was uninstalled
+    assert not fcm.send("o", {}) and "o" not in fcm.taken_by
+    # a project that can't answer right now keeps the token
+    broken = FakeProject("play", set(), status="error")
+    assert FcmSenders([broken, FakeProject("old", set())]).send("x", {})
+
+    class Raises:
+        def deliver(self, *a, **k):
+            raise OSError("no network")
+    assert FcmSenders([Raises()]).send("x", {})
+
+
+def test_fcm_status_and_keys(tmp_path, monkeypatch):
+    assert fcm_status(404, b"UNREGISTERED") == "dead" and fcm_status(400, b"") == "dead"
+    assert fcm_status(403, b'{"errorCode": "SENDER_ID_MISMATCH"}') == "foreign"
+    assert fcm_status(403, b"PERMISSION_DENIED") == "error" and fcm_status(503, b"") == "error"
+    a, b = tmp_path / "a.json", tmp_path / "b.json"
+    for f in (a, b):
+        f.write_text("{}")
+    import os
+    monkeypatch.setenv("FIREBASE_CREDENTIALS", os.pathsep.join([str(a), str(tmp_path / "missing.json"), str(b)]))
+    assert credential_files() == [a, b]

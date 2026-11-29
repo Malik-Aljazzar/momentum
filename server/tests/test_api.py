@@ -168,7 +168,11 @@ def test_outdated_app_is_asked_to_update(tmp_path, monkeypatch):
             assert r.status_code == 426 and (await r.get_json())["update_required"] is True
             r = await c.post("/api/auth/login", json={"login": "x", "password": "y"}, headers={"X-App-Version": "500"})
             assert r.status_code != 426                    # current app passes (login itself fails: 4xx)
-            assert (await c.get("/")).status_code == 200   # welcome page with the download
+            page = await (await c.get("/")).get_data(as_text=True)   # welcome page with the download
+            assert 'class="apk"' in page and 'href="/app.apk"' in page
+            monkeypatch.setenv("MOMENTUM_PLAY_LIVE", "1")          # the app is public on Google Play
+            page = await (await c.get("/")).get_data(as_text=True)
+            assert 'class="play"' in page and "details?id=com.scriptum_zeta.momentum" in page
             # privacy policy, terms and account deletion (Play Store listing), the operator from the environment
             monkeypatch.setenv("MOMENTUM_OPERATOR", "Ann <Admin>\\nStreet 1")
             page = await (await c.get("/legal")).get_data(as_text=True)

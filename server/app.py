@@ -473,7 +473,11 @@ def create_app(db_url=None, blobs=None, push_enabled=None, e2e_default=None, goo
 
     @app.get("/")
     async def index():
-        return await send_from_directory(Path(__file__).parent, "landing.html")
+        """The welcome page; its Android button leads to Google Play once the app is public there
+        (MOMENTUM_PLAY_LIVE=1 in the server's .env), before that to the old APK."""
+        play = os.environ.get("MOMENTUM_PLAY_LIVE", "").strip() not in ("", "0")
+        page = (Path(__file__).parent / "landing.html").read_text(encoding="utf-8")
+        return Response(page.replace("{{ANDROID}}", "play" if play else "apk"), content_type="text/html; charset=utf-8")
 
     # privacy policy, terms of use, account deletion (linked in both apps and the Play Store listing); the operator
     # (name, address, e-mail) comes from MOMENTUM_OPERATOR in the server's .env ("\n" = new line)

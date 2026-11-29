@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="de">
+<html lang="de" class="{{ANDROID}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -93,6 +93,8 @@
   .btn img { width: 32px; height: 32px; image-rendering: pixelated; border-radius: 8px; }
   .btn.ghost { background: #1b1e2b; color: var(--text); box-shadow: 0 6px 0 #0b0c12; }
   .ios .cta { flex-direction: column-reverse; }
+  /* Android: Google Play once the app is public there, before that the APK (server/app.py fills in the class) */
+  .apk .only-play, .play .only-apk { display: none !important; }
   .hint { font-size: 14px; color: var(--muted); text-align: center; max-width: 460px; line-height: 1.4; }
   .features { margin-top: 34px; display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; width: 100%; max-width: 720px; }
   .feature { background: linear-gradient(#1b1e2b, #13151d); border-radius: 22px; padding: 18px; display: flex; gap: 14px; align-items: center; }
@@ -134,11 +136,16 @@
   </div>
 
   <div class="cta">
-    <a class="btn" href="/app.apk" id="download">
+    <a class="btn only-play" href="https://play.google.com/store/apps/details?id=com.scriptum_zeta.momentum" id="play">
+      <img src="/sprites/app_icon_192.png" alt="">
+      <span data-t="play">JETZT BEI GOOGLE PLAY</span>
+    </a>
+    <p class="hint only-play" data-t="playHint">Für Android · aus dem Google Play Store.</p>
+    <a class="btn only-apk" href="/app.apk" id="download">
       <img src="/sprites/app_icon_192.png" alt="">
       <span data-t="download">APP LADEN</span>
     </a>
-    <p class="hint" data-t="hint">Für Android · APK direkt installieren. Beim ersten Mal fragt Android, ob Installationen aus dieser Quelle erlaubt sind.</p>
+    <p class="hint only-apk" data-t="hint">Für Android · APK direkt installieren. Beim ersten Mal fragt Android, ob Installationen aus dieser Quelle erlaubt sind.</p>
     <a class="btn ghost" href="/app/" id="webapp">
       <img src="/sprites/app_icon_192.png" alt="">
       <span data-t="ios">FÜRS IPHONE</span>
@@ -161,6 +168,7 @@
     tag: "HABITS · PIXELS · MOMENTUM",
     lead: "Collect momentum with everything that moves you forward – and brake what slows you down. From bicycle to spaceship.",
     download: "GET THE APP",
+    play: "GET IT ON GOOGLE PLAY", playHint: "For Android · from the Google Play Store.",
     hint: "For Android · install the APK directly. The first time, Android asks whether installs from this source are allowed.",
     f1: "Accelerators", f1s: "Workout, reading, praying – every tap brings momentum.",
     f2: "Decelerators", f2s: "Doomscrolling & co. cost momentum.",
