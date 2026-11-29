@@ -5,7 +5,7 @@ Two workflows in `.github/workflows/`:
 | Workflow | When | What |
 |---|---|---|
 | `ci.yml` | every push to `main`, every pull request, by hand | server pytest, PWA Vitest + build, Android unit tests (skipped without the debug Firebase secret, e.g. on forks) |
-| `play-release.yml` | by hand: Actions -> "Play release" -> Run workflow | Android unit tests, signed Play bundle (`-Pplay`), release notes from the newest `CHANGELOG.md` section (`.github/scripts/whatsnew.py`, 500 characters per language), upload to the chosen track (`internal` / `production`, status `completed` or `draft`), bundle + R8 mapping kept as an artifact for 30 days |
+| `play-release.yml` | a version tag on `main` (`v1.2.3` -> production, `v1.2.3-rc1` / any `-suffix` -> internal test), or by hand: Actions -> "Play release" -> Run workflow (track, status, optional version - empty = last tag + 1; the run then tags the commit `v<version>`) | Android unit tests, signed Play bundle (`-Pplay -PappVersion=<version>`: the versionName is the tag's version), release notes from the newest `CHANGELOG.md` section (`.github/scripts/whatsnew.py`, 500 characters per language), upload to the track (status `completed` or `draft`), bundle + R8 mapping kept as an artifact for 30 days |
 
 The Playwright e2e suite and the emulator checks stay local. Server + PWA are still deployed with `bash deploy/deploy.sh`.
 The very first Play upload had to be manual (Google requires it); since then the API works.
@@ -39,8 +39,10 @@ Optional: in Settings -> Environments -> `play` add the owner as required review
 ## Release
 
 1. Write the user-facing points into a new `CHANGELOG.md` section (DE + EN) - they become Play's "What's new".
-2. Actions -> **Play release** -> Run workflow -> `internal` -> test it on the phone.
-3. Same workflow with `production` (status `completed` sends it to Google's review; `draft` only prepares it in the
-   Play Console). Alternatively promote the internal release in the Play Console.
+2. Internal test first: `git tag v1.0.1-rc1 && git push origin v1.0.1-rc1` (or Run workflow -> `internal`) -> test on
+   the phone.
+3. Then `git tag v1.0.1 && git push origin v1.0.1` -> production, sent to Google's review (or Run workflow ->
+   `production`; status `draft` only prepares it in the Play Console). Only commits on `main` are released.
 
-versionCode is the build minute (always increasing), versionName `1.0.<yyMMdd.HHmm>`.
+versionCode is the build minute (always increasing); versionName = the tag's version (`1.0.1`), local builds without
+`-PappVersion` keep `1.0.<yyMMdd.HHmm>`.

@@ -1,11 +1,20 @@
-# Google Play release by hand: Actions -> "Play release" -> Run workflow -> pick the track.
-# Builds the signed bundle (-Pplay), runs the Android unit tests first, takes the release notes from the newest
-# CHANGELOG.md section and uploads it with the Play Developer API. Secrets and setup: docs/ci.md.
+# Google Play releases (setup and secrets: docs/ci.md):
+#  - a version tag on main: `v1.2.3` -> production (Google's review), `v1.2.3-rc1` (any "-suffix") -> internal test
+#  - by hand: Actions -> "Play release" -> Run workflow (track, status, optional version; afterwards the run tags the
+#    commit with that version)
+# Runs the Android unit tests, builds the signed bundle (-Pplay, versionName = the version), takes the release notes
+# from the newest CHANGELOG.md section and uploads it with the Play Developer API.
 name: Play release
 
 on:
+  push:
+    tags: ["v*"]
   workflow_dispatch:
     inputs:
+      version:
+        description: "Version, e.g. 1.0.3 (empty = the latest v* tag with the last number + 1). The run tags the commit v<version>."
+        type: string
+        required: false
       track:
         description: "internal = only the testers, right away; production = everyone in the chosen countries (after Google's review)"
         type: choice
@@ -18,7 +27,7 @@ on:
         default: completed
 
 permissions:
-  contents: read
+  contents: write          # a manual run pushes its version tag
 
 concurrency:
   group: play-release
@@ -31,6 +40,41 @@ jobs:
     environment: play
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0       # all tags and main's history
+
+      - name: Version, track and status
+        id: v
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_TRACK: ${{ inputs.track }}
+          INPUT_STATUS: ${{ inputs.status }}
+        run: |
+          set -euo pipefail
+          git fetch --quiet origin main
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "only commits on main are released"; exit 1; }
+          if [ "$EVENT" = push ]; then
+            version="${GITHUB_REF_NAME#v}"
+            case "$version" in *-*) track=internal ;; *) track=production ;; esac
+            status=completed
+          else
+            version="$INPUT_VERSION"
+            if [ -z "$version" ]; then           # the last release tag's patch + 1 (first ever: 1.0.0)
+              last=$(git tag --list 'v[0-9]*' --sort=-v:refname | grep -v -- - | head -n1 || true)
+              if [ -z "$last" ]; then version=1.0.0
+              else IFS=. read -r a b c <<< "${last#v}"; version="$a.$b.$((c + 1))"; fi
+            fi
+            track="$INPUT_TRACK"; status="$INPUT_STATUS"
+          fi
+          echo "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$' || { echo "bad version: $version"; exit 1; }
+          if [ "$EVENT" != push ] && git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
+            echo "tag v$version exists already - pick another version"; exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "track=$track" >> "$GITHUB_OUTPUT"
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+          echo "Releasing $version to $track ($status)" >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/setup-java@v4
         with:
@@ -66,7 +110,7 @@ jobs:
 
       - name: Signed Play bundle
         working-directory: android
-        run: ./gradlew --no-daemon :app:bundleRelease -Pplay -PmomentumServer=https://momentum.mal-zeta.de
+        run: ./gradlew --no-daemon :app:bundleRelease -Pplay -PappVersion=${{ steps.v.outputs.version }} -PmomentumServer=https://momentum.mal-zeta.de
 
       - name: Release notes from CHANGELOG.md
         run: python3 .github/scripts/whatsnew.py CHANGELOG.md whatsnew
@@ -74,7 +118,7 @@ jobs:
       - name: Keep the bundle and R8 mapping (30 days)
         uses: actions/upload-artifact@v4
         with:
-          name: play-bundle-${{ github.run_number }}
+          name: play-bundle-${{ steps.v.outputs.version }}
           path: |
             android/app/build/outputs/bundle/release/app-release.aab
             android/app/build/outputs/mapping/release/mapping.txt
@@ -87,9 +131,19 @@ jobs:
           packageName: com.scriptum_zeta.momentum
           releaseFiles: android/app/build/outputs/bundle/release/app-release.aab
           mappingFile: android/app/build/outputs/mapping/release/mapping.txt
-          track: ${{ inputs.track }}
-          status: ${{ inputs.status }}
+          track: ${{ steps.v.outputs.track }}
+          status: ${{ steps.v.outputs.status }}
           whatsNewDirectory: whatsnew
+
+      - name: Tag the released commit (manual runs)
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "v$VERSION" -m "Play release $VERSION (${{ steps.v.outputs.track }})" "$GITHUB_SHA"
+          git push origin "v$VERSION"
 
       - name: Remove the signing files
         if: always()

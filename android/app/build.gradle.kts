@@ -67,7 +67,9 @@ android {
         // every build is a new version: Android offers "update" and the settings show which build runs
         val now = LocalDateTime.now()
         versionCode = (System.currentTimeMillis() / 60_000 - 29_000_000).toInt()
-        versionName = "1.0." + now.format(DateTimeFormatter.ofPattern("yyMMdd.HHmm"))
+        // releases from CI: -PappVersion=1.2.3 (the git tag v1.2.3, .github/workflows/play-release.yml); local builds: the date
+        versionName = (project.findProperty("appVersion") as String?)
+            ?: ("1.0." + now.format(DateTimeFormatter.ofPattern("yyMMdd.HHmm")))
         // Backend: -PmomentumServer=https://... (deployed server), otherwise the PC that built the app.
         // Developer mode can override it in the app.
         val server = (project.findProperty("momentumServer") as String?) ?: "http://${lanIp()}:8000"
