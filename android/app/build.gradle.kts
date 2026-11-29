@@ -67,7 +67,7 @@ android {
         // every build is a new version: Android offers "update" and the settings show which build runs
         val now = LocalDateTime.now()
         versionCode = (System.currentTimeMillis() / 60_000 - 29_000_000).toInt()
-        versionName = "0.1." + now.format(DateTimeFormatter.ofPattern("yyMMdd.HHmm"))
+        versionName = "1.0." + now.format(DateTimeFormatter.ofPattern("yyMMdd.HHmm"))
         // Backend: -PmomentumServer=https://... (deployed server), otherwise the PC that built the app.
         // Developer mode can override it in the app.
         val server = (project.findProperty("momentumServer") as String?) ?: "http://${lanIp()}:8000"
