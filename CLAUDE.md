@@ -204,6 +204,14 @@ docs/SPEC.md   the original (German) product spec
   from `FLAG`. Admin app tab "Prüfen" (`/api/admin/flagged`: ok / keep / remove). Chats and texts aren't filtered.
   Tests: off unless `create_app(moderator=...)`; `ColorModel` (cyan = refused, magenta = covered) in tests + e2e server.
   Android apps older than `clients.MODERATION_APP` (897_050; the APK 897_163 of 2026-11-04 has it) get only the cover.
+- Content reports ("Melden", Google Play's UGC policy; `server/contentreports.py`, model `ContentReport`): others' posts,
+  comments, stories, chat messages, profiles, groups (`ContentReportSheet` in `web/src/screens/ContentReport.tsx` =
+  `ui/ContentReport.kt`; admin app tab "Meldungen" `admin/ContentReports.kt`). Not bug reports: no `report_bonus`, never to
+  GitHub. Only what the reporter may see, one open report per reporter + target, `MAX_PER_DAY`. The snapshot (text +
+  small-picture copies under `reports/content/`, admin-only) survives deletion; encrypted messages: the reporter's app
+  sends the opened text (`plain_text`) and the opened photo as an upload (`media_ids`). Admin "remove" goes through
+  `delete_posts` / `delete_comments` / `delete_stories` / `chat.delete_messages`; handled reports go after `KEEP_DAYS`
+  (archive loop). New kinds of user content need a target there and a "Melden" entry in both apps.
 - Pixel look everywhere: no rounded Material checkboxes/arrows – draw controls on a pixel grid
   (Android: `ui/PixelControls.kt`).
 - Emojis are always pixel art: `pixelart/emoji.py` turns Twemoji into 18×18 sprites and builds two fonts
@@ -320,7 +328,8 @@ builds the PWA, uploads to `sz-dev-environments:/opt/momentum`,
   `app/google-services.json` (old `momentum-df519`, wrong account, also what installed website APKs use) until
   `com.momentum.app` is added to the new project. `BuildConfig.PLAY`: sends `X-App-Channel: play` (the server's APK version gate skips it), the update
   screen opens the Play page. targetSdk 36 (Play's minimum since 08/2026), AGP 8.10.
-- Legal pages `/legal` (`/privacy`, `/terms`, `/delete-account` redirect to its anchors), `server/legal.html`; the
+- Legal pages `/legal` (`/privacy`, `/terms`, `/delete-account`, `/delete-data` redirect to its anchors), `server/legal.html`
+  (`#delete-data` lists the apps' real in-app deletion paths for Play's data safety form - keep it true); the
   operator block comes from `MOMENTUM_OPERATOR` in the server's `.env` (`
 ` = new line). Linked in both apps' settings
   and under the login button (accepting the terms).
