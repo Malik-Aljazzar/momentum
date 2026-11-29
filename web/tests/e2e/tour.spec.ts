@@ -37,6 +37,6 @@ test("tour through all screens", async ({ page, request }) => {
   await page.locator("button[aria-label=settings]").click(); await shot("10-settings")
   await page.locator("[data-page=profile]").click(); await shot("11-settings-profile")
   await page.locator(".topbar button[aria-label=back]").click()
-  await page.locator("[data-page=extensions]").click(); await expect(page.locator(".extension-card").first()).toBeVisible(); await shot("12-extensions")
+  await page.locator("[data-page=extensions]").click(); await expect(page.locator(".extensions-soon")).toBeVisible(); await shot("12-extensions")   // off: "coming soon"
   expect(errors).toEqual([])
 })
