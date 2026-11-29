@@ -16,7 +16,7 @@ from sqlalchemy import delete, func, select, update
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from . import momentum as m
-from . import adminapi, security, calls, challenges, chat, community, contentreports, decays, e2e, emoji, extensions, limits, linkpreview, mentions, moderation, nine, posts, push, service, social, stories, storage, tablayout, updates
+from . import adminapi, security, calls, challenges, chat, community, contentreports, decays, e2e, emoji, extensions, limits, linkpreview, mentions, moderation, nine, posts, push, series, service, social, stories, storage, tablayout, updates
 from . import google as google_mod
 from . import github as github_mod
 from . import mail as mail_mod
@@ -1245,6 +1245,7 @@ def create_app(db_url=None, blobs=None, push_enabled=None, e2e_default=None, goo
     challenges.register(app, authed, ApiError, parse_rule, icons, state_response)
     nine.register(app, authed, ApiError)
     extensions.register(app, authed, ApiError)
+    series.register(app, authed, ApiError)           # the own momentum over time (history widget)
     app.previews = linkpreview.Previews(link_preview)
     linkpreview.register(app, authed, app.previews)
     return app

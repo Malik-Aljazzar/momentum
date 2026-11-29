@@ -15,6 +15,7 @@ change gets a line, no empty versions.
 - One of the Nine: „1 Tag“ statt „1 Tage“ (und so auch bei Stimmen, Likes, Posts …).
 - Melden: Nach dem Senden steht „Fertig“ oben – „Blockieren“ kommt kleiner darunter, damit du niemanden aus Versehen blockierst.
 - Extensions machen Pause: Unter Einstellungen → Extensions steht jetzt „Kommt bald“, ihre Tabs sind vorerst weg. Sie kommen wieder.
+- Android: Neues Widget „Momentum · Verlauf“ – dein Momentum als Pixel-Kurve über die letzte Woche, den Monat oder das Jahr, umschaltbar direkt im Widget (W · M · J). Ein Tipp auf die Kurve öffnet deinen Verlauf.
 
 ### EN
 - Android: if calls don't turn your screen on, your profile shows where to allow "full-screen notifications" – then calls show up big over the lock screen, like on WhatsApp.
@@ -23,6 +24,7 @@ change gets a line, no empty versions.
 - One of the Nine: "1 day" instead of "1 days" (and the same for votes, likes, posts …).
 - Report: after sending, "Done" is on top – "Block" comes smaller below it, so you don't block anyone by accident.
 - Extensions are taking a break: Settings → Extensions now says "Coming soon", their tabs are gone for now. They'll be back.
+- Android: new widget "Momentum · History" – your momentum as a pixel graph over the last week, month or year, switched right in the widget (W · M · Y). Tap the graph to open your history.
 
 ## 2026-11-29
 

@@ -61,6 +61,7 @@ server/        Quart API (async SQLAlchemy, SQLite), MinIO blobs, ffmpeg via ima
   extensions.py  extensions: catalog, download / on-off, their tabs, their data in their own format (shipped_extensions/)
   tablayout.py   the player's tabs (Settings.tabs): bar places, groups, hidden tabs; the tab icon library (tab_*)
   stories.py     stories (24 h, seen marks), highlights, archive
+  series.py      the own momentum per day over a week / month / year (GET /api/momentum/series; Android's history widget, widget/HistoryWidget.kt)
   moderation.py  content filter for post / story / profile pictures (local ONNX model from nsfw_model.py)
   triggers.py    profile rules tapped with a post's slide / a story (≤5 per slide, ×1..10)
   db.py          models + migrations (_add_missing_columns, _migrate_data with config flags)

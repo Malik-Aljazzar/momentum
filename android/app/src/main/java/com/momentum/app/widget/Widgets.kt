@@ -57,6 +57,7 @@ import kotlin.math.roundToInt
  *   OverviewWidget  4x2  vehicle scene, momentum, daily limit, tonight's decay, challenge credit
  *   GroupRankingWidget / FriendsRankingWidget  ranking of a chosen group / of my friends
  *   GroupDeltaWidget / FriendsDeltaWidget      the same, ranked by today since 0:00 (+/-, reports #40, #45)
+ *   HistoryWidget   4x2  the own momentum as a graph over a week / month / year (HistoryWidget.kt)
  * All of them can be resized; they draw for the size they get. They read the state the app caches
  * (works offline) and are refreshed whenever it changes; rankings are fetched in the background.
  */
@@ -87,6 +88,7 @@ object Widgets {
         mgr.getAppWidgetIds(ComponentName(ctx, FriendsRankingWidget::class.java)).forEach { drawFriendsRanking(ctx, mgr, it) }
         mgr.getAppWidgetIds(ComponentName(ctx, GroupDeltaWidget::class.java)).forEach { drawGroupRanking(ctx, mgr, it, day = true) }
         mgr.getAppWidgetIds(ComponentName(ctx, FriendsDeltaWidget::class.java)).forEach { drawFriendsRanking(ctx, mgr, it, day = true) }
+        updateHistoryWidgets(ctx, mgr, data)
     }
 }
 
@@ -134,7 +136,7 @@ private fun Canvas.segBar(x: Float, y: Float, w: Float, h: Float, fraction: Doub
     }
 }
 
-private fun size(mgr: AppWidgetManager, id: Int, defW: Int, defH: Int): Pair<Int, Int> {
+internal fun size(mgr: AppWidgetManager, id: Int, defW: Int, defH: Int): Pair<Int, Int> {
     val o: Bundle = mgr.getAppWidgetOptions(id)
     val w = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, defW).takeIf { it > 0 } ?: defW
     val h = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, defH).takeIf { it > 0 } ?: defH
@@ -144,7 +146,7 @@ private fun size(mgr: AppWidgetManager, id: Int, defW: Int, defH: Int): Pair<Int
 private fun openApp(ctx: Context) = PendingIntent.getActivity(ctx, 0,
     Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
 
-private fun bitmapFor(ctx: Context, wDp: Int, hDp: Int): Pair<Bitmap, Float> {
+internal fun bitmapFor(ctx: Context, wDp: Int, hDp: Int): Pair<Bitmap, Float> {
     // widgets have a bitmap size budget: keep it around 2x density
     val d = min(ctx.resources.displayMetrics.density, 2.5f)
     return Bitmap.createBitmap((wDp * d).toInt().coerceAtLeast(10), (hDp * d).toInt().coerceAtLeast(10), Bitmap.Config.ARGB_8888) to d

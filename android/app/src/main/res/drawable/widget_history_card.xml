@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The history widget's card: the colour and corners the other widgets draw into their bitmaps (Widgets.kt CARD). -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="#FF1B1E2B" />
+    <corners android:radius="20dp" />
+</shape>

@@ -62,7 +62,8 @@ class MainActivity : ComponentActivity() {
         handleOpen(intent)
     }
 
-    /** Tapped a notification: open that chat or the activity list; a call: its screen (answer: at once). */
+    /** Tapped a notification: open that chat or the activity list; a call: its screen (answer: at once); the history
+     *  widget: the own history. */
     private fun handleOpen(intent: Intent?) {
         intent ?: return
         val chat = intent.getIntExtra(Notifier.EXTRA_CHAT, 0)
@@ -73,6 +74,7 @@ class MainActivity : ComponentActivity() {
             call < 0 -> com.momentum.app.data.Calls.minimize(false)       // the ongoing call's notification
             chat > 0 -> vm.openRequest = chat
             intent.getBooleanExtra(Notifier.EXTRA_ACTIVITY, false) -> vm.openRequest = -1
+            intent.action == com.momentum.app.widget.HistoryWidget.ACTION_OPEN_HISTORY -> vm.openRequest = -2
         }
     }
 }

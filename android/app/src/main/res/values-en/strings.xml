@@ -9,4 +9,6 @@
     <string name="widget_friends_ranking_description">Ranking with your friends</string>
     <string name="widget_group_delta_description">A group\'s ranking: who gained the most today</string>
     <string name="widget_friends_delta_description">Ranking with your friends: today</string>
+    <string name="widget_history_label">Momentum · History</string>
+    <string name="widget_history_description">Your momentum as a graph: week, month or year</string>
 </resources>

@@ -103,6 +103,13 @@ fun ProfileScreen(vm: AppViewModel, username: String, isTab: Boolean, list: Lazy
         vm.state?.let { history.loadMore(vm, it) }
     }
     history.undoing?.let { e -> UndoSheet(vm, e, onUndone = { history.undone(vm, e) }) { history.undoing = null } }
+    // opened from the history widget: my profile shows its history
+    LaunchedEffect(vm.openHistory) {
+        if (vm.openHistory && isTab && username == vm.state?.user?.username) {
+            section = ProfileSection.History
+            vm.openHistory = false
+        }
+    }
 
     Column(Modifier.fillMaxSize()) {
         TopBar(username, onBack = if (isTab) null else nav.pop) {

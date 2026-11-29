@@ -647,6 +647,11 @@ interface Strings {
     val followPublicFromRule: String
     val widgetPickGroup: String
     val widgetLoading: String
+    /** the history widget (widget/HistoryWidget.kt): its ranges week / month / year, their pills, what it reads out */
+    val widgetHistoryRanges: List<String>
+    val widgetHistoryPills: List<String>
+    fun widgetHistorySays(value: String, change: String, range: String): String
+    val widgetHistoryLogin: String
     fun challengeCreditLine(amount: String): String
     val challengeCreditHint: String
     fun rewardMax(max: String): String
@@ -1600,6 +1605,10 @@ object De : Strings {
     override val followPublicFromRule = "Öffentliche Regeln abonnierst du für die Gruppe direkt in der Regel selbst."
     override val widgetPickGroup = "Welche Gruppe soll das Widget zeigen?"
     override val widgetLoading = "Wird geladen …"
+    override val widgetHistoryRanges = listOf("Woche", "Monat", "Jahr")
+    override val widgetHistoryPills = listOf("W", "M", "J")
+    override fun widgetHistorySays(value: String, change: String, range: String) = "Momentum $value, $change in: $range"
+    override val widgetHistoryLogin = "Öffne die App und melde dich an"
     override fun challengeCreditLine(amount: String) = "Challenge-Guthaben: $amount"
     override val challengeCreditHint = "Belohnungen kommen über die Tage: Jeder neue Tag füllt damit auf, was am Vortag unter dem Limit frei geblieben ist."
     override fun rewardMax(max: String) = "höchstens $max"
@@ -2550,6 +2559,10 @@ object En : Strings {
     override val followPublicFromRule = "Public rules are subscribed for the group right in the rule itself."
     override val widgetPickGroup = "Which group should the widget show?"
     override val widgetLoading = "Loading …"
+    override val widgetHistoryRanges = listOf("Week", "Month", "Year")
+    override val widgetHistoryPills = listOf("W", "M", "Y")
+    override fun widgetHistorySays(value: String, change: String, range: String) = "Momentum $value, $change in: $range"
+    override val widgetHistoryLogin = "Open the app and log in"
     override fun challengeCreditLine(amount: String) = "Challenge credit: $amount"
     override val challengeCreditHint = "Rewards arrive over the days: each new day tops up whatever stayed free under the previous day's limit."
     override fun rewardMax(max: String) = "at most $max"

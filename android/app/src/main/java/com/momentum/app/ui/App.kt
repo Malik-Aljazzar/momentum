@@ -183,6 +183,11 @@ private fun MainScreen(vm: AppViewModel) {
         val r = vm.openRequest ?: return@LaunchedEffect
         vm.openRequest = null
         stack.clear()
+        if (r == -2) {                     // the history widget: my profile, its history
+            showTab("profile", instant = true)
+            vm.openHistory = true
+            return@LaunchedEffect
+        }
         showTab(if (r > 0) "chats" else "feed", instant = true)
         stack.add(if (r > 0) Route.ChatRoom(r) else Route.Notifications)
     }

@@ -94,8 +94,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** user-written texts (chat, comments, captions, bios) in the system font */
     var systemFont by mutableStateOf(prefs.systemFont); private set
     var notifications by mutableStateOf(prefs.notifications); private set
-    /** opened from a notification: chat id, or -1 for the activity list */
+    /** opened from a notification: chat id, or -1 for the activity list; -2 = the own history (history widget) */
     var openRequest by mutableStateOf<Int?>(null)
+    /** the own profile should show its history section (set by openRequest -2, taken by the profile tab) */
+    var openHistory by mutableStateOf(false)
     /** after an update: the changelog's versions this device hasn't seen yet (null = nothing to show) */
     var whatsNew by mutableStateOf<List<com.momentum.app.data.Release>?>(null)
     /** a day's first start: the daily limit is higher / lower than the day before (shown after whatsNew) */
