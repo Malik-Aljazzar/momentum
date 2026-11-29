@@ -14,6 +14,7 @@ change gets a line, no empty versions.
 - Auf Englisch stehen Zahlen jetzt englisch da: 128,200 statt 128.200 (und 12.5K statt 12,5K).
 - One of the Nine: „1 Tag“ statt „1 Tage“ (und so auch bei Stimmen, Likes, Posts …).
 - Melden: Nach dem Senden steht „Fertig“ oben – „Blockieren“ kommt kleiner darunter, damit du niemanden aus Versehen blockierst.
+- Extensions machen Pause: Unter Einstellungen → Extensions steht jetzt „Kommt bald“, ihre Tabs sind vorerst weg. Sie kommen wieder.
 
 ### EN
 - Android: if calls don't turn your screen on, your profile shows where to allow "full-screen notifications" – then calls show up big over the lock screen, like on WhatsApp.
@@ -21,6 +22,7 @@ change gets a line, no empty versions.
 - In English, numbers now look English: 128,200 instead of 128.200 (and 12.5K instead of 12,5K).
 - One of the Nine: "1 day" instead of "1 days" (and the same for votes, likes, posts …).
 - Report: after sending, "Done" is on top – "Block" comes smaller below it, so you don't block anyone by accident.
+- Extensions are taking a break: Settings → Extensions now says "Coming soon", their tabs are gone for now. They'll be back.
 
 ## 2026-11-29
 

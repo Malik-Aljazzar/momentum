@@ -484,6 +484,10 @@ any network and `<base href="__ORIGIN__/">` in front - the app replaces `__ORIGI
 events `show` / `hide`. The state's `extensions` lists the downloaded ones (tabs = enabled with a `tab`). The table
 already has `author_id` / `status` for community extensions (upload + review not built yet). A change to the bridge =
 sdk.js + both hosts + both bridge tests (`web/tests/unit/extensions.test.ts`, Android's).
+**Switched off for players since 2026-11-29 (owner's call):** `extensions.enabled()` false = empty catalog / state
+`extensions`, no `ext:` tabs in the layouts sent out, other extension routes 404, meta `extensions` false -> both apps'
+settings page says "coming soon" (code, tables, data, hosts kept). On again: `MOMENTUM_EXTENSIONS=1` in the server's
+`.env` (tests: `create_app(extensions_on=True)`; e2e: `POST /api/test/extensions {on}`).
 
 ## Groups
 

@@ -7,7 +7,14 @@ import pytest
 from sqlalchemy import func, select
 
 from .. import extensions as ext
-from .test_social import run, user
+from .. import tablayout
+from ..db import Settings, User
+from .test_social import run as run_app, user
+
+
+def run(tmp_path, scenario):
+    """Extensions are off for players since 2026-11-29; these tests keep the system working for when they're back."""
+    run_app(tmp_path, scenario, extensions_on=True)
 
 TASK = {"name": "Beten", "repeat": {"type": "days", "every": 1}, "times": 5, "taps": [{"rule": 1, "n": 1}]}
 BASE = "/api/extensions/daylist/data/tasks"
@@ -221,6 +228,61 @@ def test_a_shipped_extension_that_is_gone_leaves_the_catalog(tmp_path, monkeypat
             await s.commit()
         assert [e["id"] for e in (await ann.req("get", "/api/state"))["state"]["extensions"]] == ["daylist"]
     run(tmp_path, scenario)
+
+
+def test_switched_off_nothing_is_exposed(tmp_path):
+    """Off (the default since 2026-11-29): an empty catalog, no extensions in the state, no extension tabs in the layout
+    the apps get, every other route refused - while a player's rows and data stay for later."""
+    async def scenario(app, c):
+        ann = await user(c, "ann")
+        assert (await ann.req("get", "/api/meta"))["extensions"] is False
+        # what a player had from before the switch: the daylist downloaded, its tabs placed, a task stored
+        async with app.db.session() as s:
+            uid = await s.scalar(select(User.id).where(User.username == "ann"))
+            s.add(ext.UserExtension(user_id=uid, extension_id="daylist", version="1", enabled=True))
+            s.add(ext.ExtensionDoc(user_id=uid, extension_id="daylist", collection="tasks", key="task001",
+                                   value=json.dumps(TASK), size=10))
+            st = await s.get(Settings, uid)
+            st.tabs = json.dumps([{"tab": "rules"}, {"tab": "ext:daylist:list"},
+                                  {"id": "gd", "name": "Daylist", "icon": "tab_puzzle", "show": "names",
+                                   "tabs": ["ext:daylist:list", "ext:daylist:done"]},
+                                  {"id": "gs", "name": "Social", "icon": "tab_people", "show": "both",
+                                   "tabs": ["chats", "ext:daylist:done", "feed"]}, {"tab": "profile"}])
+            await s.commit()
+        cat = await ann.req("get", "/api/extensions")
+        assert cat["extensions"] == [] and cat["max_tabs"] == 99          # old Android apps: an empty catalog
+        st = (await ann.req("get", "/api/state"))["state"]
+        assert st["extensions"] == []
+        # the extension tabs and the group of only those are gone, a mixed group keeps the rest
+        assert st["settings"]["tabs"] == [{"tab": "rules"}, {"id": "gs", "name": "Social", "icon": "tab_people",
+                                                                "show": "both", "tabs": ["chats", "feed"]}, {"tab": "profile"}]
+        for method, path, body in [("post", "/api/extensions/daylist/install", None), ("get", "/api/extensions/daylist/page", None),
+                                   ("put", "/api/extensions/daylist", {"enabled": False}), ("delete", "/api/extensions/daylist", None),
+                                   ("get", f"{BASE}", None), ("get", f"{BASE}/task001", None),
+                                   ("put", f"{BASE}/task002", {"value": TASK}), ("delete", f"{BASE}/task001", None)]:
+            r = await ann.req(method, path, json=body, status=404)
+            assert r["error"] == "Extensions are coming soon"          # ann's app speaks English
+        # an old app sending its extension tabs back: they just go (no 422)
+        await ann.req("put", "/api/settings", json={"tabs": [{"tab": "ext:daylist:list"}, {"tab": "rules"}, {"tab": "profile"}]})
+        assert (await ann.req("get", "/api/state"))["state"]["settings"]["tabs"] == [{"tab": "rules"}, {"tab": "profile"}]
+        await ann.req("put", "/api/settings", json={"tabs": [{"tab": "ext:daylist:list"}]})       # nothing left: the default
+        assert (await ann.req("get", "/api/state"))["state"]["settings"]["tabs"] is None
+        await ann.req("put", "/api/settings", json={"tabs": [{"tab": "nope"}]}, status=422)       # still checked
+        # nothing was deleted: on again, it's all there
+        async with app.db.session() as s:
+            assert await s.scalar(select(func.count()).select_from(ext.UserExtension)) == 1
+            assert await s.scalar(select(func.count()).select_from(ext.ExtensionDoc)) == 1
+        app.config["EXTENSIONS"] = True
+        assert (await ann.req("get", "/api/meta"))["extensions"] is True
+        assert [e["id"] for e in (await ann.req("get", "/api/state"))["state"]["extensions"]] == ["daylist"]
+        assert (await ann.req("get", f"{BASE}/task001"))["doc"]["value"] == TASK
+    run_app(tmp_path, scenario)
+
+
+def test_without_extensions_keeps_a_malformed_layout_for_the_check():
+    assert tablayout.without_extensions(None) is None
+    assert tablayout.without_extensions(["x", {"id": "g1", "tabs": "nope"}]) == ["x", {"id": "g1", "tabs": "nope"}]
+    assert tablayout.without_extensions([{"id": "g1", "tabs": []}]) == [{"id": "g1", "tabs": []}]   # empty before: stays
 
 
 def test_a_tap_answers_with_its_event(tmp_path):

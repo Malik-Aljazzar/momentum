@@ -20,8 +20,8 @@ async def set_step(app, username, step):
         await s.commit()
 
 
-def make_app(tmp_path):
-    return create_app(f"sqlite+aiosqlite:///{(tmp_path / 't.db').as_posix()}", blobs=MemoryStore())
+def make_app(tmp_path, **kw):
+    return create_app(f"sqlite+aiosqlite:///{(tmp_path / 't.db').as_posix()}", blobs=MemoryStore(), **kw)
 
 
 async def register(client, name="alice"):

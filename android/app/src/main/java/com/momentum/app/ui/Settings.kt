@@ -65,7 +65,7 @@ private val MENU = listOf("profile" to "ui_edit", "game" to "ui_gauge", "app" to
     "extensions" to "sparkles", "report" to "bulb", "news" to "star", "legal" to "openbook", "account" to "ui_lock")
 
 @Composable
-private fun menuText(key: String): Pair<String, String> {
+private fun menuText(key: String, extensionsOn: Boolean = false): Pair<String, String> {
     val S = LocalStrings.current
     return when (key) {
         "profile" -> S.profile to S.settingsProfileHint
@@ -73,7 +73,7 @@ private fun menuText(key: String): Pair<String, String> {
         "app" -> S.settingsApp to S.settingsAppHint
         "tabs" -> S.settingsTabs to S.settingsTabsHint
         "security" -> S.settingsSecurity to S.settingsSecurityHint
-        "extensions" -> S.extensionsTitle to S.extensionsHint
+        "extensions" -> S.extensionsTitle to if (extensionsOn) S.extensionsHint else S.extensionsSoonTitle
         "report" -> S.reportTitle to S.settingsReportHint
         "news" -> S.whatsNewTitle to S.settingsNewsHint
         "legal" -> S.legalSection to S.settingsLegalHint
@@ -130,7 +130,7 @@ private fun SettingsMenu(vm: AppViewModel, st: AppState) {
                 PxCard(padding = 0.dp) {
                     MENU.filter { (key, _) -> key != "security" || st.user.hasPassword || !e2eOff }.forEachIndexed { i, (key, icon) ->
                         if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(Px.Line))
-                        val (title, hint) = menuText(key)
+                        val (title, hint) = menuText(key, vm.meta?.extensions == true)
                         Row(
                             Modifier
                                 .fillMaxWidth()

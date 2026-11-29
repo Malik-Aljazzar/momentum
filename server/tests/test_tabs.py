@@ -7,7 +7,12 @@ from sqlalchemy import delete
 from .. import extensions as ext
 from .. import tablayout
 from ..db import Config, Settings, User
-from .test_social import run, user
+from .test_social import run as run_app, user
+
+
+def run(tmp_path, scenario):
+    """Extensions are off for players since 2026-11-29; these tests keep the system working for when they're back."""
+    run_app(tmp_path, scenario, extensions_on=True)
 
 GROUP = {"id": "g1", "name": "  Social   Kram ", "icon": "tab_people", "show": "both", "tabs": ["chats", "feed"]}
 

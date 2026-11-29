@@ -1,10 +1,46 @@
 // Extensions (server/extensions.py): downloaded and switched on in the settings, their tabs placed by hand (settings ->
 // tabs), their page in a sandboxed iframe that talks through the bridge (server/shipped_extensions/sdk.js) - the
 // daylist: recurring tasks that tap the player's rules (permission "rules"), a done tab that takes them back.
-import { expect, type Page, test } from "@playwright/test"
+// Switched off for players since 2026-11-29: the settings say "coming soon"; the specs of the system itself switch it on
+// on the test server (/api/test/extensions) for as long as they run.
+import { type APIRequestContext, expect, type Page, test } from "@playwright/test"
 import { api, newUser, openApp, tab } from "./helpers"
 
 const frameOf = (page: Page, key: string) => page.frameLocator(`[data-ext-tab='daylist:${key}'] iframe.extension-frame`)
+const extensions = async (request: APIRequestContext, on: boolean) =>
+  expect((await request.post("/api/test/extensions", { data: { on } })).ok()).toBeTruthy()
+
+test("switched off: settings -> extensions says coming soon, no extension tabs anywhere (also ones placed before)", async ({ page, request }) => {
+  const ann = await newUser(request, "ann")
+  // from before the switch: the daylist downloaded, a tab of it in the bar
+  await extensions(request, true)
+  try {
+    await api(request, ann.token, "POST", "/extensions/daylist/install")
+    await api(request, ann.token, "PUT", "/settings", { tabs: [{ tab: "rules" }, { tab: "ext:daylist:list" }, { tab: "chats" }, { tab: "profile" }] })
+  } finally {
+    await extensions(request, false)
+  }
+  await openApp(page, ann.token)
+  await expect(page.locator("nav.tabbar button:not([aria-label=election])")).toHaveCount(3)
+  await expect(tab(page, "ext:daylist:list")).toHaveCount(0)
+  await tab(page, "profile").click()
+  await page.locator("button[aria-label=settings]").click()
+  await expect(page.locator("[data-page=extensions]")).toContainText("Kommt bald")
+  await page.locator("[data-page=tabs]").click()
+  await expect(page.locator(".tabs-editor")).toBeVisible()
+  await expect(page.locator(".tabs-editor [data-tab^='ext:']")).toHaveCount(0)
+  await page.locator(".topbar button[aria-label=back]").click()
+  await page.locator("[data-page=extensions]").click()
+  const soon = page.locator(".extensions-soon")
+  await expect(soon).toContainText("Kommt bald")
+  await expect(soon).toContainText("Extensions kommen bald.")
+  await expect(page.locator(".extension-card")).toHaveCount(0)
+  await page.screenshot({ path: test.info().outputPath("extensions-soon.png") })
+})
+
+test.describe("switched on (the system, for when it's back)", () => {
+  test.beforeEach(({ request }) => extensions(request, true))
+  test.afterEach(({ request }) => extensions(request, false))
 
 test("the daylist: tasks tap the linked rules once done (also after 3 taps), the done tab takes them back, one-offs from the list", async ({ page, request }) => {
   test.setTimeout(120_000)                         // a long walk: ~15 s alone, much more while the whole suite runs
@@ -170,4 +206,5 @@ test("the daylist: tasks tap the linked rules once done (also after 3 taps), the
   await expect(tab(page, "ext:daylist:list")).toHaveCount(0)
   expect((await api(request, ann.token, "GET", "/state")).state.settings.tabs.some((t: any) => String(t.tab).startsWith("ext:"))).toBe(false)
   expect(errors).toEqual([])
+})
 })

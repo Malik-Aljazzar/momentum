@@ -595,7 +595,7 @@ async def state(s, user):
         select(Event).where(Event.user_id == user.id, Event.undone.is_(False))
         .order_by(Event.created_at.desc(), Event.id.desc()).limit(30)))
     from .chat import unread_messages          # avoid import cycle
-    from .extensions import installed as installed_extensions
+    from .extensions import enabled as extensions_on, installed as installed_extensions
     from .social import unread_notifications
     from .updates import latest_ids
     from .nine import election_open
@@ -620,7 +620,8 @@ async def state(s, user):
         vehicle=vehicle_info(idx, st.milestone_step),
         settings=dict(timezone=st.timezone, milestone_step=st.milestone_step,
                       haptics=st.haptics, show_history=st.show_history, daily_limit=st.daily_limit,
-                      tabs=tablayout.loads(st.tabs)),     # my tab layout (server/tablayout.py), null = the default
+                      # my tab layout (server/tablayout.py), null = the default; no extension tabs while they're off
+                      tabs=(tablayout.loads(st.tabs) if extensions_on() else tablayout.without_extensions(tablayout.loads(st.tabs)))),
         decay=await decay_state(s, user, dd, today_gain, would_streak),
         rules=rules,
         limit=await limits.status(s, user.id),

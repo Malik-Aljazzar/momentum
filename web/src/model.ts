@@ -16,6 +16,8 @@ export interface Meta {
   google_web?: boolean
   /** e-mails with codes work: "forgot password" is offered (server/mail.py) */
   mail?: boolean
+  /** extensions for players (server/extensions.py); off since 2026-11-29: settings -> extensions says "coming soon" */
+  extensions?: boolean
 }
 
 export interface DailyLimit {

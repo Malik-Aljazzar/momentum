@@ -115,6 +115,27 @@ def without(layout, gone):
     return out
 
 
+def without_extensions(layout):
+    """The layout without extension tabs (extensions switched off); a group that held only those goes too. Anything
+    malformed stays as it is (check() judges it)."""
+    if layout is None:
+        return None
+    out = []
+    for item in layout:
+        if not isinstance(item, dict):
+            out.append(item)
+        elif "tab" in item:
+            if not str(item["tab"]).startswith("ext:"):
+                out.append(item)
+        elif isinstance(item.get("tabs"), list):
+            kept = [k for k in item["tabs"] if not str(k).startswith("ext:")]
+            if kept or not item["tabs"]:
+                out.append({**item, "tabs": kept})
+        else:
+            out.append(item)
+    return out
+
+
 def with_tabs(keys, name, icon):
     """The default layout plus extension tabs (the move from API 1's one tab per extension): in the bar while there's
     room, else together in one group."""

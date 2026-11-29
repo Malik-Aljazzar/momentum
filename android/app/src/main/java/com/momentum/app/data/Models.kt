@@ -16,6 +16,8 @@ data class Meta(
     val mail: Boolean = false,
     /** the tab library (white glyphs tab_*): icons for groups and extension tabs (server/tablayout.py) */
     @SerialName("tab_icons") val tabIcons: List<String> = emptyList(),
+    /** extensions for players (server/extensions.py); off since 2026-11-29: settings -> extensions says "coming soon" */
+    val extensions: Boolean = false,
 )
 
 @Serializable

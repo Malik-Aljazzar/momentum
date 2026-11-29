@@ -189,7 +189,7 @@ def parse_decay(data):
 # ---------------------------------------------------------------- app
 
 def create_app(db_url=None, blobs=None, push_enabled=None, e2e_default=None, google=None, github=None, mail=None,
-               moderator=None, link_preview=None, video_streams=None):
+               moderator=None, link_preview=None, video_streams=None, extensions_on=None):
     """push_enabled: send real-time pushes (default: only the real server - tests and the e2e server
     pass their own blob store and stay quiet). e2e_default: new chats are end-to-end encrypted (default:
     the real server; the tests' chats are plain unless a test switches it on). google: the Google sign-in
@@ -199,7 +199,10 @@ def create_app(db_url=None, blobs=None, push_enabled=None, e2e_default=None, goo
     photos / videos (server/moderation.py; default: the real model on the real server, off for tests). link_preview:
     url -> preview for chat links (server/linkpreview.py; default: fetch the page). video_streams: the background job
     making post / story videos' adaptive streams (server/hls.py; default: the real server - tests and the e2e server
-    call hls.encode_all)."""
+    call hls.encode_all). extensions_on: extensions for players (server/extensions.py; default: MOMENTUM_EXTENSIONS=1 in the
+    environment - off since 2026-11-29)."""
+    if extensions_on is None:
+        extensions_on = os.environ.get("MOMENTUM_EXTENSIONS") == "1"
     if video_streams is None:
         video_streams = blobs is None
     real = blobs is None             # the real server (tests and the e2e server bring their own blob store)
@@ -211,6 +214,7 @@ def create_app(db_url=None, blobs=None, push_enabled=None, e2e_default=None, goo
     app = App(__name__, static_folder=None)
     app.config["MAX_CONTENT_LENGTH"] = 200 * 1024 * 1024   # raw photo/video uploads (a 60 s phone video)
     app.config["E2E_DEFAULT"] = bool(e2e_default)
+    app.config["EXTENSIONS"] = bool(extensions_on)
     db_url = db_url or os.environ.get("MOMENTUM_DB", DEFAULT_DB)
     db = Database(db_url)
     # every blob put is checked against the storage limit (DB + blobs), set in the admin app
@@ -576,7 +580,9 @@ def create_app(db_url=None, blobs=None, push_enabled=None, e2e_default=None, goo
             # sign in with Google: the web client id (Android's serverClientId); google_web = the PWA's flow works
             google_client_id=google.client_id or None, google_web=google.web,
             # e-mails with codes work: "forgot password" is offered (server/mail.py)
-            mail=mailer.enabled)
+            mail=mailer.enabled,
+            # extensions for players (server/extensions.py); off: the apps' settings show "coming soon"
+            extensions=extensions.enabled())
 
     # ---- auth
 
@@ -1085,7 +1091,10 @@ def create_app(db_url=None, blobs=None, push_enabled=None, e2e_default=None, goo
                 setattr(st, key, bool(data[key]))
         if "tabs" in data:                                    # my tab layout (server/tablayout.py); null = default
             try:
-                layout = tablayout.check(data["tabs"], await extensions.available_tabs(g.s, user.id))
+                tabs = data["tabs"]
+                if not extensions.enabled() and isinstance(tabs, list):     # off: an old app's extension tabs just go
+                    tabs = tablayout.without_extensions(tabs) or None
+                layout = tablayout.check(tabs, await extensions.available_tabs(g.s, user.id))
             except tablayout.Invalid as e:
                 raise ApiError(e.de, e.en, 422)
             st.tabs = None if layout is None else json.dumps(layout)

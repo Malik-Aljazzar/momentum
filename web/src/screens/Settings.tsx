@@ -40,7 +40,7 @@ function menuText(key: SettingsPageKey | "report" | "news"): [string, string] {
     case "app": return [s.settingsApp, s.settingsAppHint]
     case "tabs": return [s.settingsTabs, s.settingsTabsHint]
     case "security": return [s.settingsSecurity, s.settingsSecurityHint]
-    case "extensions": return [s.extensionsTitle, s.extensionsHint]
+    case "extensions": return [s.extensionsTitle, meta.value?.extensions ? s.extensionsHint : s.extensionsSoonTitle]
     case "report": return [s.reportTitle, s.settingsReportHint]
     case "news": return [s.whatsNewTitle, s.settingsNewsHint]
     case "legal": return [s.legalSection, s.settingsLegalHint]

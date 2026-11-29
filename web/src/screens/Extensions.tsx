@@ -4,15 +4,35 @@ import { useEffect, useRef, useState } from "preact/hooks"
 import { answer, appDeps, forgetPage, pageOf, parseRequest, storePage, textOf, withOrigin } from "../extensions"
 import type { CatalogExtension, InstalledExtension } from "../model"
 import { layoutNow, nav } from "../nav"
-import { online, refresh, req, state } from "../store"
+import { meta, online, refresh, req, state } from "../store"
 import { extKey, locate } from "../tablayout"
 import { lang, S } from "../strings"
 import { EmptyHint, LoadMore, OfflineState, PixelIcon, PxButton, PxCard, Switch } from "../ui/components"
 import { IconPickSheet } from "./Editors"
 import { ConfirmButton } from "./Settings"
 
-/** Settings -> Extensions: the catalog, each with download / on-off / remove. */
+/** Settings -> Extensions: the catalog - or, while extensions are off for players (meta `extensions`, since 2026-11-29),
+ *  only "coming soon" (the catalog and the extension tabs stay here for when they're back). */
 export function ExtensionsPage() {
+  return meta.value?.extensions ? <ExtensionsCatalog /> : <ExtensionsSoon />
+}
+
+/** = ExtensionsSoon in android .../ui/Extensions.kt */
+function ExtensionsSoon() {
+  const s = S.value
+  return <div class="fill scroll" style={{ padding: "4px 16px calc(var(--safe-bottom) + 32px)" }}>
+    <PxCard class="extensions-soon"><div class="row" style={{ gap: 16 }}>
+      <PixelIcon name="sparkles" size={40} />
+      <div class="col grow">
+        <span class="t-title" style={{ fontSize: 20, lineHeight: "24px", color: "var(--yellow)" }}>{s.extensionsSoonTitle}</span>
+        <span class="t-body">{s.extensionsSoon}</span>
+      </div>
+    </div></PxCard>
+  </div>
+}
+
+/** The catalog, each with download / on-off / remove. */
+function ExtensionsCatalog() {
   const s = S.value
   const [list, setList] = useState<CatalogExtension[] | null>(null)
   const [more, setMore] = useState(false)

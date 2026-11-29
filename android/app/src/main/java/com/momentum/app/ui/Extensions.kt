@@ -62,9 +62,34 @@ import kotlinx.serialization.json.put
 // and remove them, and an extension's tabs - its page in a WebView per tab, answered by the bridge (data/Extensions.kt).
 // Where the tabs go (the bar, a group, hidden) the player decides in settings -> tabs (ui/TabsEditor.kt).
 
-/** Settings -> Extensions: the catalog, each with download / on-off / remove. */
+/** Settings -> Extensions: the catalog - or, while extensions are off for players (meta `extensions`, since
+ *  2026-11-29), only "coming soon" (the catalog and the extension tabs stay here for when they're back). */
 @Composable
 fun ExtensionsPage(vm: AppViewModel) {
+    if (vm.meta?.extensions == true) ExtensionsCatalog(vm) else ExtensionsSoon()
+}
+
+/** = ExtensionsSoon in web/src/screens/Extensions.tsx */
+@Composable
+private fun ExtensionsSoon() {
+    val S = LocalStrings.current
+    Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 16.dp, end = 16.dp, top = 4.dp)) {
+        PxCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                PixelIcon("sparkles", 40.dp)
+                Spacer(Modifier.width(16.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(S.extensionsSoonTitle, style = T.title.copy(fontSize = 20.sp, lineHeight = 24.sp, color = Px.Yellow))
+                    Text(S.extensionsSoon, style = T.body)
+                }
+            }
+        }
+    }
+}
+
+/** The catalog, each with download / on-off / remove. */
+@Composable
+private fun ExtensionsCatalog(vm: AppViewModel) {
     val S = LocalStrings.current
     val nav = LocalNav.current
     val scope = rememberCoroutineScope()

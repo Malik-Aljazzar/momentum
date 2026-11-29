@@ -67,6 +67,10 @@ test("a group in the bar: made in the settings, its tab menu at the top, nothing
   await expect(page.locator(".competition-card")).toBeVisible()
 })
 
+test.describe("extensions switched on (off for players since 2026-11-29)", () => {
+  test.beforeEach(async ({ request }) => { expect((await request.post("/api/test/extensions", { data: { on: true } })).ok()).toBeTruthy() })
+  test.afterEach(async ({ request }) => { expect((await request.post("/api/test/extensions", { data: { on: false } })).ok()).toBeTruthy() })
+
 test("extension tabs: in the choice once switched on, placed by hand - into the bar and into a group that slides", async ({ page, request }) => {
   const ann = await newUser(request, "ann")
   await api(request, ann.token, "POST", "/extensions/daylist/install")
@@ -123,4 +127,5 @@ test("extension tabs: in the choice once switched on, placed by hand - into the 
   await api(request, ann.token, "PUT", "/extensions/daylist", { enabled: true })
   await page.reload()
   await expect(tab(page, "ext:daylist:done")).toBeVisible()
+})
 })

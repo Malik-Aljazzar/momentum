@@ -57,6 +57,14 @@ if __name__ == "__main__":
     app = create_app(f"sqlite+aiosqlite:///{db.as_posix()}", blobs=MemoryStore(), mail=mailer,
                      moderator=Moderator(ColorModel()), link_preview=test_link_preview)
 
+    @app.post("/api/test/extensions")
+    async def test_extensions():
+        """Test-only: extensions for players on / off {"on": bool} - off since 2026-11-29 (server/extensions.py); the
+        extension specs switch them on for themselves and off again."""
+        from quart import jsonify, request
+        app.config["EXTENSIONS"] = bool((await request.get_json(silent=True) or {}).get("on"))
+        return jsonify(on=app.config["EXTENSIONS"])
+
     @app.get("/api/test/mail")
     async def test_mail():
         """Test-only: the last code mailed to ?to=<address>."""

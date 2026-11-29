@@ -18,6 +18,11 @@ API 1 - what an extension can do today:
 The catalog is the extensions shipped in server/shipped_extensions/ (synced into the table at start). The table already has
 room for extensions by players (author_id, status "review" until approved) - uploading and reviewing them comes later.
 Author documentation: server/shipped_extensions/README.md.
+
+Switched off for players since 2026-11-29 (owner's call; see `enabled`): the code, the tables and their data stay, but the
+catalog and the state's `extensions` are empty, extension tabs leave the layouts the apps get, every other extension
+route answers 404, and the apps show "coming soon" (meta `extensions` false). On again: MOMENTUM_EXTENSIONS=1 in the
+server's .env (create_app(extensions_on=True) in tests).
 """
 import json
 import math
@@ -25,7 +30,7 @@ import re
 from datetime import datetime, timezone
 from pathlib import Path
 
-from quart import g, jsonify, request
+from quart import current_app, g, has_app_context, jsonify, request
 from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, delete, func, select
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -277,6 +282,11 @@ def check_manifest(m, page):
 
 # ---------------------------------------------------------------- the catalog
 
+def enabled():
+    """Extensions for players at all (create_app(extensions_on=...); off since 2026-11-29)."""
+    return has_app_context() and bool(current_app.config.get("EXTENSIONS", False))
+
+
 def shipped():
     """The extensions in server/shipped_extensions/<id>/: (manifest, page) each, checked."""
     out = []
@@ -329,7 +339,9 @@ def extension_json(e, mine=None):
 
 async def installed(s, user_id):
     """The player's downloaded extensions (for the state: their tabs are in the choice of tabs while switched on),
-    oldest first."""
+    oldest first. Empty while extensions are off."""
+    if not enabled():
+        return []
     rows = (await s.execute(select(UserExtension, Extension).join(Extension, Extension.id == UserExtension.extension_id)
                             .where(UserExtension.user_id == user_id, Extension.status == "published")
                             .order_by(UserExtension.installed_at, UserExtension.extension_id))).all()
@@ -405,7 +417,12 @@ def register(app, authed, ApiError):
     def invalid(e: Invalid, status=422):
         return ApiError(e.de, e.en, status)
 
+    def check_on():
+        if not enabled():
+            raise ApiError("Extensions kommen bald", "Extensions are coming soon", 404)
+
     async def published(ext_id):
+        check_on()
         e = await g.s.get(Extension, ext_id)
         if e is None or e.status != "published":
             raise ApiError("Extension nicht gefunden", "Extension not found", 404)
@@ -422,7 +439,9 @@ def register(app, authed, ApiError):
     @app.get("/api/extensions")
     @authed
     async def catalog():
-        """Every published extension, with whether I have it and whether it's on."""
+        """Every published extension, with whether I have it and whether it's on (none while extensions are off)."""
+        if not enabled():
+            return jsonify(extensions=[], max_tabs=99)
         offset, limit = page_args(50)
         rows = list(await g.s.scalars(select(Extension).where(Extension.status == "published")
                                       .order_by(Extension.author_id.is_not(None), Extension.id).offset(offset).limit(limit)))
@@ -466,6 +485,7 @@ def register(app, authed, ApiError):
     @authed
     async def uninstall(ext_id):
         """Removed: the extension and everything it stored for me; its tabs leave my layout."""
+        check_on()
         await g.s.execute(delete(ExtensionDoc).where(ExtensionDoc.user_id == g.user.id, ExtensionDoc.extension_id == ext_id))
         st = g.user.settings
         layout = tablayout.loads(st.tabs)

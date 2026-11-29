@@ -48,9 +48,9 @@ async def user(c, name):
     return Client(c, name, h)
 
 
-def run(tmp_path, scenario):
+def run(tmp_path, scenario, **kw):
     async def go():
-        app = make_app(tmp_path)
+        app = make_app(tmp_path, **kw)
         async with app.test_app() as ta:
             await scenario(app, ta.test_client())
     asyncio.run(go())

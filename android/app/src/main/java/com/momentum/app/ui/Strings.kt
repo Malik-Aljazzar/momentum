@@ -789,6 +789,9 @@ interface Strings {
     fun extensionBy(author: String): String
     val extensionsNone: String
     val extensionLoadFailed: String
+    /** extensions switched off for players (meta `extensions` false): the page and its menu line */
+    val extensionsSoonTitle: String
+    val extensionsSoon: String
     /** the competition card: a vehicle not reached yet */
     fun vehicleFrom(amount: String): String
     val streakTitle: String
@@ -1727,6 +1730,8 @@ object De : Strings {
     override fun extensionBy(author: String) = "von $author"
     override val extensionsNone = "Noch keine Extensions"
     override val extensionLoadFailed = "Diese Extension lässt sich gerade nicht laden – bist du online?"
+    override val extensionsSoonTitle = "Kommt bald"
+    override val extensionsSoon = "Extensions kommen bald."
     override fun vehicleFrom(amount: String) = "ab $amount Momentum"
     override val streakTitle = "Verpasste Tage in Folge"
     override val settingsTabs = "Tabs"
@@ -2675,6 +2680,8 @@ object En : Strings {
     override fun extensionBy(author: String) = "by $author"
     override val extensionsNone = "No extensions yet"
     override val extensionLoadFailed = "This extension can't be loaded right now – are you online?"
+    override val extensionsSoonTitle = "Coming soon"
+    override val extensionsSoon = "Extensions are coming soon."
     override fun vehicleFrom(amount: String) = "from $amount momentum"
     override val streakTitle = "Missed days in a row"
     override val settingsTabs = "Tabs"
