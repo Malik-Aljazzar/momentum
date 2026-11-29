@@ -138,23 +138,30 @@ private fun NotifyReminder(vm: AppViewModel) {
             callsOn = com.momentum.app.data.Notifier.callsOn(ctx),
             canAsk = android.os.Build.VERSION.SDK_INT >= 33 && !com.momentum.app.data.Notifier.allowed(ctx),
             hiddenUntil = hiddenUntil, now = System.currentTimeMillis(),
+            fullScreen = com.momentum.app.data.Notifier.fullScreenAllowed(ctx),
         )
     } ?: return
+    val fullScreen = hint == com.momentum.app.data.NotifyHint.FullScreen
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Px.Card)
             .border(1.dp, Px.Orange, RoundedCornerShape(16.dp)).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            PixelIcon("ui_bell", 24.dp)
+            PixelIcon(if (fullScreen) "ui_handset" else "ui_bell", 24.dp)
             Spacer(Modifier.width(10.dp))
-            Text(S.notifyOffTitle, style = T.bodyStrong)
+            Text(if (fullScreen) S.notifyFullScreenTitle else S.notifyOffTitle, style = T.bodyStrong)
         }
-        Text(if (hint == com.momentum.app.data.NotifyHint.Calls) S.notifyCallsOff else S.notifyOffText, style = T.small.copy(color = Px.Text))
+        Text(when (hint) {
+            com.momentum.app.data.NotifyHint.Calls -> S.notifyCallsOff
+            com.momentum.app.data.NotifyHint.FullScreen -> S.notifyFullScreenText
+            else -> S.notifyOffText
+        }, style = T.small.copy(color = Px.Text))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val asks = hint == com.momentum.app.data.NotifyHint.Ask
             PxButton(if (asks) S.allowNotifications else S.openSystemSettings, Modifier.weight(1f)) {
                 if (asks) ask.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                else if (fullScreen) com.momentum.app.data.Notifier.openFullScreenSettings(ctx)
                 else com.momentum.app.data.Notifier.openSettings(ctx, callsOnly = hint == com.momentum.app.data.NotifyHint.Calls)
             }
             PxButton(S.notNow, Modifier.weight(1f), style = BtnStyle.Ghost) {

@@ -6,6 +6,14 @@ points. A version heading is any unique text (the date; a second release on the 
 e.g. `2026-11-02 b`) - only the order in this file matters. Rules: keep the format, every user-facing
 change gets a line, no empty versions.
 
+## 2026-11-29 b
+
+### DE
+- Android: Schaltet ein Anruf den Bildschirm nicht ein, zeigt dein Profil, wo du „Vollbild-Benachrichtigungen“ erlaubst – dann erscheinen Anrufe wie bei WhatsApp groß über dem Sperrbildschirm.
+
+### EN
+- Android: if calls don't turn your screen on, your profile shows where to allow "full-screen notifications" – then calls show up big over the lock screen, like on WhatsApp.
+
 ## 2026-11-29
 
 ### DE

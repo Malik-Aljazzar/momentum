@@ -29,14 +29,18 @@ import java.util.concurrent.TimeUnit
 
 /** What the home tab's card says while notifications are off (calls ring only while the app is open; = web/src/push.ts
  *  notifyHint): Ask - Android's question can still come (13+), Settings - only the system settings can turn them on,
- *  Calls - just the calls' channel is off. Nothing when switched off in the app ([wanted]) or after "not now". */
-enum class NotifyHint { Ask, Settings, Calls }
+ *  Calls - just the calls' channel is off, FullScreen - calls can't turn the screen on (Android 14+ without
+ *  "full-screen notifications": Play hands that right only to calling apps, the user can allow it). Nothing when
+ *  switched off in the app ([wanted]) or after "not now". */
+enum class NotifyHint { Ask, Settings, Calls, FullScreen }
 const val NOTIFY_HINT_DAYS = 7
 
-fun notifyHint(wanted: Boolean, enabled: Boolean, callsOn: Boolean, canAsk: Boolean, hiddenUntil: Long, now: Long): NotifyHint? = when {
+fun notifyHint(wanted: Boolean, enabled: Boolean, callsOn: Boolean, canAsk: Boolean, hiddenUntil: Long, now: Long,
+               fullScreen: Boolean = true): NotifyHint? = when {
     !wanted || now < hiddenUntil -> null
     !enabled -> if (canAsk) NotifyHint.Ask else NotifyHint.Settings
     !callsOn -> NotifyHint.Calls
+    !fullScreen -> NotifyHint.FullScreen
     else -> null
 }
 
@@ -219,6 +223,20 @@ object Notifier {
         ensureChannels(ctx)
         return ctx.getSystemService(NotificationManager::class.java).getNotificationChannel(CHANNEL_CALLS)?.importance !=
             NotificationManager.IMPORTANCE_NONE
+    }
+
+    /** May a ringing call show itself over the lock screen and turn the screen on (CallStyle's full-screen intent)?
+     *  Android 14+ asks the app's "full-screen notifications" right: Play grants it only to calling / alarm apps (the
+     *  Play Console declaration), else the user allows it in the settings - without it a call is just a notification. */
+    fun fullScreenAllowed(ctx: Context): Boolean =
+        Build.VERSION.SDK_INT < 34 || ctx.getSystemService(NotificationManager::class.java).canUseFullScreenIntent()
+
+    /** The setting that allows it (Android 14+): Settings -> Apps -> Special app access -> Full-screen notifications. */
+    fun openFullScreenSettings(ctx: Context) {
+        runCatching {
+            ctx.startActivity(Intent(android.provider.Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
+                android.net.Uri.parse("package:" + ctx.packageName)))
+        }.onFailure { openSettings(ctx, callsOnly = true) }
     }
 
     /** The card's way out (home tab): the system's notification settings - the calls' channel or the whole app. */

@@ -757,6 +757,9 @@ interface Strings {
     val notifyOffText: String
     val notifyOffDenied: String
     val notifyCallsOff: String
+    /** Android 14+: calls can't turn the screen on (no "full-screen notifications" right) */
+    val notifyFullScreenTitle: String
+    val notifyFullScreenText: String
     val testNotification: String
     val testNotificationText: String
     /** the settings' menu (one level of pages) */
@@ -1695,6 +1698,8 @@ object De : Strings {
     override val notifyOffText = "Anrufe klingeln nur, solange die App offen ist, und Nachrichten siehst du erst, wenn du reinschaust."
     override val notifyOffDenied = "Erlaube sie in den Einstellungen deines Handys – auf dem iPhone: Einstellungen → Mitteilungen → Momentum."
     override val notifyCallsOff = "Die Benachrichtigungen für Anrufe sind aus – Anrufe klingeln nur, solange die App offen ist."
+    override val notifyFullScreenTitle = "Anrufe auf dem Sperrbildschirm"
+    override val notifyFullScreenText = "Anrufe schalten den Bildschirm noch nicht ein. Erlaube Momentum „Vollbild-Benachrichtigungen“, dann erscheinen sie wie bei WhatsApp groß über dem Sperrbildschirm."
     override val testNotification = "Testen"
     override val testNotificationText = "So sehen Benachrichtigungen von Momentum aus."
     override val settingsProfileHint = "Bild, Name, Bio, Banner, Privatsphäre"
@@ -2641,6 +2646,8 @@ object En : Strings {
     override val notifyOffText = "Calls ring only while the app is open, and you only see messages when you look in."
     override val notifyOffDenied = "Allow them in your phone's settings – on the iPhone: Settings → Notifications → Momentum."
     override val notifyCallsOff = "Notifications for calls are off – calls ring only while the app is open."
+    override val notifyFullScreenTitle = "Calls on the lock screen"
+    override val notifyFullScreenText = "Calls don't turn your screen on yet. Allow Momentum \"full-screen notifications\" and they show up big over the lock screen, like on WhatsApp."
     override val testNotification = "Test"
     override val testNotificationText = "This is what notifications from Momentum look like."
     override val settingsProfileHint = "Picture, name, bio, banners, privacy"
