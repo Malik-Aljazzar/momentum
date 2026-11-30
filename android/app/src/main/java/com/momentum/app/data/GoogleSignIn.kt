@@ -21,6 +21,9 @@ object GoogleSignIn {
         GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_SIWG_CREDENTIAL,
     )
 
+    /** A "cancelled" that is really Google refusing: its messages carry a status code like "[16] …". */
+    fun googleRefusal(message: String?) = message != null && Regex("""\[\d+]""").containsMatchIn(message)
+
     /** The ID token, or null when the player closed the picker. Other failures throw. */
     suspend fun idToken(context: Context, clientId: String): String? {
         val request = GetCredentialRequest.Builder()
@@ -29,6 +32,10 @@ object GoogleSignIn {
         val credential = try {
             CredentialManager.create(context).getCredential(context, request).credential
         } catch (e: GetCredentialCancellationException) {
+            android.util.Log.i("Momentum", "Google sign-in cancelled: ${e.message}")
+            // Google reports some refusals as "cancelled" too, with its code ("[16] Account reauth failed." when the
+            // app isn't set up for the client); only a plain cancel is the player closing the picker
+            if (googleRefusal(e.message)) throw IllegalStateException(e.message, e)
             return null
         }
         if (credential !is CustomCredential || credential.type !in TOKEN_TYPES)
