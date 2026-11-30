@@ -6,6 +6,16 @@ points. A version heading is any unique text (the date; a second release on the 
 e.g. `2026-11-02 b`) - only the order in this file matters. Rules: keep the format, every user-facing
 change gets a line, no empty versions.
 
+## 2026-11-30 b
+
+### DE
+- Mit Google anmelden: Hat dein Momentum-Konto dieselbe (bestätigte) E-Mail-Adresse wie dein Google-Konto, landest du in deinem Konto – Google wird damit verknüpft, statt ein zweites Konto anzulegen. Danach klappt beides: Passwort und Google.
+- Android: „Mit Google fortfahren“ funktioniert jetzt. Lehnt Google die Anmeldung ab, sagt dir die App den Grund.
+
+### EN
+- Sign in with Google: if your Momentum account has the same (confirmed) e-mail address as your Google account, you land in your account – Google gets linked to it instead of creating a second account. After that both work: password and Google.
+- Android: "Continue with Google" works now. If Google refuses the sign-in, the app tells you why.
+
 ## 2026-11-30
 
 ### DE

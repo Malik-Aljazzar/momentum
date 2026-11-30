@@ -334,9 +334,10 @@ notes from the newest CHANGELOG section); secrets and the Play service account: 
   operator block comes from `MOMENTUM_OPERATOR` in the server's `.env` (`
 ` = new line). Linked in both apps' settings
   and under the login button (accepting the terms).
-- Sign in with Google (`server/google.py`): a Google account is its own identity (`User.google_sub`); its address is
-  `User.google_email`, shown only, never a login - `User.email` stays the password accounts' login, so the same
-  address can be two separate accounts. Google-only accounts have `password_hash == ""` (no password login, no
+- Sign in with Google (`server/google.py`): a Google account is identified by `User.google_sub`; its address is
+  `User.google_email`, shown only, never a login - `User.email` stays the password accounts' login. A Google account's
+  FIRST sign-in links it to the password account with the same address if that one confirmed it and Google says
+  `email_verified` (owner's call 2026-11-30, `account_for`); else it's a new player (unconfirmed = separate accounts). Google-only accounts have `password_hash == ""` (no password login, no
   password section). Android: Credential Manager -> `POST /api/auth/google`; PWA: redirect flow
   `/api/auth/google/start` -> callback -> `/app/#token=…` (no popup: breaks in the iOS home-screen app). Config:
   `GOOGLE_CLIENT_ID` (web client; also Android's serverClientId) and `GOOGLE_CLIENT_SECRET` in `.env`; empty = no buttons.

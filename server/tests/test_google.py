@@ -1,15 +1,18 @@
-"""Sign in with Google: token checks, own identity (never the e-mail), Android token + PWA web flow."""
+"""Sign in with Google: token checks, own identity (linked to a confirmed account with its address), Android token + PWA web flow."""
 import asyncio
 import base64
 import json
 import time
 import urllib.parse
+from datetime import datetime, timezone
 
 from cryptography.hazmat.primitives import hashes
+from sqlalchemy import select
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
 from ..app import create_app
 from ..blobs import MemoryStore
+from ..db import User
 from ..google import CERTS_URL, TOKEN_URL, Google, GoogleError
 
 CLIENT = "web-client.apps.googleusercontent.com"
@@ -79,11 +82,12 @@ def test_tokens_are_checked():
         pass
 
 
-def test_google_account_is_separate_from_a_password_account_with_the_same_email(tmp_path):
+def test_google_account_is_separate_from_an_unconfirmed_password_account_with_the_same_email(tmp_path):
     async def scenario(app, c, google):
         meta = await (await c.get("/api/meta")).get_json()
         assert meta["google_client_id"] == CLIENT and meta["google_web"] is True
-        # a password account with the very address the Google account has
+        # a password account with the very address the Google account has - never confirmed (mails are off here):
+        # anyone could have typed it, so Google doesn't sign into it
         r = await c.post("/api/auth/register", json={"email": "ann@gmail.com", "password": "secret1"})
         pw_token = (await r.get_json())["token"]
         r = await c.post("/api/auth/google", json={"id_token": id_token(), "language": "de"})
@@ -121,6 +125,40 @@ def test_google_account_is_separate_from_a_password_account_with_the_same_email(
         r = await c.post("/api/auth/google", json={"id_token": id_token()})
         fresh = (await (await c.get("/api/state", headers={"Authorization": f"Bearer {(await r.get_json())['token']}"})).get_json())
         assert fresh["state"]["user"]["id"] != gu["id"]
+    run(tmp_path, scenario)
+
+
+def test_google_signs_into_the_confirmed_account_with_its_address(tmp_path):
+    async def confirm(app, email):
+        async with app.db.session() as s:
+            user = await s.scalar(select(User).where(User.email == email))
+            user.email_confirmed_at = datetime.now(timezone.utc).replace(tzinfo=None)
+            await s.commit()
+
+    async def me(c, r):
+        token = (await r.get_json())["token"]
+        return (await (await c.get("/api/state", headers={"Authorization": f"Bearer {token}"})).get_json())["state"]["user"]
+
+    async def scenario(app, c, google):
+        r = await c.post("/api/auth/register", json={"email": "ann@gmail.com", "password": "secret1"})
+        pw = await me(c, r)
+        await confirm(app, "ann@gmail.com")
+        # Google says the address isn't verified: no linking, a player of its own
+        r = await c.post("/api/auth/google", json={"id_token": id_token(sub="9009", email_verified=False)})
+        assert (await me(c, r))["id"] != pw["id"]
+        # a verified address (any case) signs into the confirmed account and links Google to it
+        r = await c.post("/api/auth/google", json={"id_token": id_token(email="Ann@Gmail.com")})
+        linked = await me(c, r)
+        assert linked["id"] == pw["id"] and linked["google_email"] == "ann@gmail.com"
+        assert linked["email"] == "ann@gmail.com" and linked["has_password"] is True
+        # both ways open it now; the Google account stays bound to it, even under another address later
+        r = await c.post("/api/auth/login", json={"login": "ann@gmail.com", "password": "secret1"})
+        assert r.status_code == 200 and (await me(c, r))["id"] == pw["id"]
+        r = await c.post("/api/auth/google", json={"id_token": id_token(email="ann.new@gmail.com")})
+        assert (await me(c, r))["id"] == pw["id"]
+        # another Google account with the same address doesn't take over the linked account
+        r = await c.post("/api/auth/google", json={"id_token": id_token(sub="2002", email="ann@gmail.com")})
+        assert (await me(c, r))["id"] != pw["id"]
     run(tmp_path, scenario)
 
 

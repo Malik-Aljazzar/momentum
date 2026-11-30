@@ -9,9 +9,10 @@ tokens carry the same audience), GOOGLE_CLIENT_SECRET = that client's secret (on
 GOOGLE_REDIRECT_URI (optional, default <scheme>://<host>/api/auth/google/callback). Without a client id the
 clients don't show the button.
 
-A Google account is its own identity: `User.google_sub` (Google's stable account id), never the e-mail. Its
-address is kept in `User.google_email` only to show it in the settings - it is no login and never collides with
-the e-mail of a password account: the same address can belong to both, as two separate accounts.
+A Google account is identified by `User.google_sub` (Google's stable account id), never by the e-mail. Its address
+is kept in `User.google_email` to show it in the settings - it is no login. Only on a Google account's first
+sign-in the address counts once: a password account that confirmed the same address (and Google verified it) gets
+the Google account linked instead of a new player (`account_for`); after that the `sub` alone decides.
 """
 import asyncio
 import base64
@@ -21,7 +22,7 @@ import time
 import urllib.parse
 import urllib.request
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from . import service
 from .db import User
@@ -129,14 +130,27 @@ class Google:
         return await self.verify(res["id_token"], nonce)
 
 
+def _verified(claims) -> bool:
+    return claims.get("email_verified") in (True, "true")
+
+
 async def account_for(s, claims, lang):
-    """The player of a Google account (by `sub`), created on the first sign-in (username chosen after)."""
+    """The player of a Google account (by `sub`). A Google account we don't know yet signs into the password account
+    with the same address and gets linked to it - like other apps (owner's call 2026-11-30) - but only when Google
+    says the address is verified AND our account confirmed it: an unconfirmed address could be anyone's, linking
+    there would hand the Google user's sign-ins to whoever typed the address. Else a new player (username after)."""
     sub = str(claims["sub"])[:64]
+    email = str(claims.get("email") or "").lower()[:254]
     user = await s.scalar(select(User).where(User.google_sub == sub))
+    if user is None and email and _verified(claims):
+        user = await s.scalar(select(User).where(
+            func.lower(User.email) == email, User.email_confirmed_at.is_not(None),
+            User.password_hash != "", User.google_sub.is_(None)))
+        if user is not None:
+            user.google_sub = sub              # from now on Google and the password both open it
     if user is None:
         # no password and no login e-mail: only Google opens this account
         user = await service.create_user(s, None, "", lang)
         user.google_sub = sub
-    email = str(claims.get("email") or "").lower()[:254]
     user.google_email = email or None          # shown in the settings only, never a login
     return user
