@@ -340,6 +340,11 @@ notes from the newest CHANGELOG section); secrets and the Play service account: 
   password section). Android: Credential Manager -> `POST /api/auth/google`; PWA: redirect flow
   `/api/auth/google/start` -> callback -> `/app/#token=…` (no popup: breaks in the iOS home-screen app). Config:
   `GOOGLE_CLIENT_ID` (web client; also Android's serverClientId) and `GOOGLE_CLIENT_SECRET` in `.env`; empty = no buttons.
+  Android needs an Android OAuth client (package + SHA-1) in the same Cloud project `momentum-4759c` for the key that
+  REALLY signs the installed app: Play's APKs carry `2C:BC:82:40:AC:96:A9:C4:1C:04:B9:CF:98:67:9E:54:0F:82:5D:28`, not
+  the console's top "App-Signaturschlüssel" `F5:86:4F…` (key upgrade 2026-11-29) - check with `adb shell pm path` +
+  `apksigner verify --print-certs`. A missing one shows only in logcat (`Auth.Api.Credentials`:
+  `UNREGISTERED_ON_API_CONSOLE` -> `[16] Account reauth failed`), and Credential Manager reports it as a *cancel*.
 
 ## User reports
 
