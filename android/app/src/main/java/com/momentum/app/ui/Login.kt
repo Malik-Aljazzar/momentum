@@ -157,7 +157,11 @@ fun LoginScreen(vm: AppViewModel) {
                                             try {
                                                 GoogleSignIn.idToken(context, clientId)?.let { vm.googleAuth(it) }
                                             } catch (e: Exception) {
-                                                vm.showToast(S.googleFailed, error = true)
+                                                // errors explain themselves: Google's reason (e.g. "[28444] Developer
+                                                // console is not set up correctly") instead of a bare "failed"
+                                                android.util.Log.w("Momentum", "Google sign-in failed", e)
+                                                vm.showToast(S.googleFailed + (e.message?.takeIf { it.isNotBlank() }
+                                                    ?.let { ": ${it.take(160)}" } ?: ""), error = true)
                                             }
                                             busy = false
                                         }

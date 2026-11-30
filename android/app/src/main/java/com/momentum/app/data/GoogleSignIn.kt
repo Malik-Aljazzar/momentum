@@ -13,6 +13,14 @@ import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
  * server's web client id (sent in /api/meta); the server checks it and logs in the Google account's own player.
  */
 object GoogleSignIn {
+    /** The credential types that carry an ID token: the Sign in with Google flow (GetSignInWithGoogleOption) answers
+     *  with the SIWG one, the account sheet (GetGoogleIdOption) with the plain one. Accepting only the plain one threw
+     *  every Play user's token away before it reached the server (2026-11-30). */
+    val TOKEN_TYPES = setOf(
+        GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL,
+        GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_SIWG_CREDENTIAL,
+    )
+
     /** The ID token, or null when the player closed the picker. Other failures throw. */
     suspend fun idToken(context: Context, clientId: String): String? {
         val request = GetCredentialRequest.Builder()
@@ -23,7 +31,8 @@ object GoogleSignIn {
         } catch (e: GetCredentialCancellationException) {
             return null
         }
-        check(credential is CustomCredential && credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL)
+        if (credential !is CustomCredential || credential.type !in TOKEN_TYPES)
+            throw IllegalStateException("unexpected credential ${credential.type}")
         return GoogleIdTokenCredential.createFrom(credential.data).idToken
     }
 }
