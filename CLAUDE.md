@@ -319,9 +319,9 @@ notes from the newest CHANGELOG section); secrets and the Play service account: 
   passwords in `android/keystore.properties` - both never in a repo / never uploaded; losing them = Play support
   ticket). Own package `com.scriptum_zeta.momentum` (com.momentum.app was taken on Play; Play Console app created
   2026-11-29); the website APK keeps `com.momentum.app` on the debug key, both can be installed side by side.
-  Owner's call 2026-11-29: Android goes out **only via Play**; the website APK (`/app.apk`, `deploy.sh --apk`) ends
-  once the Play app is public (no new website APKs meanwhile). On that day: `MOMENTUM_PLAY_LIVE=1` in the server's
-  `.env` + `docker compose up -d app` (the welcome page's Android button then leads to Play instead of `/app.apk`).
+  Owner's call 2026-11-29: Android goes out **only via Play**; the website APK (`/app.apk`, `deploy.sh --apk`) is over.
+  The Play app is public since 2026-12-04 (https://play.google.com/store/apps/details?id=com.scriptum_zeta.momentum);
+  `MOMENTUM_PLAY_LIVE=1` is set in the server's `.env` (the welcome page's Android button leads to Play, not `/app.apk`).
   Play's reviewers log in as `playreview` (user 17, `momentum+playreview@scriptum-zeta.com`, confirmed, daily limit
   off; password only in the Play Console "Anmeldedaten") - keep that account working. Firebase: release builds (= Play) read
   `app/src/release/google-services.json` (new project `momentum-4759c` in the company's Google account, only the Play
