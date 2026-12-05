@@ -601,7 +601,7 @@ fun NotificationsScreen(vm: AppViewModel) {
                             nav.push(when {
                                 n.challenge != null -> Route.ChallengeDetail(n.challenge.id)
                                 n.kind == "request" -> Route.FollowRequests
-                                n.postId != null -> Route.PostDetail(n.postId)
+                                n.postId != null -> Route.PostDetail(n.postId, CommentLogic.opensComments(n.comment))
                                 n.group != null -> Route.GroupInfo(n.group.id)
                                 else -> Route.UserProfile(n.actor.username)
                             })

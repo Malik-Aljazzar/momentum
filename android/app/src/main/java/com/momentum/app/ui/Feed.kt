@@ -1,8 +1,8 @@
 package com.momentum.app.ui
 
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.changedToDown
-import androidx.compose.ui.input.pointer.changedToUp
+import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.annotation.OptIn
@@ -212,38 +212,24 @@ fun FeedScreen(vm: AppViewModel, list: LazyListState) {
     }
 }
 
-/** Notices a double tap without taking the taps away from the content (video, pager, sound). */
-private fun Modifier.doubleTap(onSingle: (() -> Unit)? = null, onDouble: () -> Unit) = pointerInput(Unit) {
+/** Notices a double tap on the picture without taking the taps away from what's on it (pager, sound button, rule pills).
+ *  It looks after them (the final pass): a tap a button took (consumed) isn't a tap on the picture. One tap does nothing,
+ *  like Instagram. */
+private fun Modifier.doubleTap(onDouble: () -> Unit) = pointerInput(Unit) {
     val slop = viewConfiguration.touchSlop
-    var lastUp = 0L
-    var lastPos = Offset.Zero
-    kotlinx.coroutines.coroutineScope {
-    var single: kotlinx.coroutines.Job? = null
+    var last: CommentLogic.Tap? = null
     awaitPointerEventScope {
         var down = Offset.Zero
         while (true) {
-            val e = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+            val e = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Final)
             val ch = e.changes.singleOrNull() ?: continue
-            if (ch.changedToDown()) down = ch.position
-            if (!ch.changedToUp() || (ch.position - down).getDistance() > slop) continue      // a swipe, not a tap
-            if (ch.uptimeMillis - lastUp < 300 && (ch.position - lastPos).getDistance() < slop * 4) {
-                lastUp = 0L
-                single?.cancel()
-                onDouble()
-            } else {
-                lastUp = ch.uptimeMillis
-                lastPos = ch.position
-                // one tap only (after the double-tap time, not on a trigger pill): onSingle
-                if (onSingle != null) {
-                    single?.cancel()
-                    single = launch {
-                        kotlinx.coroutines.delay(300)
-                        if (System.currentTimeMillis() - MediaViewing.badgeTapAt > 500) onSingle()
-                    }
-                }
-            }
+            if (ch.changedToDownIgnoreConsumed()) down = ch.position
+            if (!ch.changedToUpIgnoreConsumed()) continue
+            if (ch.isConsumed) { last = null; continue }                                    // a button's tap
+            if ((ch.position - down).getDistance() > slop) continue                         // a swipe, not a tap
+            val now = CommentLogic.Tap(ch.uptimeMillis, ch.position.x, ch.position.y)
+            if (CommentLogic.isDoubleTap(last, now, slop * 4)) { last = null; onDouble() } else last = now
         }
-    }
     }
 }
 
@@ -260,7 +246,7 @@ private fun BigHeart(key: Int) {
 }
 
 @Composable
-fun PostCard(vm: AppViewModel, post: Post, onChange: (Post) -> Unit, onDeleted: () -> Unit, detail: Boolean = false) {
+fun PostCard(vm: AppViewModel, post: Post, onChange: (Post) -> Unit, onDeleted: () -> Unit) {
     val S = LocalStrings.current
     val nav = LocalNav.current
     val scope = rememberCoroutineScope()
@@ -300,13 +286,10 @@ fun PostCard(vm: AppViewModel, post: Post, onChange: (Post) -> Unit, onDeleted: 
         val sound = post.sound
         val soundUrl = sound?.let { vm.abs(it.url) }
         var openRule by remember { mutableStateOf(false) }
-        // double tap on the picture likes the post (never unlikes) and a big heart pops up
+        // like Instagram: a tap on the picture opens nothing; a double tap likes the post (never unlikes) and a big heart
+        // pops up; the sound switches with its button in the corner
         var hearts by remember { mutableStateOf(0) }
-        var page by remember { mutableStateOf(0) }
-        // one tap on a photo / video: the big view of the post's pictures
-        Box(Modifier.doubleTap(onSingle = if (post.media.isEmpty()) null else ({
-            MediaViewing.open(post.media.mapIndexed { i, m -> ViewerItem(m, triggers = post.triggers.filter { it.slide == i }) }, page)
-        })) {
+        Box(Modifier.doubleTap {
             hearts++
             if (!post.liked) scope.launch { vm.req<PostResponse>("POST", "/posts/${post.id}/like")?.let { onChange(it.post) } }
         }, contentAlignment = Alignment.Center) {
@@ -315,10 +298,10 @@ fun PostCard(vm: AppViewModel, post: Post, onChange: (Post) -> Unit, onDeleted: 
             post.kind == "rule" && post.rule != null -> FeedRuleTile(post.rule) { openRule = true }
             post.kind == "milestone" -> MilestoneTile(vm, post.vehicle.orEmpty(), Modifier.fillMaxWidth().aspectRatio(1.5f))
             post.media.isNotEmpty() && soundUrl != null && post.media.none { it.isVideo } ->
-                SoundArea(soundUrl) { MediaPager(vm, post.media, triggers = post.triggers, onPage = { page = it }) }
-            post.media.isNotEmpty() -> MediaPager(vm, post.media, soundUrl, post.triggers) { page = it }
+                SoundArea(soundUrl, soundButton = true) { MediaPager(vm, post.media, triggers = post.triggers) }
+            post.media.isNotEmpty() -> MediaPager(vm, post.media, soundUrl, post.triggers)
             soundUrl != null -> SoundArea(soundUrl, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
-                .clip(RoundedCornerShape(14.dp)).background(Px.Faint)) {
+                .clip(RoundedCornerShape(14.dp)).background(Px.Faint), soundButton = true) {
                 Box(Modifier.fillMaxWidth().padding(14.dp)) { SoundLabel(sound.title) }
             }
         }
@@ -332,7 +315,8 @@ fun PostCard(vm: AppViewModel, post: Post, onChange: (Post) -> Unit, onDeleted: 
                     vm.req<PostResponse>(if (post.liked) "DELETE" else "POST", "/posts/${post.id}/like")?.let { onChange(it.post) }
                 }
             })
-            IconBtn("ui_comment") { if (!detail) nav.push(Route.PostDetail(post.id)) }
+            // the comments: a sheet over the feed (Comments.kt)
+            IconBtn("ui_comment") { CommentSheets.open(post.id, onChange) }
             IconBtn("ui_share", alpha = .85f) { sharing = true }
         }
         if (openRule) post.rule?.let { RuleDetailSheet(vm, it.id, onDismiss = { openRule = false }) }
@@ -352,9 +336,9 @@ fun PostCard(vm: AppViewModel, post: Post, onChange: (Post) -> Unit, onDeleted: 
             if (post.tags.isNotEmpty()) {
                 MentionText(null, "${S.with} " + post.tags.joinToString(", ") { "@${it.username}" }, T.small)
             }
-            if (!detail && post.comments > 0) {
+            if (post.comments > 0) {
                 Text(S.viewComments(post.comments), style = T.small,
-                    modifier = Modifier.clickable { nav.push(Route.PostDetail(post.id)) })
+                    modifier = Modifier.clickable { CommentSheets.open(post.id, onChange) })
             }
         }
     }
@@ -377,18 +361,18 @@ fun MilestoneTile(vm: AppViewModel, vehicle: String, modifier: Modifier, dpPerPi
 @kotlin.OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun MediaPager(vm: AppViewModel, media: List<MediaItem>, soundUrl: String? = null,
-               triggers: List<com.momentum.app.data.Trigger> = emptyList(), onPage: (Int) -> Unit = {}) {
+               triggers: List<com.momentum.app.data.Trigger> = emptyList()) {
     val first = media.first()
     val ratio = if (first.width > 0 && first.height > 0) (first.width.toFloat() / first.height).coerceIn(0.8f, 1.91f) else 1f
     val pager = rememberPagerState { media.size }
-    LaunchedEffect(pager.currentPage) { onPage(pager.currentPage) }
     Box(Modifier.fillMaxWidth().aspectRatio(ratio).background(Color(0xFF0B0C12))) {
         HorizontalPager(pager, Modifier.fillMaxSize()) { page ->
             val item = media[page]
             Box(Modifier.fillMaxSize()) {
                 val covered = Sensitive.covered(item)
                 if (covered) SensitiveCover(vm, item)
-                else if (item.isVideo) VideoPlayer(vm.abs(item.url)!!, vm.abs(item.thumb), playing = pager.currentPage == page, soundUrl = soundUrl, hls = vm.abs(item.hls))
+                else if (item.isVideo) VideoPlayer(vm.abs(item.url)!!, vm.abs(item.thumb), playing = pager.currentPage == page, soundUrl = soundUrl,
+                    hls = vm.abs(item.hls), soundButton = true)
                 else RemoteImage(vm.abs(item.url), Modifier.fillMaxSize())
                 if (!covered) item.overlay?.let { OverlayText(it) }
                 // the rules tapped with this slide: subtle, in the corner
@@ -406,7 +390,8 @@ fun MediaPager(vm: AppViewModel, media: List<MediaItem>, soundUrl: String? = nul
     }
 }
 
-/** A rule shared in the feed: its icon, name and value big; a tap shows it (and lets others subscribe). */
+/** A rule shared in the feed: its icon, name and value big; its button shows it (and lets others subscribe) - a tap on
+ *  the tile itself opens nothing, like any post. */
 @Composable
 private fun FeedRuleTile(rule: com.momentum.app.data.FeedRule, onOpen: () -> Unit) {
     val acc = rule.kind == "acc"
@@ -416,11 +401,15 @@ private fun FeedRuleTile(rule: com.momentum.app.data.FeedRule, onOpen: () -> Uni
             .background(androidx.compose.ui.graphics.Brush.linearGradient(
                 listOf(if (acc) Color(0xFF1D3A2C) else Color(0xFF3A1D2A), Color(0xFF13151D))))
             .border(2.dp, tint.copy(alpha = .35f), RoundedCornerShape(28.dp))
-            .clickable(onClick = onOpen).padding(horizontal = 16.dp, vertical = 26.dp),
+            .padding(horizontal = 16.dp, vertical = 26.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         RuleIconBox(rule.icon, 72.dp)
         Text(rule.name, style = T.title.copy(fontSize = 22.sp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         Text((if (acc) "+" else "−") + com.momentum.app.fmt(rule.base), style = T.block.copy(fontSize = 26.sp, color = tint))
+        Box(Modifier.padding(top = 2.dp).clip(RoundedCornerShape(12.dp)).background(Color(0x730A0C14))
+            .border(1.dp, Px.Line, RoundedCornerShape(12.dp)).clickable(onClick = onOpen).padding(horizontal = 14.dp, vertical = 9.dp)) {
+            Text(LocalStrings.current.viewRule.uppercase(), style = T.button.copy(color = Px.Text))
+        }
     }
 }

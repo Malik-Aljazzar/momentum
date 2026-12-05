@@ -48,14 +48,14 @@ test("a doubtful picture waits behind its cover in the feed and the big view unt
   expect(box.height).toBeGreaterThan(300)
   await expect(card.locator(`img[src$="${post.media[0].url}"]`)).toHaveCount(0)     // the real picture isn't loaded
   await page.screenshot({ path: test.info().outputPath("covered.png") })
-  // a tap shows it (and doesn't open the big view yet); then a tap on the picture opens the big view, uncovered
+  // a tap shows it (no like, no big view: a tap on a post opens nothing, like Instagram)
   await cover.click()
   await expect(cover).toHaveCount(0)
   await expect(card.locator(`img[src$="${post.media[0].url}"]`)).toHaveCount(1)
-  await expect(page.locator(".media-viewer")).toHaveCount(0)
   await card.locator("[data-pager]").click()
-  await expect(page.locator(".media-viewer")).toBeVisible()
-  await expect(page.locator(".media-viewer .sensitive-cover")).toHaveCount(0)
+  await page.waitForTimeout(500)
+  await expect(page.locator(".media-viewer")).toHaveCount(0)
+  expect((await api(request, ann.token, "GET", `/posts/${post.id}`)).post.likes).toBe(0)
 })
 
 test("a doubtful story stands still behind its cover until 'show' is tapped", async ({ page, request }) => {

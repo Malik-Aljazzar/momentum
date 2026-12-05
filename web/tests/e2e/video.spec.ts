@@ -1,5 +1,5 @@
-// Feed videos like on Instagram: scrolled away and back, a video starts over; another screen over the feed
-// (the comments) goes on at the same moment, and so does the feed afterwards.
+// Feed videos like on Instagram: scrolled away and back, a video starts over; another screen over the feed (the post's
+// own screen) goes on at the same moment, and so does the feed afterwards; the comment sheet leaves it playing.
 import { execFileSync } from "node:child_process"
 import { mkdtempSync, readFileSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -28,7 +28,7 @@ const time = (v: Locator) => v.evaluate((el: HTMLVideoElement) => el.currentTime
 
 test.setTimeout(120_000)
 
-test("feed videos: scrolled away and back they start over, the comments go on at the same moment", async ({ page, request }) => {
+test("feed videos: scrolled away and back they start over, the post's screen goes on at the same moment", async ({ page, request }) => {
   const ann = await newUser(request, "ann")
   for (let i = 0; i < 5; i++) await post(request, ann.token, "image/png", PNG, `Foto ${i}`)
   await post(request, ann.token, "video/mp4", testVideo(), "Video")          // the newest: on top of the feed
@@ -51,14 +51,26 @@ test("feed videos: scrolled away and back they start over, the comments go on at
   await expect.poll(() => time(video)).toBeLessThan(1.5)
   await expect.poll(() => time(video), { timeout: 40_000 }).toBeGreaterThan(2.5)
 
-  // the comments over the feed: the same moment there, and back in the feed
-  const before = await time(video)
+  // the comment sheet doesn't hide it: it plays on behind (like Instagram)
   await page.locator("article", { hasText: "Video" }).locator("button[aria-label=comments]").click()
-  const detail = page.locator("video").last()
-  await expect.poll(async () => (await page.locator("video").count()) > 1 ? await time(detail) : -1).toBeGreaterThan(before - .2)
+  await expect(page.getByRole("dialog", { name: "Kommentare" })).toBeVisible()
+  const behind = await time(video)
+  await expect.poll(() => time(video), { timeout: 20_000 }).toBeGreaterThan(behind + 1)
+  await page.keyboard.press("Escape")
+  await expect(page.getByRole("dialog", { name: "Kommentare" })).toHaveCount(0)
+
+  // the post's own screen (from the profile grid): the same moment there, and back in the feed
+  const before = await time(video)
+  await tab(page, "profile").click()
+  await page.locator("button[aria-label=posts]").click()
+  await page.locator(".post-tile").first().click()               // the newest: the video
+  await expect(page.locator(".route .topbar")).toContainText("Beitrag")
+  const detail = page.locator(".route video")
+  await expect.poll(async () => (await detail.count()) > 0 ? await time(detail) : -1).toBeGreaterThan(before - .2)
   await expect.poll(() => time(detail), { timeout: 40_000 }).toBeGreaterThan(before + 1)
   const there = await time(detail)
-  await page.locator("button[aria-label=back]").last().click()
-  await expect(page.locator("video")).toHaveCount(1)
+  await page.locator(".route .topbar button[aria-label=back]").click()
+  await expect(page.locator(".route")).toHaveCount(0)
+  await tab(page, "feed").click()
   await expect.poll(() => time(video)).toBeGreaterThan(there - .2)
 })

@@ -173,6 +173,12 @@ interface Strings {
     fun viewComments(n: Int): String
     val comments: String
     val addComment: String
+    /** the screen of one post (profile grid, activity, a shared post) */
+    val postTitle: String
+    val noComments: String
+    val noCommentsSub: String
+    /** a rule post's button (a tap on the tile itself opens nothing, like Instagram) */
+    val viewRule: String
     val blockUser: String
     val unblockUser: String
     fun blockConfirm(name: String): String
@@ -1054,7 +1060,11 @@ object De : Strings {
     override fun likes(n: Int) = if (n == 1) "1 Gefällt mir" else "$n Gefällt mir"
     override fun viewComments(n: Int) = if (n == 1) "1 Kommentar ansehen" else "Alle $n Kommentare ansehen"
     override val comments = "Kommentare"
-    override val addComment = "Kommentieren…"
+    override val addComment = "Kommentar hinzufügen…"
+    override val postTitle = "Beitrag"
+    override val noComments = "Noch keine Kommentare"
+    override val noCommentsSub = "Schreib den ersten."
+    override val viewRule = "Regel ansehen"
     override val blockUser = "Blockieren"
     override val unblockUser = "Blockierung aufheben"
     override fun blockConfirm(name: String) = "$name blockieren?"
@@ -2009,6 +2019,10 @@ object En : Strings {
     override fun viewComments(n: Int) = if (n == 1) "View 1 comment" else "View all $n comments"
     override val comments = "Comments"
     override val addComment = "Add a comment…"
+    override val postTitle = "Post"
+    override val noComments = "No comments yet"
+    override val noCommentsSub = "Start the conversation."
+    override val viewRule = "View rule"
     override val blockUser = "Block"
     override val unblockUser = "Unblock"
     override fun blockConfirm(name: String) = "Block $name?"

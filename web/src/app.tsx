@@ -15,6 +15,7 @@ import { HyperLoreOverlay, HyperspaceOverlay, LimitChangeOverlay, MilestoneOverl
 import { NineIcon, NineOverlay } from "./screens/Nine"
 import { OverlayHost } from "./ui/overlay"
 import { MediaHost } from "./screens/media"
+import { CommentHost } from "./screens/Comments"
 import { StoryHost } from "./screens/Stories"
 import { OnTop } from "./ui/video"
 import { CallHost } from "./screens/Call"
@@ -38,6 +39,7 @@ export function App() {
     {/* both want the screen: what's new first, then the limit's change */}
     {sc === "main" && !whatsNew.value && limitNews.value && <LimitChangeOverlay news={limitNews.value} onClose={() => { limitNews.value = null }} />}
     {sc === "main" && <NotifyAsk />}
+    {sc === "main" && <CommentHost />}
     <OverlayHost />
     <StoryHost />
     <MediaHost />
@@ -77,15 +79,15 @@ function MainScreen() {
   // the start, the election ended, a tab hidden / an extension switched off: whoever was on it lands on the profile
   // (wherever it's placed)
   useEffect(() => { if (!tabs.includes(tab.value)) nav.showTab("profile") }, [tabs.join()])
-  // opened from a notification (?open=chat:12, post:3, challenge:5, notifications)
+  // opened from a notification (?open=chat:12, post:3, post:3:comments, challenge:5, notifications)
   useEffect(() => {
     const open = new URLSearchParams(location.search).get("open")
     if (!open) return
     history.replaceState(null, "", "/app/")
-    const [kind, id] = open.split(":")
+    const [kind, id, part] = open.split(":")
     const n = Number(id)
     if (kind === "chat" && n) { nav.showTab("chats"); nav.push({ r: "chat", id: n }) }
-    else if (kind === "post" && n) nav.push({ r: "post", id: n })
+    else if (kind === "post" && n) nav.push({ r: "post", id: n, comments: part === "comments" })
     else if (kind === "challenge" && n) nav.push({ r: "challenge", id: n })
     else if (kind === "notifications") { nav.showTab("feed"); nav.push({ r: "notifications" }) }
     // the ringing notification: still ringing -> the call screen, over -> its chat

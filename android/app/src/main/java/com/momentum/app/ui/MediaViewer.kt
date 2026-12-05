@@ -39,7 +39,7 @@ import com.momentum.app.data.Trigger
 data class ViewerItem(val media: MediaItem, val caption: String? = null, val triggers: List<Trigger> = emptyList())
 
 /**
- * Big view of photos / videos (posts, stories, chat) and the detail of a tapped rule trigger -
+ * Big view of photos / videos (chat; feed posts open nothing on a tap, like Instagram) and the detail of a tapped rule trigger -
  * opened from anywhere, drawn above everything by the app's root ([MediaHost]).
  */
 object MediaViewing {
@@ -47,8 +47,6 @@ object MediaViewing {
     var start by mutableStateOf(0)
     /** a tapped trigger: its rule's detail (like on the poster's profile) */
     var rule by mutableStateOf<Int?>(null)
-    /** when a trigger was tapped: a tap on it isn't also a tap on the picture (no big view then) */
-    var badgeTapAt = 0L
     fun open(list: List<ViewerItem>, index: Int = 0) { if (list.isNotEmpty()) { start = index; items = list } }
 }
 
@@ -66,7 +64,7 @@ fun TriggerBadges(triggers: List<Trigger>, modifier: Modifier = Modifier) {
         triggers.forEach { t ->
             Row(
                 Modifier.clip(RoundedCornerShape(10.dp)).background(Color(0x730A0C14))
-                    .clickable { MediaViewing.badgeTapAt = System.currentTimeMillis(); t.ruleId?.let { MediaViewing.rule = it } }.padding(horizontal = 6.dp, vertical = 3.dp),
+                    .clickable { t.ruleId?.let { MediaViewing.rule = it } }.padding(horizontal = 6.dp, vertical = 3.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 PixelIcon(t.icon, 14.dp)
@@ -89,7 +87,7 @@ fun TriggerList(triggers: List<Trigger>, modifier: Modifier = Modifier) {
         triggers.forEach { t ->
             Row(
                 Modifier.clip(RoundedCornerShape(12.dp)).background(Color(0x9E0A0C14))
-                    .clickable { MediaViewing.badgeTapAt = System.currentTimeMillis(); t.ruleId?.let { MediaViewing.rule = it } }
+                    .clickable { t.ruleId?.let { MediaViewing.rule = it } }
                     .padding(horizontal = 10.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

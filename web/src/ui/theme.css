@@ -120,6 +120,17 @@ textarea.field { resize: none; line-height: 21px; }
 @keyframes fade { from { opacity: 0 } }
 @keyframes up { from { transform: translateY(100%) } }
 
+/* a post's comments: the sheet over the dimmed feed (screens/Comments.tsx = ui/Comments.kt) */
+.comment-layer { position: absolute; inset: 0; z-index: 60; }
+.comment-scrim { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.55); animation: fade .2s; }
+.comment-sheet { position: absolute; left: 0; right: 0; bottom: 0; height: var(--comment-sheet-h, 72%); background: var(--sheet);
+  border-radius: 28px 28px 0 0; display: flex; flex-direction: column; animation: up .25s ease-out; transition: height .2s ease-out; }
+.comment-sheet.full { height: calc(100% - var(--safe-top) - 8px); }
+.comment-head { flex: none; touch-action: none; border-bottom: 1px solid var(--line); }
+.comment-head .handle { width: 40px; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, 0.2); margin: 10px auto 8px; }
+.comment-list { flex: 1; min-height: 0; padding: 6px 0 12px; }
+.comment-input { flex: none; border-top: 1px solid var(--line); background: var(--sheet); }
+
 /* toast */
 .toast { position: absolute; left: 16px; right: 16px; z-index: 90; display: flex; justify-content: center; pointer-events: none; transition: opacity .2s, transform .2s; }
 .toast > div { border-radius: 14px; padding: 11px 16px; color: #000; font-weight: 600; }

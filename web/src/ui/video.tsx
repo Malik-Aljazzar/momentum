@@ -3,7 +3,7 @@
 //    with sound until it's turned off again
 //  - only one plays at a time: the most visible one on the screen that is on top
 //  - nothing plays while the app is in the background
-//  - the position carries over (feed -> comments shows the same moment); scrolled away and back, a video starts over
+//  - the position carries over (feed -> a post's own screen shows the same moment); scrolled away and back, a video starts over
 // iOS plays muted videos inline on its own; sound needs a tap first (the switch is that tap).
 import type { ComponentChildren } from "preact"
 import { createContext } from "preact"
@@ -91,7 +91,7 @@ function useMediaFocus(ref: { current: HTMLElement | null }, playing: boolean): 
 
 /** Plays [el] (looping) while [active]; volume follows the sound switch. Stopped while [held] (covered, in the
  *  background, not its turn), it goes on at that moment next time - also in another player of the same url (feed ->
- *  comments / big view and back). Gone from view (scrolled away, another medium more visible), it starts over, like on
+ *  a post's screen / big view and back). Gone from view (scrolled away, another medium more visible), it starts over, like on
  *  Instagram. */
 function useTrack(el: HTMLMediaElement | null, url: string | null | undefined, active: boolean, held: boolean, audible: boolean,
   src?: string) {
@@ -111,20 +111,26 @@ function useTrack(el: HTMLMediaElement | null, url: string | null | undefined, a
     }
     was.current = active
   }, [el, url, active, audible, soundOn.value, src])          // a new source (stream -> file) has to start again
-  // closed while playing (comments -> feed): the feed goes on at this moment
+  // closed while playing (a post's screen -> feed): the feed goes on at this moment
   useEffect(() => () => { if (el && url && was.current) positions.set(url, el.currentTime) }, [el, url])
 }
 
-function SoundBadge() {
-  return <div style={{ position: "absolute", right: 10, bottom: 10, borderRadius: 10, background: "rgba(0,0,0,0.4)", padding: 5 }}>
+/** The sound switch's sign in the corner. [button]: only it switches the sound (the feed, like Instagram: a tap on the
+ *  picture does nothing) - it takes taps in a bigger place than it looks. */
+function SoundBadge({ button = false }: { button?: boolean }) {
+  const badge = <div style={{ borderRadius: 10, background: "rgba(0,0,0,0.4)", padding: 5 }}>
     <PixelIcon name={soundOn.value ? "note" : "ui_muted"} size={14} alpha={.9} />
   </div>
+  if (!button) return <div style={{ position: "absolute", right: 10, bottom: 10 }}>{badge}</div>
+  return <button class="sound-btn" aria-label="sound" aria-pressed={soundOn.value} style={{ position: "absolute", right: 0, bottom: 0, padding: 10, zIndex: 3 }}
+    onClick={(e) => { e.stopPropagation(); soundOn.value = !soundOn.value }}>{badge}</button>
 }
 
 /** [preview]: making a post (report #65) - always muted, taps go to what's around it. [hls]: the adaptive stream
- *  (played instead of [url] where it works; [url] stays the key for the position). */
-export function VideoPlayer({ url, hls, thumb, playing, soundUrl, preview }: {
-  url: string; hls?: string | null; thumb?: string | null; playing: boolean; soundUrl?: string | null; preview?: boolean
+ *  (played instead of [url] where it works; [url] stays the key for the position). [soundButton]: only the sign in the
+ *  corner switches the sound (the feed), else a tap anywhere on it. */
+export function VideoPlayer({ url, hls, thumb, playing, soundUrl, preview, soundButton = false }: {
+  url: string; hls?: string | null; thumb?: string | null; playing: boolean; soundUrl?: string | null; preview?: boolean; soundButton?: boolean
 }) {
   const box = useRef<HTMLDivElement>(null)
   const [video, setVideo] = useState<HTMLVideoElement | null>(null)
@@ -136,14 +142,14 @@ export function VideoPlayer({ url, hls, thumb, playing, soundUrl, preview }: {
   useEffect(() => setFailed(false), [src])
   useTrack(video, url, active, held, !soundUrl && !preview, src)
   useTrack(audio, soundUrl, active, held, true)
-  return <div ref={box} class="fill" style={{ overflow: "hidden" }} onClick={preview ? undefined : () => { soundOn.value = !soundOn.value }}>
+  return <div ref={box} class="fill" style={{ overflow: "hidden" }} onClick={preview || soundButton ? undefined : () => { soundOn.value = !soundOn.value }}>
     <video ref={setVideo} src={src} poster={thumb ?? undefined} playsInline muted loop preload="metadata"
       onLoadedData={() => setFirst(true)} onError={() => { if (src === url) setFailed(true); else streamFailed(hls) }}
       style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
     {soundUrl && <audio ref={setAudio} src={soundUrl} loop preload="none" />}
     {!first && thumb && <RemoteImage url={thumb} class="fill" />}
     {failed && <VideoFailed />}
-    {!preview && <SoundBadge />}
+    {!preview && <SoundBadge button={soundButton} />}
   </div>
 }
 
@@ -158,16 +164,18 @@ export function VideoFailed() {
   </div>
 }
 
-/** A post's sound over photos or text: plays while this area is the most visible medium. */
-export function SoundArea({ url, children, style }: { url: string; children: ComponentChildren; style?: preact.JSX.CSSProperties }) {
+/** A post's sound over photos or text: plays while this area is the most visible medium. [soundButton]: as VideoPlayer. */
+export function SoundArea({ url, children, style, soundButton = false }: {
+  url: string; children: ComponentChildren; style?: preact.JSX.CSSProperties; soundButton?: boolean
+}) {
   const box = useRef<HTMLDivElement>(null)
   const [audio, setAudio] = useState<HTMLAudioElement | null>(null)
   const [active, held] = useMediaFocus(box, true)
   useTrack(audio, url, active, held, true)
-  return <div ref={box} style={{ position: "relative", ...style }} onClick={() => { soundOn.value = !soundOn.value }}>
+  return <div ref={box} style={{ position: "relative", ...style }} onClick={soundButton ? undefined : () => { soundOn.value = !soundOn.value }}>
     {children}
     <audio ref={setAudio} src={url} loop preload="none" />
-    <SoundBadge />
+    <SoundBadge button={soundButton} />
   </div>
 }
 

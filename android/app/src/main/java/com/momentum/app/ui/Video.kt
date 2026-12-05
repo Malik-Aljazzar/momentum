@@ -50,9 +50,9 @@ import androidx.media3.ui.PlayerView
  *  - one sound switch for everything: turned on once (tap, or the phone's volume-up key), every
  *    following video / sound plays with sound until it's turned off again
  *  - only one plays at a time: the most visible one on the screen that is on top (a screen opened
- *    above the feed, e.g. the comments, pauses the feed)
+ *    above the feed, e.g. a post's own screen, pauses the feed; the comment sheet doesn't)
  *  - nothing plays while the app is in the background or the screen is off
- *  - the position carries over (feed -> comments shows the same moment); scrolled away and back, a
+ *  - the position carries over (feed -> a post's screen shows the same moment); scrolled away and back, a
  *    video starts over
  *  - audio focus: another app's sound pauses ours, unplugging headphones mutes
  */
@@ -225,7 +225,7 @@ private fun mediaFocus(playing: Boolean): Focus {
 /**
  * Plays [url] (looping) while [active]; volume follows the sound switch. Stopped while [held] (covered,
  * in the background, not its turn), it goes on at that moment next time - also in another player of the
- * same url (feed -> comments / big view and back). Gone from view (scrolled away, another medium more
+ * same url (feed -> a post's screen / big view and back). Gone from view (scrolled away, another medium more
  * visible), it starts over, like on Instagram. [hls]: the adaptive stream, played instead of [url] where it works
  * ([url] stays the key for the position).
  */
@@ -236,7 +236,7 @@ private fun rememberTrack(url: String?, active: Boolean, held: Boolean, audible:
     val was = remember(p) { booleanArrayOf(false) }                     // it was playing
     val now by androidx.compose.runtime.rememberUpdatedState(active || held)
     DisposableEffect(p) {
-        // closed while playing (comments -> feed): the feed goes on at this moment; gone before the effect
+        // closed while playing (a post's screen -> feed): the feed goes on at this moment; gone before the effect
         // below saw it stop (a fast scroll): from the start
         onDispose { if (was[0]) Videos.positions[url!!] = if (now) p.currentPosition else 0L; p.release() }
     }
@@ -258,7 +258,9 @@ fun VideoPlayer(url: String, thumb: String?, playing: Boolean, modifier: Modifie
                 /** a preview (making a post, report #65): always muted, taps go to what's around it */
                 preview: Boolean = false,
                 /** the video's adaptive stream (server/hls.py), [url] is the fallback */
-                hls: String? = null) {
+                hls: String? = null,
+                /** only the sign in the corner switches the sound (the feed, like Instagram), else a tap anywhere on it */
+                soundButton: Boolean = false) {
     var firstFrame by remember { mutableStateOf(false) }
     var failed by remember(url, hls) { mutableStateOf(false) }
     val focus = mediaFocus(playing)
@@ -277,14 +279,14 @@ fun VideoPlayer(url: String, thumb: String?, playing: Boolean, modifier: Modifie
         video.addListener(listener)
         onDispose { video.removeListener(listener) }
     }
-    Box(modifier.clipToBounds().then(focus.measure).then(if (preview) Modifier else Modifier.clickable { Videos.soundOn = !Videos.soundOn })) {
+    Box(modifier.clipToBounds().then(focus.measure).then(if (preview || soundButton) Modifier else Modifier.clickable { Videos.soundOn = !Videos.soundOn })) {
         AndroidView({
             (android.view.LayoutInflater.from(it).inflate(com.momentum.app.R.layout.video_player, null) as PlayerView)
                 .also { v -> v.player = video }
         }, Modifier.fillMaxSize())
         if (!firstFrame && thumb != null) RemoteImage(thumb, Modifier.fillMaxSize())
         if (failed) VideoFailed()
-        if (!preview) SoundBadge(Modifier.align(Alignment.BottomEnd).padding(10.dp))
+        if (!preview) SoundBadge(Modifier.align(Alignment.BottomEnd), soundButton)
     }
 }
 
@@ -304,22 +306,27 @@ private fun VideoFailed() {
 
 /**
  * A post's sound over photos or text: plays while this area is the most visible medium. [content]
- * is the area itself (a tap toggles the sound).
+ * is the area itself (a tap toggles the sound; [soundButton]: only the sign in the corner, as VideoPlayer).
  */
 @Composable
-fun SoundArea(url: String, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+fun SoundArea(url: String, modifier: Modifier = Modifier, soundButton: Boolean = false, content: @Composable () -> Unit) {
     val focus = mediaFocus(playing = true)
     rememberTrack(url, focus.active, focus.held, audible = true)
-    Box(modifier.then(focus.measure).clickable { Videos.soundOn = !Videos.soundOn }) {
+    Box(modifier.then(focus.measure).then(if (soundButton) Modifier else Modifier.clickable { Videos.soundOn = !Videos.soundOn })) {
         content()
-        SoundBadge(Modifier.align(Alignment.BottomEnd).padding(10.dp))
+        SoundBadge(Modifier.align(Alignment.BottomEnd), soundButton)
     }
 }
 
+/** The sound switch's sign in the corner; [button]: it switches the sound itself, taking taps in a bigger place than it
+ *  looks. */
 @Composable
-private fun SoundBadge(modifier: Modifier) {
-    Box(modifier.clip(RoundedCornerShape(10.dp)).background(Color(0x66000000)).padding(5.dp)) {
-        PixelIcon(if (Videos.soundOn) "note" else "ui_muted", 14.dp, alpha = .9f)
+private fun SoundBadge(modifier: Modifier, button: Boolean = false) {
+    Box(modifier.then(if (button) Modifier.clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+        indication = null) { Videos.soundOn = !Videos.soundOn } else Modifier).padding(10.dp)) {
+        Box(Modifier.clip(RoundedCornerShape(10.dp)).background(Color(0x66000000)).padding(5.dp)) {
+            PixelIcon(if (Videos.soundOn) "note" else "ui_muted", 14.dp, alpha = .9f)
+        }
     }
 }
 

@@ -38,10 +38,7 @@ object Sensitive {
 fun SensitiveCover(vm: AppViewModel, media: MediaItem, modifier: Modifier = Modifier,
                    contentScale: ContentScale = ContentScale.Crop, buttonOnly: Boolean = false) {
     val S = LocalStrings.current
-    val open = {
-        MediaViewing.badgeTapAt = System.currentTimeMillis()      // not also a tap on the picture (no big view)
-        Sensitive.reveal(media)
-    }
+    val open = { Sensitive.reveal(media) }      // (a tap it takes isn't a tap on the picture: no like)
     val quiet = remember { MutableInteractionSource() }
     Box(modifier.fillMaxSize().background(Color(0xFF0B0C12))
         .let { if (buttonOnly) it else it.clickable(interactionSource = quiet, indication = null, onClick = open) }) {

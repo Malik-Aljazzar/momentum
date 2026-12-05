@@ -302,8 +302,9 @@ async def web_payload(s, user_id: int, item, lang: str) -> dict:
     if obj.kind == "ch_end" and obj.challenge_id:
         ch = await s.get(Challenge, obj.challenge_id)
         body = f"„{ch.title}“ · {t['ch_end']}" if ch else t["ch_end"]
+    # about a comment (comment, reply, liked comment, mention in one): the post with its comment sheet open
     url = f"/app/?open=challenge:{obj.challenge_id}" if obj.challenge_id else \
-        f"/app/?open=post:{obj.post_id}" if obj.post_id else "/app/?open=notifications"
+        f"/app/?open=post:{obj.post_id}{':comments' if obj.comment_id else ''}" if obj.post_id else "/app/?open=notifications"
     return dict(title=t["activity"], body=body, tag=f"note-{obj.id}", url=url)
 
 

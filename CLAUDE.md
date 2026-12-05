@@ -139,6 +139,16 @@ docs/SPEC.md   the original (German) product spec
 - Rankings `?period=today` ("24h" = old apps, same meaning): by the sum of `Event.delta` since 0:00 Berlin
   (`social.deltas_24h`), rows get `delta`; label "Heute"; Android also has ranking widgets for it
   (GroupDeltaWidget, FriendsDeltaWidget).
+- The feed is like Instagram's (since 2026-12-05): a tap on a post (photo, video, rule tile) opens nothing - no big view,
+  no detail screen; a double tap on its media likes (never unlikes; `isDoubleTap` in `web/src/comments.ts` = `CommentLogic`
+  in `ui/Comments.kt`; a tap a button takes - sound, trigger pills, the cover's "show", "Regel ansehen" - doesn't count);
+  the sound switches only with its corner button (`soundButton` on VideoPlayer / SoundArea; elsewhere a tap on the player
+  still does). The comment icon / "view all comments" open a bottom sheet (`openComments` / `CommentHost` in
+  `web/src/screens/Comments.tsx` = `CommentSheets` / `CommentSheetHost` in `ui/Comments.kt`: an overlay in the main
+  screen, not a Dialog; 72 % high, the whole height dragged up or while typing; my avatar in the input row; navigating
+  anywhere closes it). Not a cover layer: a feed video behind it plays on. The `post` route (profile grid, activity,
+  shared posts) shows the same card; `comments` opens its sheet at once (activity about a comment, push
+  `?open=post:<id>:comments`).
 - Exactly one medium plays: the most visible one on the topmost layer. Full-screen layers over the screens
   (story, big view) register as covers (`CoverLayer` / `useCoverLayer` in ui/Video.kt, ui/video.tsx); a new
   full-screen viewer must do that too, or its media plays together with the feed's (reports #38, #42).

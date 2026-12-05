@@ -22,7 +22,8 @@ export type SettingsPageKey = "profile" | "game" | "app" | "tabs" | "security" |
 
 export type Route =
   | { r: "user"; username: string }
-  | { r: "post"; id: number }
+  /** one post (the feed's card); comments: its comment sheet opens at once */
+  | { r: "post"; id: number; comments?: boolean }
   | { r: "follows"; username: string; followers: boolean }
   | { r: "search" }
   | { r: "blocked" }

@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "preact/hooks"
 import { fmt, fmtShort, fmtVal, secondsSince, signed } from "../format"
 import { activityText } from "../lines"
+import { opensComments } from "../comments"
 import { bannerNight, defaultBanner } from "../gfx/banners"
 import { NineIcon } from "./Nine"
 import { vehicleSpeed } from "../gfx/vehicles"
@@ -322,7 +323,7 @@ function HistoryRow({ e }: { e: HistoryItem }) {
 /** Square grid tile: first photo/video frame, milestone scene, or text. */
 export function PostTile({ post, onClick }: { post: Post; onClick: () => void }) {
   const first = post.media[0]
-  return <div onClick={onClick} style={{ position: "relative", aspectRatio: "1", background: "var(--card2)", cursor: "pointer", overflow: "hidden" }}>
+  return <div class="post-tile" onClick={onClick} style={{ position: "relative", aspectRatio: "1", background: "var(--card2)", cursor: "pointer", overflow: "hidden" }}>
     {post.kind === "milestone" ? <MilestoneTile vehicle={post.vehicle ?? ""} dpPerPixel={1.5} />
       : first ? <>
         <RemoteImage url={first.thumb} class="fill" />
@@ -442,7 +443,7 @@ export function NotificationsScreen() {
         const ch = n.challenge
         const sec = secondsSince(n.at)
         return <div key={n.id} class="row list-item" style={{ padding: "10px 16px", gap: 12, cursor: "pointer", background: n.read ? undefined : "var(--faint)" }}
-          onClick={() => nav.push(ch ? { r: "challenge", id: ch.id } : n.kind === "request" ? { r: "requests" } : n.post_id != null ? { r: "post", id: n.post_id }
+          onClick={() => nav.push(ch ? { r: "challenge", id: ch.id } : n.kind === "request" ? { r: "requests" } : n.post_id != null ? { r: "post", id: n.post_id, comments: opensComments(n) }
             : n.group ? { r: "group", id: n.group.id } : { r: "user", username: n.actor.username })}>
           <Avatar name={n.actor.display_name} url={n.actor.avatar} size={40} />
           <div class="col grow">

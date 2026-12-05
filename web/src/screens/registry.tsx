@@ -29,7 +29,7 @@ export function RouteScreen({ route }: { route: Route }) {
   const st = state.value
   switch (route.r) {
     case "user": return <ProfileScreen username={route.username} isTab={false} />
-    case "post": return <PostDetailScreen id={route.id} />
+    case "post": return <PostDetailScreen id={route.id} comments={route.comments} />
     case "follows": return <FollowListScreen username={route.username} followers={route.followers} />
     case "blocked": return <BlockedListScreen />
     case "search": return <SearchScreen />

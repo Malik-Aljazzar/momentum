@@ -101,7 +101,7 @@ test("a post's sound: drag both ends of the part (5-30 s)", async ({ page, reque
   expect(sound.duration).toBeLessThan(11)
 })
 
-test("a rule made public shows up in the followers' feed; a tap opens it", async ({ page, request }) => {
+test("a rule made public shows up in the followers' feed; its button opens it (a tap on the tile doesn't)", async ({ page, request }) => {
   const { ann, ben } = await friends(request)
   const r = (await api(request, ann.token, "GET", "/state")).state.rules.find((x: { kind: string; mode: string }) => x.kind === "acc" && x.mode === "constant")
   await api(request, ann.token, "PUT", `/rules/${r.id}`, { kind: r.kind, name: r.name, icon: r.icon, mode: r.mode, base: r.base, public: true })
@@ -111,7 +111,10 @@ test("a rule made public shows up in the followers' feed; a tap opens it", async
   await expect(tile).toContainText(r.name)
   await expect(page.locator("article").first()).toContainText("hat eine neue Regel geteilt")
   await page.screenshot({ path: test.info().outputPath("feed-rule.png") })
-  await tile.click()
+  await tile.locator("h1, span").first().click()                // like any post: a tap opens nothing
+  await page.waitForTimeout(500)
+  await expect(page.locator(".sheet")).toHaveCount(0)
+  await tile.getByRole("button", { name: "Regel ansehen" }).click()
   await expect(page.locator(".sheet")).toContainText(r.name)
 })
 

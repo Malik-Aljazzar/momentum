@@ -174,3 +174,24 @@ def test_fcm_status_and_keys(tmp_path, monkeypatch):
     import os
     monkeypatch.setenv("FIREBASE_CREDENTIALS", os.pathsep.join([str(a), str(tmp_path / "missing.json"), str(b)]))
     assert credential_files() == [a, b]
+
+
+def test_activity_about_a_comment_opens_the_post_with_its_comments(tmp_path):
+    """A like opens the post; a comment (the feed's comment sheet, like Instagram) opens it with its comments."""
+    async def scenario(app, c):
+        ann, ben = await user(c, "ann"), await user(c, "ben")
+        await ann.req("post", "/api/push/register", json={"platform": "web", "subscription": sub("ann"), "lang": "de"})
+        await ben.req("post", "/api/users/ann/follow")
+        web = FakeWeb()
+        d = Dispatcher(app.db, FakeFcm(), web)
+        await d.tick()
+        post = (await ann.req("post", "/api/posts", json={"text": "Gipfel"}))["post"]["id"]
+        web.sent.clear()
+        await ben.req("post", f"/api/posts/{post}/like")
+        await d.tick()
+        assert [p["url"] for _, p in web.sent] == [f"/app/?open=post:{post}"]
+        web.sent.clear()
+        await ben.req("post", f"/api/posts/{post}/comments", json={"text": "stark!"})
+        await d.tick()
+        assert [p["url"] for _, p in web.sent] == [f"/app/?open=post:{post}:comments"]
+    run(tmp_path, scenario)

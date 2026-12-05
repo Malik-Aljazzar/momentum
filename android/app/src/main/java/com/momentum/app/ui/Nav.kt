@@ -35,7 +35,8 @@ import com.momentum.app.data.UserCard
 /** Screens that open on top of the tabs (back button / system back closes them). */
 sealed interface Route {
     data class UserProfile(val username: String) : Route
-    data class PostDetail(val id: Int) : Route
+    /** one post (the feed's card); [comments]: its comment sheet opens at once (an activity about a comment) */
+    data class PostDetail(val id: Int, val comments: Boolean = false) : Route
     data class FollowList(val username: String, val followers: Boolean) : Route
     data object Search : Route
     data object BlockedList : Route

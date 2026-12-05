@@ -66,160 +66,23 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+/** One post on its own screen (profile grid, activity, a post shared in a chat): the same card as in the feed, its
+ *  comments in the sheet (Comments.kt). [comments]: the sheet opens at once (an activity about a comment). */
 @Composable
-fun PostDetailScreen(vm: AppViewModel, id: Int) {
+fun PostDetailScreen(vm: AppViewModel, id: Int, comments: Boolean = false) {
     val S = LocalStrings.current
     val nav = LocalNav.current
     var post by remember { mutableStateOf<Post?>(null) }
-    var comment by remember { mutableStateOf("") }
-    var likersPath by remember { mutableStateOf<String?>(null) }
-    var selected by remember { mutableStateOf<Int?>(null) }      // long-pressed comment: delete / report
-    var replyTo by remember { mutableStateOf<CommentItem?>(null) }  // the comment being answered
-    val expanded = remember { mutableStateListOf<Int>() }           // threads with their replies shown
-    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
-    likersPath?.let { LikersSheet(vm, it) { likersPath = null } }
-    val scope = rememberCoroutineScope()
-    val row: @Composable (CommentItem) -> Unit = { c ->
-        CommentRow(vm, c, selected == c.id,
-            onSelect = { selected = it }, onLikers = { likersPath = "/comments/${c.id}/likes" },
-            onPost = { post = it },
-            onReply = {
-                replyTo = c
-                val me = vm.state?.user?.username
-                if (c.user.username != me && !comment.contains("@${c.user.username}")) comment = "@${c.user.username} " + comment
-                runCatching { focus.requestFocus() }
-            })
-    }
     LaunchedEffect(id) { post = vm.req<PostResponse>("GET", "/posts/$id")?.post }
-
-    Column(Modifier.fillMaxSize().imePadding()) {
-        TopBar(S.comments)
+    LaunchedEffect(id) { if (comments) CommentSheets.open(id) { post = it } }
+    Column(Modifier.fillMaxSize()) {
+        TopBar(S.postTitle)
         OfflineStrip(vm.online)
         val p = post ?: run { if (!vm.online) OfflineState(); return@Column }
-        LazyColumn(Modifier.weight(1f)) {
-            item { PostCard(vm, p, onChange = { post = it.copy(commentList = p.commentList) }, onDeleted = { nav.pop() }, detail = true) }
-            // threads: top-level comments, their replies (folded until opened) below them
-            val replies = p.commentList.filter { it.parentId != null }.groupBy { it.parentId }
-            p.commentList.filter { it.parentId == null }.forEach { top ->
-                item(key = top.id) { row(top) }
-                val thread = replies[top.id].orEmpty()
-                if (thread.isNotEmpty()) {
-                    val open = top.id in expanded
-                    if (open) items(thread, key = { it.id }) { row(it) }
-                    item(key = "t${top.id}") {
-                        Text(if (open) S.hideReplies else S.viewReplies(thread.size),
-                            style = T.small.copy(fontSize = 12.sp),
-                            modifier = Modifier.padding(start = 58.dp, top = 2.dp, bottom = 6.dp)
-                                .clickable { if (open) expanded.remove(top.id) else expanded.add(top.id) })
-                    }
-                }
-            }
-        }
-        MentionSuggestions(vm, comment, Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) { comment = it }
-        replyTo?.let { r ->
-            Row(Modifier.fillMaxWidth().background(Px.Card).padding(start = 12.dp, end = 4.dp, top = 6.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Text(S.replyTo(r.user.displayName), style = T.small.copy(fontSize = 12.sp, color = Px.Yellow),
-                    modifier = Modifier.weight(1f))
-                IconBtn("ui_close", alpha = .6f) { replyTo = null }
-            }
-        }
-        Row(
-            Modifier.fillMaxWidth().background(Px.Card).navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            vm.state?.user?.let { Avatar(it, 32.dp) }
-            Spacer(Modifier.width(10.dp))
-            val sendComment = {
-                val text = comment.trim()
-                val parent = replyTo
-                if (text.isNotEmpty()) scope.launch {
-                    vm.req<PostResponse>("POST", "/posts/$id/comments", buildJsonObject {
-                        put("text", text)
-                        parent?.let { put("parent_id", it.id) }
-                    })?.let {
-                        post = it.post
-                        comment = ""
-                        replyTo = null
-                        // show the thread the reply landed in
-                        parent?.let { c -> (c.parentId ?: c.id).let { t -> if (t !in expanded) expanded.add(t) } }
-                    }
-                }
-            }
-            Box(Modifier.weight(1f)) {
-                PxTextField(comment, { comment = it }, Modifier.focusRequester(focus), userContent = true, emoji = true, placeholder = S.addComment,
-                    imeAction = androidx.compose.ui.text.input.ImeAction.Send, onDone = { sendComment() })
-            }
-            IconBtn("ui_send", alpha = if (comment.isBlank()) .3f else 1f) { sendComment() }
+        LazyColumn(Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp)) {
+            item { Box(Modifier.navigationBarsPadding()) { PostCard(vm, p, onChange = { post = it }, onDeleted = { nav.pop() }) } }
         }
     }
-}
-
-/** One comment: avatar, the username on its own line above the text, time + "reply", like heart.
- *  Replies are indented and get a smaller avatar. */
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
-@Composable
-private fun CommentRow(
-    vm: AppViewModel, c: CommentItem, isSelected: Boolean,
-    onSelect: (Int?) -> Unit, onLikers: () -> Unit, onPost: (Post) -> Unit, onReply: () -> Unit,
-) {
-    val S = LocalStrings.current
-    val nav = LocalNav.current
-    val view = androidx.compose.ui.platform.LocalView.current
-    val scope = rememberCoroutineScope()
-    val reply = c.parentId != null
-    var reporting by remember { mutableStateOf(false) }
-    Row(
-        Modifier.fillMaxWidth()
-            .background(if (isSelected) Px.Faint else Color.Transparent)
-            .combinedClickable(
-                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                indication = null,
-                onClick = { onSelect(null) },
-                onLongClick = {
-                    if (c.canDelete || !c.user.isMe) {
-                        view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
-                        onSelect(c.id)
-                    }
-                },
-            )
-            .padding(start = if (reply) 58.dp else 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
-    ) {
-        Box(Modifier.clickable { nav.push(Route.UserProfile(c.user.username)) }) {
-            Avatar(c.user.displayName, c.user.avatar, if (reply) 24.dp else 32.dp)
-        }
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Text(c.user.displayName, style = T.small.copy(fontSize = 13.sp, color = Px.Text,
-                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
-                modifier = Modifier.clickable { nav.push(Route.UserProfile(c.user.username)) })
-            MentionText(null, c.text)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(secondsSince(c.at)?.let(S::timeAgo).orEmpty(), style = T.small.copy(fontSize = 12.sp))
-                Spacer(Modifier.width(14.dp))
-                Text(S.reply, style = T.small.copy(fontSize = 12.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
-                    modifier = Modifier.clickable { onReply() })
-            }
-        }
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            LikeHeart(c.liked, 16.dp, onShowLikers = onLikers, onToggle = {
-                scope.launch {
-                    vm.req<PostResponse>(if (c.liked) "DELETE" else "POST", "/comments/${c.id}/like")?.let { onPost(it.post) }
-                }
-            })
-            if (c.likes > 0) Text("${c.likes}", style = T.small.copy(fontSize = 11.sp), modifier = Modifier.clickable { onLikers() })
-        }
-        // after a long press on the comment: report (someone else's) and delete (mine / on my post)
-        if (!c.user.isMe && isSelected) Text(S.reportAction, style = T.small.copy(fontSize = 12.sp, color = Px.Orange),
-            modifier = Modifier.align(Alignment.CenterVertically).clip(androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
-                .clickable { onSelect(null); reporting = true }.padding(horizontal = 8.dp, vertical = 8.dp))
-        if (c.canDelete && isSelected) IconBtn("ui_close", alpha = .8f) {
-            onSelect(null)
-            scope.launch { vm.req<PostResponse>("DELETE", "/comments/${c.id}")?.let { onPost(it.post) } }
-        }
-    }
-    if (reporting) ContentReportSheet(vm, ReportTarget("comment", c.id)) { reporting = false }
 }
 
 /** A picked file being uploaded (or done). */

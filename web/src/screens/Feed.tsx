@@ -1,17 +1,19 @@
-// Feed, posts, comments, new post (android/.../ui/Feed.kt, PostScreens.kt, Overlay.kt).
-import { Fragment } from "preact"
+// Feed, posts, new post (android/.../ui/Feed.kt, PostScreens.kt, Overlay.kt). Like Instagram: a tap on a post opens
+// nothing, a double tap on its picture likes it, the comment icon opens the comments as a sheet (Comments.tsx).
 import { useEffect, useRef, useState } from "preact/hooks"
+import { isDoubleTap, type Tap } from "../comments"
 import { fmt, secondsSince } from "../format"
-import type { CommentItem, MediaItem, Post, TextOverlay, Trigger, UserCard } from "../model"
+import type { MediaItem, Post, TextOverlay, Trigger, UserCard } from "../model"
 import { nav } from "../nav"
 import { call, feedVersion, meta, online, req, state } from "../store"
 import { S } from "../strings"
 import {
-  Avatar, EmptyFriends, IconBtn, LoadMore, MentionSuggestions, MentionText, OfflineState, OfflineStrip, PixelIcon,
+  Avatar, EmptyFriends, IconBtn, LoadMore, MentionText, OfflineState, OfflineStrip, PixelIcon,
   PxButton, PxTextField, RemoteImage, Sheet, TopBar, UserRow, useUserPages, usePress,
 } from "../ui/components"
 import { OVERLAY_COLORS, OverlayText, SoundArea, SoundLabel, VideoPlayer } from "../ui/video"
-import { isCovered, openViewer, SensitiveCover, TriggerBadges } from "./media"
+import { isCovered, SensitiveCover, TriggerBadges } from "./media"
+import { openComments } from "./Comments"
 import { StoriesRow } from "./Stories"
 import { ContentReportSheet } from "./ContentReport"
 import { MilestoneTile, RuleDetailSheet, RuleIconBox, SharePicker } from "./shared"
@@ -121,21 +123,25 @@ export function LikersSheet({ path, onClose }: { path: string; onClose: () => vo
   </Sheet>
 }
 
-/** A rule shared in the feed: its icon, name and value big; a tap shows it (and lets others subscribe). */
+/** A rule shared in the feed: its icon, name and value big; its button shows it (and lets others subscribe) - a tap on
+ *  the tile itself opens nothing, like any post. */
 function RuleTile({ rule, onOpen }: { rule: NonNullable<Post["rule"]>; onOpen: () => void }) {
   const acc = rule.kind === "acc"
-  return <div class="col center feed-rule" onClick={onOpen} style={{
-    margin: "4px 14px", padding: "26px 16px", gap: 12, borderRadius: "var(--card-radius)", cursor: "pointer",
+  return <div class="col center feed-rule" style={{
+    margin: "4px 14px", padding: "26px 16px", gap: 12, borderRadius: "var(--card-radius)",
     background: acc ? "linear-gradient(160deg, #1d3a2c, #13151d)" : "linear-gradient(160deg, #3a1d2a, #13151d)",
     border: `2px solid ${acc ? "rgba(167,240,112,0.35)" : "rgba(239,125,87,0.35)"}`,
   }}>
     <RuleIconBox icon={rule.icon} size={72} />
     <span class="t-title" style={{ fontSize: 22, textAlign: "center" }}>{rule.name}</span>
     <span class="t-block" style={{ fontSize: 26, color: acc ? "var(--lime)" : "var(--orange)" }}>{acc ? "+" : "−"}{fmt(rule.base)}</span>
+    <button class="t-button view-rule" onClick={onOpen} style={{
+      marginTop: 2, borderRadius: 12, padding: "9px 14px", background: "rgba(10,12,20,0.45)", border: "1px solid var(--line)", color: "var(--text)",
+    }}>{S.value.viewRule}</button>
   </div>
 }
 
-export function PostCard({ post, onChange, onDeleted, detail = false }: { post: Post; onChange: (p: Post) => void; onDeleted: () => void; detail?: boolean }) {
+export function PostCard({ post, onChange, onDeleted }: { post: Post; onChange: (p: Post) => void; onDeleted: () => void }) {
   const s = S.value
   const [menu, setMenu] = useState(false)
   const [reporting, setReporting] = useState(false)
@@ -145,29 +151,22 @@ export function PostCard({ post, onChange, onDeleted, detail = false }: { post: 
   const sec = secondsSince(post.at)
   const sound = post.sound
   const v = post.kind === "milestone" ? meta.value?.vehicles.find((x) => x.key === post.vehicle) : undefined
-  // double tap on the picture likes the post (never unlikes) and a big heart pops up
+  // like Instagram: a tap on the picture opens nothing; a double tap likes the post (never unlikes) and a big heart pops up
   const [hearts, setHearts] = useState(0)
-  const taps = useRef({ down: [0, 0], last: 0, at: [0, 0], open: 0 })
+  const taps = useRef<{ down: [number, number]; last: Tap | null }>({ down: [0, 0], last: null })
   const onDown = (e: PointerEvent) => { taps.current.down = [e.clientX, e.clientY] }
   const onUp = (e: PointerEvent) => {
     const t = taps.current
     if (Math.hypot(e.clientX - t.down[0], e.clientY - t.down[1]) > 10) return          // a swipe, not a tap
-    if ((e.target as HTMLElement).closest(".sensitive-cover")) return                 // that tap uncovers it (no like, no big view)
-    if (e.timeStamp - t.last < 300 && Math.hypot(e.clientX - t.at[0], e.clientY - t.at[1]) < 40) {
-      t.last = 0
-      clearTimeout(t.open)
-      setHearts((n) => n + 1)
-      if (!post.liked) void req<{ post: Post }>("POST", `/posts/${post.id}/like`).then((r) => { if (r) onChange(r.post) })
-    } else {
-      t.last = e.timeStamp; t.at = [e.clientX, e.clientY]
-      // a single tap on a photo / video opens the big view (after the double-tap time)
-      const slide = (e.currentTarget as HTMLElement).querySelector<HTMLElement>("[data-pager]")
-      const index = slide ? Math.round(slide.scrollLeft / Math.max(1, slide.clientWidth)) : 0
-      if (post.media.length && !(e.target as HTMLElement).closest(".trigger-badges, button")) {
-        t.open = window.setTimeout(() => openViewer(post.media.map((m) => ({ media: m, triggers: post.triggers?.filter((x) => (x.slide ?? 0) === post.media.indexOf(m)) })), index), 300)
-      }
-    }
+    // the buttons on it (sound, the rules tapped with it, "show" of a covered one, "view rule") aren't taps on the picture
+    if ((e.target as HTMLElement).closest("button, .sensitive-cover, .trigger-badges")) { t.last = null; return }
+    const now = { at: e.timeStamp, x: e.clientX, y: e.clientY }
+    if (!isDoubleTap(t.last, now)) { t.last = now; return }
+    t.last = null
+    setHearts((n) => n + 1)
+    if (!post.liked) void req<{ post: Post }>("POST", `/posts/${post.id}/like`).then((r) => { if (r) onChange(r.post) })
   }
+  const comments = () => openComments(post.id, onChange)
   // no content-visibility here: older Android Chrome left skipped cards blank inside the sideways tab pager
   return <article class="col" style={{ paddingBottom: 18 }}>
     <div class="row" style={{ padding: "8px 14px" }}>
@@ -188,9 +187,9 @@ export function PostCard({ post, onChange, onDeleted, detail = false }: { post: 
     {post.kind === "rule" && post.rule ? <RuleTile rule={post.rule} onOpen={() => setOpenRule(true)} />
       : post.kind === "milestone" ? <div style={{ position: "relative", width: "100%", aspectRatio: "1.5" }}><MilestoneTile vehicle={post.vehicle ?? ""} /></div>
       : post.media.length > 0 && sound && !post.media.some((m) => m.kind === "video")
-        ? <SoundArea url={sound.url}><MediaPager media={post.media} triggers={post.triggers} /></SoundArea>
+        ? <SoundArea url={sound.url} soundButton><MediaPager media={post.media} triggers={post.triggers} /></SoundArea>
         : post.media.length > 0 ? <MediaPager media={post.media} soundUrl={sound?.url} triggers={post.triggers} />
-          : sound ? <SoundArea url={sound.url} style={{ margin: "6px 16px", borderRadius: 14, background: "var(--faint)", padding: 14 }}>
+          : sound ? <SoundArea url={sound.url} soundButton style={{ margin: "6px 16px", borderRadius: 14, background: "var(--faint)", padding: 14 }}>
             <SoundLabel title={sound.title} />
           </SoundArea> : null}
     {hearts > 0 && <div key={hearts} class="big-heart"><PixelIcon name="heart" size={96} /></div>}
@@ -201,7 +200,7 @@ export function PostCard({ post, onChange, onDeleted, detail = false }: { post: 
         const r = await req<{ post: Post }>(post.liked ? "DELETE" : "POST", `/posts/${post.id}/like`)
         if (r) onChange(r.post)
       }} />
-      <IconBtn icon="ui_comment" onClick={() => { if (!detail) nav.push({ r: "post", id: post.id }) }} label="comments" />
+      <IconBtn icon="ui_comment" onClick={comments} label="comments" />
       <IconBtn icon="ui_share" alpha={.85} onClick={() => setSharing(true)} label="share" />
     </div>
     <div class="col" style={{ padding: "0 16px", gap: 4 }}>
@@ -210,7 +209,7 @@ export function PostCard({ post, onChange, onDeleted, detail = false }: { post: 
       {post.kind === "rule" && post.rule && <MentionText prefixBold={post.user.display_name} text={post.rule.updated ? s.ruleUpdatedPost : s.ruleSharedPost} />}
       {post.text?.trim() && <MentionText prefixBold={post.kind === "milestone" ? null : post.user.display_name} text={post.text} />}
       {post.tags.length > 0 && <MentionText class="t-small" text={`${s.with} ` + post.tags.map((t) => "@" + t.username).join(", ")} />}
-      {!detail && post.comments > 0 && <span class="t-small" style={{ cursor: "pointer" }} onClick={() => nav.push({ r: "post", id: post.id })}>{s.viewComments(post.comments)}</span>}
+      {post.comments > 0 && <span class="t-small view-comments" style={{ cursor: "pointer" }} onClick={comments}>{s.viewComments(post.comments)}</span>}
     </div>
     {menu && <Sheet onClose={() => setMenu(false)}>
       {post.mine ? <PxButton text={s.deletePost} kind="danger" onClick={async () => {
@@ -236,7 +235,7 @@ export function MediaPager({ media, soundUrl, triggers }: { media: MediaItem[]; 
       style={{ display: "flex", overflowX: "auto", scrollSnapType: "x mandatory", scrollbarWidth: "none" }}>
       {media.map((m, i) => <div key={m.id} style={{ position: "relative", flex: "0 0 100%", height: "100%", scrollSnapAlign: "start" }}>
         {isCovered(m) ? <SensitiveCover media={m} />
-          : m.kind === "video" ? <VideoPlayer url={m.url} hls={m.hls} thumb={m.thumb} playing={page === i} soundUrl={soundUrl} />
+          : m.kind === "video" ? <VideoPlayer url={m.url} hls={m.hls} thumb={m.thumb} playing={page === i} soundUrl={soundUrl} soundButton />
           : <RemoteImage url={m.url} class="fill" fallback={<RemoteImage url={m.thumb} class="fill" />} />}
         {m.overlay && !isCovered(m) && <OverlayText o={m.overlay} />}
         {/* the rules tapped with this slide: subtle, in the corner */}
@@ -249,117 +248,20 @@ export function MediaPager({ media, soundUrl, triggers }: { media: MediaItem[]; 
   </div>
 }
 
-// ---------------------------------------------------------------- post detail + comments
+// ---------------------------------------------------------------- one post
 
-export function PostDetailScreen({ id }: { id: number }) {
+/** One post on its own screen (profile grid, activity, a post shared in a chat): the same card as in the feed, its
+ *  comments in the sheet. [comments]: the sheet opens at once (an activity about a comment). */
+export function PostDetailScreen({ id, comments = false }: { id: number; comments?: boolean }) {
   const s = S.value
   const [post, setPost] = useState<Post | null>(null)
-  const [comment, setComment] = useState("")
-  const [likers, setLikers] = useState<string | null>(null)
-  const [selected, setSelected] = useState<number | null>(null)     // long-pressed comment: delete / report
-  const [reporting, setReporting] = useState<CommentItem | null>(null)
-  const [replyTo, setReplyTo] = useState<CommentItem | null>(null)  // the comment being answered
-  const [expanded, setExpanded] = useState<Set<number>>(new Set())  // threads with their replies shown
-  const input = useRef<HTMLDivElement>(null)
-  const reload = () => void req<{ post: Post }>("GET", `/posts/${id}`).then((r) => setPost(r?.post ?? null))
-  useEffect(reload, [id])
-  const send = async () => {
-    const text = comment.trim()
-    if (!text) return
-    const parent = replyTo
-    const r = await req<{ post: Post }>("POST", `/posts/${id}/comments`, parent ? { text, parent_id: parent.id } : { text })
-    if (r) {
-      setPost(r.post); setComment(""); setReplyTo(null)
-      // show the thread the reply landed in
-      if (parent) setExpanded((e) => new Set(e).add(parent.parent_id ?? parent.id))
-    }
-  }
-  const reply = (c: CommentItem) => {
-    setReplyTo(c)
-    const u = c.user.username
-    if (u !== me?.username && !comment.includes(`@${u}`)) setComment(`@${u} ${comment}`)
-    input.current?.querySelector<HTMLElement>("input, textarea")?.focus()
-  }
-  const row = (c: CommentItem) => <CommentRow key={c.id} c={c} selected={selected === c.id}
-    onSelect={() => { if (c.can_delete || c.user.username !== me?.username) setSelected(c.id) }} onDeselect={() => setSelected(null)}
-    onReport={c.user.username !== me?.username ? () => { setSelected(null); setReporting(c) } : undefined}
-    onLikers={() => setLikers(`/comments/${c.id}/likes`)} onReply={() => reply(c)}
-    onLike={async () => { const r = await req<{ post: Post }>(c.liked ? "DELETE" : "POST", `/comments/${c.id}/like`); if (r) setPost(r.post) }}
-    onDelete={async () => { setSelected(null); const r = await req<{ post: Post }>("DELETE", `/comments/${c.id}`); if (r) setPost(r.post) }} />
-  const list = post?.comment_list ?? []
-  const me = state.value?.user
+  useEffect(() => { void req<{ post: Post }>("GET", `/posts/${id}`).then((r) => setPost(r?.post ?? null)) }, [id])
+  useEffect(() => { if (comments) openComments(id, setPost) }, [id])
   return <div class="fill col">
-    <TopBar title={s.comments} />
+    <TopBar title={s.postTitle} />
     <OfflineStrip />
-    {!post ? (!online.value && <OfflineState />) : <>
-      <div class="scroll" style={{ flex: 1 }}>
-        <PostCard post={post} detail onChange={(p) => setPost({ ...p, comment_list: post.comment_list })} onDeleted={nav.pop} />
-        {/* threads: top-level comments, their replies (folded until opened) below them */}
-        {list.filter((c) => c.parent_id == null).map((top) => {
-          const thread = list.filter((c) => c.parent_id === top.id)
-          const open = expanded.has(top.id)
-          return <Fragment key={top.id}>
-            {row(top)}
-            {open && thread.map(row)}
-            {thread.length > 0 && <div class="t-small" style={{ fontSize: 12, padding: "2px 0 6px 58px", cursor: "pointer" }}
-              onClick={() => setExpanded((e) => { const n = new Set(e); if (open) n.delete(top.id); else n.add(top.id); return n })}>
-              {open ? s.hideReplies : s.viewReplies(thread.length)}</div>}
-          </Fragment>
-        })}
-      </div>
-      <div style={{ padding: "4px 12px" }}><MentionSuggestions text={comment} onPick={setComment} /></div>
-      {replyTo && <div class="row" style={{ background: "var(--card)", padding: "6px 4px 0 12px" }}>
-        <span class="t-small grow" style={{ fontSize: 12, color: "var(--yellow)" }}>{s.replyTo(replyTo.user.display_name)}</span>
-        <IconBtn icon="ui_close" alpha={.6} onClick={() => setReplyTo(null)} label="cancel reply" />
-      </div>}
-      <div class="row" style={{ background: "var(--card)", padding: "8px 12px calc(var(--safe-bottom) + 8px)", gap: 10 }}>
-        {me && <Avatar name={me.display_name} url={me.avatar} size={32} />}
-        <div class="grow" ref={input}><PxTextField value={comment} onInput={setComment} user emoji placeholder={s.addComment} onDone={send} /></div>
-        <IconBtn icon="ui_send" alpha={comment.trim() ? 1 : .3} onClick={send} label="send" />
-      </div>
-    </>}
-    {likers && <LikersSheet path={likers} onClose={() => setLikers(null)} />}
-    {/* blocking the writer afterwards: their comments disappear (reload) */}
-    {reporting && <ContentReportSheet target={{ kind: "comment", id: reporting.id }} onClose={() => setReporting(null)} onBlocked={reload} />}
-  </div>
-}
-
-/** One comment: avatar, the username on its own line above the text, time + "reply", like heart.
- *  Replies are indented and get a smaller avatar. */
-function CommentRow({ c, selected, onSelect, onDeselect, onLike, onLikers, onDelete, onReply, onReport }: {
-  c: CommentItem; selected: boolean; onSelect: () => void; onDeselect: () => void
-  onLike: () => void; onLikers: () => void; onDelete: () => void; onReply: () => void
-  /** someone else's comment: "report" once it's long-pressed */
-  onReport?: () => void
-}) {
-  const s = S.value
-  const press = usePress(onDeselect, onSelect)
-  const sec = secondsSince(c.at)
-  const reply = c.parent_id != null
-  const profile = (e: Event) => { e.stopPropagation(); nav.push({ r: "user", username: c.user.username }) }
-  const stop = { onPointerDown: (e: Event) => e.stopPropagation(), onPointerUp: (e: Event) => e.stopPropagation() }
-  return <div class="row list-item comment" {...press} style={{ padding: `8px 16px 8px ${reply ? 58 : 16}px`, gap: 10, alignItems: "flex-start", background: selected ? "var(--faint)" : undefined }}>
-    <div style={{ cursor: "pointer" }} onClick={profile}>
-      <Avatar name={c.user.display_name} url={c.user.avatar} size={reply ? 24 : 32} />
-    </div>
-    <div class="col grow">
-      <b class="t-small" style={{ fontSize: 13, fontWeight: 600, color: "var(--text)", cursor: "pointer" }} onClick={profile}>{c.user.display_name}</b>
-      <MentionText text={c.text} />
-      <div class="row" style={{ gap: 14 }}>
-        <span class="t-small" style={{ fontSize: 12 }}>{sec != null ? s.timeAgo(sec) : ""}</span>
-        <span class="t-small" {...stop} style={{ fontSize: 12, fontWeight: 600, cursor: "pointer" }}
-          onClick={(e) => { e.stopPropagation(); onReply() }}>{s.reply}</span>
-      </div>
-    </div>
-    <div class="col" style={{ alignItems: "center" }} onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()}>
-      <LikeHeart liked={!!c.liked} size={16} onToggle={onLike} onShowLikers={onLikers} />
-      {(c.likes ?? 0) > 0 && <span class="t-small" style={{ fontSize: 11, cursor: "pointer" }} onClick={onLikers}>{c.likes}</span>}
-    </div>
-    {/* report / delete only after a long press on the comment */}
-    {selected && onReport && <button class="t-small" {...stop} onClick={(e) => { e.stopPropagation(); onReport() }}
-      style={{ fontSize: 12, fontWeight: 600, color: "var(--orange)", padding: "6px 4px", alignSelf: "center" }}>{s.reportAction}</button>}
-    {c.can_delete && selected && <div onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()}>
-      <IconBtn icon="ui_close" alpha={.8} onClick={onDelete} label="delete" />
+    {!post ? (!online.value && <OfflineState />) : <div class="scroll" style={{ flex: 1, paddingBottom: "calc(var(--safe-bottom) + 24px)" }}>
+      <PostCard post={post} onChange={setPost} onDeleted={nav.pop} />
     </div>}
   </div>
 }

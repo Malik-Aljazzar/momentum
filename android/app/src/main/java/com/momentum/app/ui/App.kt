@@ -282,6 +282,10 @@ private fun MainScreen(vm: AppViewModel) {
                     key(stack.size, route) { RouteScreen(vm, state, route) }
                 }
             }
+            // a post's comments: the sheet over everything here; going anywhere else closes it
+            val where = listOf(stack.size, stack.lastOrNull(), page)
+            androidx.compose.runtime.SideEffect { CommentSheets.where = where }
+            CommentSheetHost(vm, where)
         }
     }
 }
@@ -291,7 +295,7 @@ private fun RouteScreen(vm: AppViewModel, state: com.momentum.app.data.AppState,
     val S = LocalStrings.current
     when (route) {
         is Route.UserProfile -> ProfileScreen(vm, route.username, isTab = false)
-        is Route.PostDetail -> PostDetailScreen(vm, route.id)
+        is Route.PostDetail -> PostDetailScreen(vm, route.id, route.comments)
         is Route.FollowList -> FollowListScreen(vm, route.username, route.followers)
         Route.BlockedList -> BlockedListScreen(vm)
         Route.Search -> SearchScreen(vm)

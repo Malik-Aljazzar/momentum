@@ -51,15 +51,15 @@ test("post a photo with a caption, comment on it", async ({ page, request }) => 
     const r = i.getBoundingClientRect()
     return i.complete && i.naturalWidth > 0 && r.height > 100 && getComputedStyle(i).opacity === "1"
   })).toBe(true)
-  // a tap on the photo: the big view, X closes it
+  // a tap on the photo opens nothing (like Instagram); the comment icon opens the comments as a sheet
   await img.click()
-  await expect(page.getByRole("dialog", { name: "viewer" })).toBeVisible()
-  await page.getByRole("dialog", { name: "viewer" }).locator("button[aria-label=close]").click()
-  await expect(page.getByRole("dialog", { name: "viewer" })).toBeHidden()
+  await page.waitForTimeout(500)
+  await expect(page.getByRole("dialog")).toHaveCount(0)
   await page.locator("button[aria-label=comments]").first().click()
-  await page.getByPlaceholder("Kommentieren…").fill("stark!")
-  await page.locator("button[aria-label=send]").click()
-  await expect(page.getByText("stark!")).toBeVisible()
+  const sheet = page.getByRole("dialog", { name: "Kommentare" })
+  await sheet.getByPlaceholder("Kommentar hinzufügen…").fill("stark!")
+  await sheet.locator("button[aria-label=send]").click()
+  await expect(sheet.getByText("stark!")).toBeVisible()
 })
 
 test("reply to a comment: the reply lands in the comment's thread", async ({ page, request }) => {
@@ -74,8 +74,8 @@ test("reply to a comment: the reply lands in the comment's thread", async ({ pag
   await expect(row.locator("b")).toHaveText(ben.name)
   await row.getByText("Antworten", { exact: true }).click()
   await expect(page.getByText(`Antwort an ${ben.name}`)).toBeVisible()
-  await expect(page.getByPlaceholder("Kommentieren…")).toHaveValue(`@${ben.name} `)
-  await page.getByPlaceholder("Kommentieren…").pressSequentially("ich!")
+  await expect(page.getByPlaceholder("Kommentar hinzufügen…")).toHaveValue(`@${ben.name} `)
+  await page.getByPlaceholder("Kommentar hinzufügen…").pressSequentially("ich!")
   await page.locator("button[aria-label=send]").click()
   await expect(page.getByText("ich!")).toBeVisible()
   await expect(page.getByText("— Antworten ausblenden")).toBeVisible()

@@ -6,6 +6,18 @@ points. A version heading is any unique text (the date; a second release on the 
 e.g. `2026-11-02 b`) - only the order in this file matters. Rules: keep the format, every user-facing
 change gets a line, no empty versions.
 
+## 2026-12-05
+
+### DE
+- Feed wie bei Instagram: Ein Tippen auf einen Beitrag öffnet nichts mehr (auch nicht bei Videos). Doppeltippen gefällt dir, der Ton geht mit dem Lautsprecher-Knopf unten in der Ecke an und aus.
+- Kommentare: Das Sprechblasen-Symbol öffnet die Kommentare als Karte von unten über dem Feed – mit Antworten, Herzen und unten der Zeile mit deinem Profilbild zum Schreiben. Wegwischen nach unten oder Tippen daneben schließt sie, nach oben ziehen macht sie groß.
+- Geteilte Regeln im Feed öffnest du jetzt mit „Regel ansehen“. Beiträge aus dem Profil, aus Mitteilungen und aus Chats zeigen dieselbe Karte; eine Mitteilung zu einem Kommentar öffnet gleich die Kommentare.
+
+### EN
+- Feed like Instagram: tapping a post no longer opens anything (videos neither). Double tap to like; the speaker button in the bottom corner turns the sound on and off.
+- Comments: the speech bubble opens the comments as a card from the bottom over the feed – with replies, hearts and, at the bottom, the line with your profile picture to write. Swipe it down or tap beside it to close it, pull it up to make it big.
+- Rules shared in the feed now open with “View rule”. Posts from a profile, from activity and from chats show the same card; an activity about a comment opens the comments right away.
+
 ## 2026-12-04 b
 
 ### DE
