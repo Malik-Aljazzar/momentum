@@ -128,7 +128,7 @@ test("group: rules tab, select a group rule and make it public", async ({ page, 
   await openApp(page, ann.token)
   await tab(page, "chats").click()
   await page.locator(".list-item", { hasText: conv.name }).first().click()
-  await page.locator(".topbar button[aria-label=group]").click()
+  await page.locator(".topbar .topbar-title").click()   // the group's name opens its overview
   await page.locator(".route button[aria-label=rules]").click()
   await longPress(page, page.getByText("Gruppenlauf"))
   await expect(page.getByText("1 ausgewählt")).toBeVisible()
@@ -143,7 +143,7 @@ test("challenge: create one from the group's rules", async ({ page, request }) =
   await openApp(page, ann.token)
   await tab(page, "chats").click()
   await page.locator(".list-item", { hasText: conv.name }).first().click()
-  await page.locator(".topbar button[aria-label=group]").click()
+  await page.locator(".topbar .topbar-title").click()   // the group's name opens its overview
   await page.locator("button[aria-label='new challenge']").click()
   await page.getByPlaceholder(/Name der Challenge|Challenge/).fill("Oktober-Sprint")
   await page.getByText("Liegestütze").click()
@@ -208,7 +208,7 @@ test("a group rule opened from my own list has no 'remove from group' button", a
   await expect(page.locator("nav.tabbar")).toBeVisible()
   await tab(page, "chats").click()
   await page.locator(".list-item", { hasText: conv.name }).first().click()
-  await page.locator(".topbar button[aria-label=group]").click()
+  await page.locator(".topbar .topbar-title").click()   // the group's name opens its overview
   await page.locator(".route button[aria-label=rules]").click()
   await page.locator(".route").getByText("Gruppenyoga").click()
   await expect(page.getByRole("button", { name: "Aus der Gruppe entfernen" })).toBeVisible()
@@ -220,7 +220,7 @@ test("group admins: members don't see admin actions, an admin makes someone admi
   await openApp(page, ann.token)
   await tab(page, "chats").click()
   await page.locator(".list-item", { hasText: conv.name }).first().click()
-  await page.locator(".topbar button[aria-label=group]").click()
+  await page.locator(".topbar .topbar-title").click()   // the group's name opens its overview
   await page.locator(".route button[aria-label=members]").click()
   await page.locator(".route .list-item", { hasText: ben.name }).click()
   await page.getByRole("button", { name: "Zum Admin machen" }).click()
@@ -238,7 +238,7 @@ test("the same rule twice: a group's version of a rule I have shows a hint inste
   await openApp(page, ben.token)
   await tab(page, "chats").click()
   await page.locator(".list-item", { hasText: conv.name }).first().click()
-  await page.locator(".topbar button[aria-label=group]").click()
+  await page.locator(".topbar .topbar-title").click()   // the group's name opens its overview
   await page.locator(".route button[aria-label=rules]").click()
   await page.locator(".route .list-item", { hasText: "Doppelt" }).first().click()
   const sheet = page.locator(".sheet")
@@ -433,7 +433,7 @@ test("group: an admin removes a member, the chat shows who was added and removed
   await tab(page, "chats").click()
   await page.locator(".list-item", { hasText: conv.name }).first().click()
   await expect(page.locator(".system-line", { hasText: `Du hast ${cat.name} hinzugefügt` })).toBeVisible()
-  await page.locator(".topbar button[aria-label=group]").click()
+  await page.locator(".topbar .topbar-title").click()   // the group's name opens its overview
   await page.locator(".route button[aria-label=members]").click()
   await page.locator(".route .list-item", { hasText: cat.name }).click()
   await page.getByRole("button", { name: "Aus der Gruppe entfernen" }).click()

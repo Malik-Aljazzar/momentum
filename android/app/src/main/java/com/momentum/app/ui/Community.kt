@@ -936,6 +936,15 @@ fun GroupInfoScreen(vm: AppViewModel, convId: Int) {
                     }
                 }
             }
+            // mute: no notifications, its calls don't ring (mentions still come through) - was a bell in the chat's top bar
+            if (c.member) item(key = "mute") {
+                SwitchLine(S.muteChat, S.muteChatHint, c.muted, enabled = true) { v ->
+                    scope.launch {
+                        vm.req<ConversationResponse>("PUT", "/conversations/$convId/mute", buildJsonObject { put("muted", v) })
+                            ?.let { conv = it.conversation; vm.refresh() }
+                    }
+                }
+            }
             if (!c.member) item {
                 // a public group seen from outside: join if it's open
                 Box(Modifier.padding(16.dp)) {

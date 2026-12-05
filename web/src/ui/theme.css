@@ -146,6 +146,8 @@ textarea.field { resize: none; line-height: 21px; }
 .route.keep-tabs { bottom: calc(var(--tabbar) + 1px + var(--safe-bottom)); }
 @keyframes slide { from { transform: translateX(24px); opacity: 0 } }
 .topbar { display: flex; align-items: center; height: 56px; padding: 0 6px; margin-top: var(--safe-top); flex: none; }
+.topbar-title { cursor: pointer; border-radius: 12px; }
+.topbar-title:active { background: var(--faint); }
 
 .chip { border-radius: 12px; padding: 9px 14px; background: var(--faint); }
 

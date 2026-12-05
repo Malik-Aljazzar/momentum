@@ -6,6 +6,14 @@ points. A version heading is any unique text (the date; a second release on the 
 e.g. `2026-11-02 b`) - only the order in this file matters. Rules: keep the format, every user-facing
 change gets a line, no empty versions.
 
+## 2026-12-05 b
+
+### DE
+- Gruppenchats: Oben im Chat stehen nur noch die Anruf-Knöpfe. Tippst du auf den Gruppennamen, öffnet sich die Gruppenübersicht – dort schaltest du die Gruppe jetzt auch stumm.
+
+### EN
+- Group chats: the top of the chat now only has the call buttons. Tap the group's name to open the group overview – that's also where you mute the group now.
+
 ## 2026-12-05
 
 ### DE

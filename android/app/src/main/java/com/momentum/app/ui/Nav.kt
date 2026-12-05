@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -74,8 +75,10 @@ object TabSwipe {
     fun hold(who: String, on: Boolean) { if (on) holds[who] = Unit else holds.remove(who) }
 }
 
+/** [onTitle]: the whole title area is a button (a group chat's name opens the group's overview) */
 @Composable
-fun TopBar(title: String, onBack: (() -> Unit)? = LocalNav.current.pop, actions: @Composable RowScope.() -> Unit = {}) {
+fun TopBar(title: String, onBack: (() -> Unit)? = LocalNav.current.pop, onTitle: (() -> Unit)? = null,
+           actions: @Composable RowScope.() -> Unit = {}) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -85,8 +88,13 @@ fun TopBar(title: String, onBack: (() -> Unit)? = LocalNav.current.pop, actions:
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (onBack != null) IconBtn("ui_back", onClick = onBack) else Spacer(Modifier.width(10.dp))
-        Text(title, style = T.title.copy(fontSize = 20.sp), maxLines = 1, overflow = TextOverflow.Ellipsis,
+        if (onTitle == null) Text(title, style = T.title.copy(fontSize = 20.sp), maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f).padding(start = 4.dp))
+        // the bar's full height, the text where it was (still cut off with "…")
+        else Box(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(12.dp)).clickable(onClick = onTitle).padding(start = 4.dp),
+            contentAlignment = Alignment.CenterStart) {
+            Text(title, style = T.title.copy(fontSize = 20.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
         actions()
     }
 }

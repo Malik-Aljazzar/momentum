@@ -44,7 +44,7 @@ test("group: an admin creates a decay, a member follows it", async ({ page, requ
   await openApp(page, ann.token)
   await tab(page, "chats").click()
   await page.locator(".list-item", { hasText: conv.name }).first().click()
-  await page.locator(".topbar button[aria-label=group]").click()
+  await page.locator(".topbar .topbar-title").click()   // the group's name opens its overview
   await page.locator(".route button[aria-label=rules]").click()
   await page.locator("button[aria-label='new decay']").click()
   await page.getByPlaceholder("Name des Decays").fill("Hart")
@@ -76,7 +76,7 @@ test("new challenge: pick one of the group's decays", async ({ page, request }) 
   await openApp(page, ann.token)
   await tab(page, "chats").click()
   await page.locator(".list-item", { hasText: conv.name }).first().click()
-  await page.locator(".topbar button[aria-label=group]").click()
+  await page.locator(".topbar .topbar-title").click()   // the group's name opens its overview
   await page.locator("button[aria-label='new challenge']").click()
   await page.getByPlaceholder(/Name der Challenge|Challenge/).first().fill("Woche")
   await page.getByText("Lauf").click()

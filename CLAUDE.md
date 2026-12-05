@@ -521,6 +521,9 @@ settings page says "coming soon" (code, tables, data, hosts kept). On again: `MO
 Admins (`ConversationMember.admin`, `chat.is_admin`) change everything (rules, challenges,
 members, settings); there's always one (last one leaves -> longest member). `Conversation.anarchy`
 = everyone is admin. Group rules show the group (name, picture), not their creator.
+A group chat's top bar has only the call buttons: its name opens the overview (`TopBar` `onTitle`), where the mute
+switch sits under the banner (since 2026-12-05; `chatHeadButtons` in screens/Chat.tsx = ui/Chat.kt). Direct chats
+keep the bell + chat info up there.
 
 ## Shared decays (`server/decays.py`, clients: `ui/Decays.kt`, `web/src/screens/Decays.tsx`)
 

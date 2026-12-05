@@ -110,7 +110,7 @@ fun EncryptionSection(vm: AppViewModel, conv: Conversation, onConv: (Conversatio
 
 /** A switch with its title and hint (the pixel look of the group screen's switches). */
 @Composable
-private fun SwitchLine(title: String, hint: String, on: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
+internal fun SwitchLine(title: String, hint: String, on: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().alpha(if (enabled) 1f else .55f).padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {

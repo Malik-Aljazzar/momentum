@@ -50,6 +50,12 @@ export function previewOf(s: Strings, text: string | undefined, mediaKind?: stri
   return ""
 }
 
+/** The chat's top bar buttons (= chatHeadButtons in ui/Chat.kt): the calls for members, a direct chat also mute + its
+ *  info. A group's name opens its overview, where its mute lives (no buttons for that up here). */
+export function chatHeadButtons(c: Pick<Conversation, "kind" | "member">): ("video" | "voice" | "mute" | "info")[] {
+  return [...(c.member !== false ? ["video", "voice"] as const : []), ...(c.kind === "group" ? [] : ["mute", "info"] as const)]
+}
+
 
 /** "anna schreibt…", "anna und ben schreiben…", "anna nimmt eine Sprachnachricht auf…" (report #32). */
 export function typingLine(s: Strings, t: Typing[] | undefined): string | null {
@@ -377,18 +383,19 @@ export function ChatRoomScreen({ id }: { id: number }) {
     setTimeout(() => setFlash(null), 1200)
   }
   const c = conv
+  const head = c ? chatHeadButtons(c) : []
   const tz = state.value?.settings.timezone || "Europe/Berlin"
   const ends = chainEnds(photoGroups(messages), tz)
   return <div class="fill col">
-    <TopBar title={c ? conversationTitle(c) : ""}>
-      {c?.member !== false && c && <IconBtn icon="ui_cam" onClick={() => ring(true)} label={s.videoCall} />}
-      {c?.member !== false && c && <IconBtn icon="ui_handset" onClick={() => ring(false)} label={s.voiceCall} />}
-      {c && <IconBtn icon={c.muted ? "ui_muted" : "ui_bell"} alpha={c.muted ? .55 : .9} label="mute" onClick={async () => {
+    {/* a group: its name opens the overview (members, rules, challenges, mute) - no more buttons for that up here */}
+    <TopBar title={c ? conversationTitle(c) : ""} onTitle={c?.kind === "group" ? () => nav.push({ r: "group", id }) : undefined}>
+      {head.includes("video") && <IconBtn icon="ui_cam" onClick={() => ring(true)} label={s.videoCall} />}
+      {head.includes("voice") && <IconBtn icon="ui_handset" onClick={() => ring(false)} label={s.voiceCall} />}
+      {c && head.includes("mute") && <IconBtn icon={c.muted ? "ui_muted" : "ui_bell"} alpha={c.muted ? .55 : .9} label="mute" onClick={async () => {
         const r = await req<{ conversation: Conversation }>("PUT", `/conversations/${id}/mute`, { muted: !c.muted })
         if (r) { setConv(r.conversation); showToast(r.conversation.muted ? s.chatMuted : s.chatUnmuted); void refresh() }
       }} />}
-      {c?.kind === "group" && <IconBtn icon="ui_group" onClick={() => nav.push({ r: "group", id })} label="group" />}
-      {c?.kind === "direct" && <IconBtn icon="ui_dots" onClick={() => nav.push({ r: "chatInfo", id })} label="chat info" />}
+      {head.includes("info") && <IconBtn icon="ui_dots" onClick={() => nav.push({ r: "chatInfo", id })} label="chat info" />}
     </TopBar>
     <OfflineStrip />
     {c?.kind === "group" && c.call && c.call.me !== "joined" && inThisCall == null && <CallBar call={c.call} onJoin={() => ring(c.call!.video)} />}

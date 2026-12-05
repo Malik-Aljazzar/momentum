@@ -324,6 +324,13 @@ export function GroupInfoScreen({ convId }: { convId: number }) {
           <IconBtn icon="ui_edit" alpha={.9} onClick={() => setEditLook(true)} label="edit look" />
         </div>}
       </div>
+      {/* mute: no notifications, its calls don't ring (mentions still come through) - was a bell in the chat's top bar */}
+      {c.member && <div class="group-mute" style={{ padding: "8px 16px 0" }}>
+        <SwitchRow title={s.muteChat} hint={s.muteChatHint} on={!!c.muted} onChange={async (v) => {
+          const r = await req<{ conversation: Conversation }>("PUT", `/conversations/${convId}/mute`, { muted: v })
+          if (r) { setConv(r.conversation); void refresh() }
+        }} />
+      </div>}
       {!c.member && <div style={{ padding: 16 }}>
         {/* a public group seen from outside: join if it's open */}
         {c.open ? <PxButton text={s.joinGroup} style={{ width: "100%" }} onClick={async () => {

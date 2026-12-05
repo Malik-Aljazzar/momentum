@@ -126,6 +126,11 @@ fun ConversationName(c: Conversation, modifier: Modifier = Modifier) {
 
 fun conversationTitle(c: Conversation) = if (c.isGroup) c.name else c.members.firstOrNull()?.displayName ?: "?"
 
+/** The chat's top bar buttons (= chatHeadButtons in web/src/screens/Chat.tsx): the calls for members, a direct chat
+ *  also mute + its info. A group's name opens its overview, where its mute lives (no buttons for that up here). */
+internal fun chatHeadButtons(c: Conversation): List<String> =
+    (if (c.member) listOf("video", "voice") else emptyList()) + (if (c.isGroup) emptyList() else listOf("mute", "info"))
+
 @Composable
 fun ChatsScreen(vm: AppViewModel, isTab: Boolean = false,
                 listState: androidx.compose.foundation.lazy.LazyListState = androidx.compose.foundation.lazy.rememberLazyListState()) {
@@ -465,21 +470,19 @@ fun ChatRoomScreen(vm: AppViewModel, id: Int) {
     Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().imePadding()) {
         val c = conv
-        TopBar(c?.let(::conversationTitle) ?: "") {
+        // a group: its name opens the overview (members, rules, challenges, mute) - no more buttons for that up here
+        val head = c?.let(::chatHeadButtons).orEmpty()
+        TopBar(c?.let(::conversationTitle) ?: "", onTitle = if (c?.isGroup == true) ({ nav.push(Route.GroupInfo(id)) }) else null) {
             // calls (server/calls.py): video and voice
-            if (c != null && c.member) {
-                IconBtn("ui_cam") { ring(true) }
-                IconBtn("ui_handset") { ring(false) }
-            }
-            // group overview: members, group rules, challenges
-            if (c != null) IconBtn(if (c.muted) "ui_muted" else "ui_bell", alpha = if (c.muted) .55f else .9f) {
+            if ("video" in head) IconBtn("ui_cam") { ring(true) }
+            if ("voice" in head) IconBtn("ui_handset") { ring(false) }
+            if (c != null && "mute" in head) IconBtn(if (c.muted) "ui_muted" else "ui_bell", alpha = if (c.muted) .55f else .9f) {
                 scope.launch {
                     vm.req<ConversationResponse>("PUT", "/conversations/$id/mute", buildJsonObject { put("muted", !c.muted) })
                         ?.let { conv = it.conversation; vm.showToast(if (it.conversation.muted) S.chatMuted else S.chatUnmuted); vm.refresh() }
                 }
             }
-            if (c?.isGroup == true) IconBtn("ui_group") { nav.push(Route.GroupInfo(id)) }
-            if (c?.isGroup == false) IconBtn("ui_dots") { nav.push(Route.ChatInfo(id)) }
+            if ("info" in head) IconBtn("ui_dots") { nav.push(Route.ChatInfo(id)) }
         }
         OfflineStrip(vm.online)
         // a group's call is on: who's in, join

@@ -378,10 +378,18 @@ export function IconBtn({ icon, onClick, badge = 0, alpha = 1, label }: { icon: 
   </button>
 }
 
-export function TopBar({ title, onBack = nav.pop, children }: { title: string; onBack?: (() => void) | null; children?: ComponentChildren }) {
+/** [onTitle]: the whole title area is a button (a group chat's name opens the group's overview) */
+export function TopBar({ title, onBack = nav.pop, onTitle, children }: {
+  title: string; onBack?: (() => void) | null; onTitle?: () => void; children?: ComponentChildren
+}) {
   return <div class="topbar">
     {onBack ? <IconBtn icon="ui_back" onClick={onBack} label="back" /> : <span style={{ width: 10 }} />}
-    <div class="t-title ellipsis grow" style={{ fontSize: 20, paddingLeft: 4 }}>{text(title)}</div>
+    {onTitle
+      // the bar's full height (a line of 56 px keeps the text where it was), still cut off with "…"
+      ? <div class="t-title ellipsis grow topbar-title" role="button" tabIndex={0} onClick={onTitle}
+        onKeyDown={(e) => { if (e.key === "Enter") onTitle() }}
+        style={{ fontSize: 20, paddingLeft: 4, alignSelf: "stretch", lineHeight: "56px" }}>{text(title)}</div>
+      : <div class="t-title ellipsis grow" style={{ fontSize: 20, paddingLeft: 4 }}>{text(title)}</div>}
     {children}
   </div>
 }
