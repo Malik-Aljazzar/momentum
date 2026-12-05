@@ -27,6 +27,8 @@ import com.momentum.app.data.TokenResponse
 import com.momentum.app.data.VehicleInfo
 import com.momentum.app.ui.Lang
 import com.momentum.app.ui.Strings
+import com.momentum.app.ui.LimitKick
+import com.momentum.app.ui.TapFx
 import com.momentum.app.ui.stringsFor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -84,6 +86,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var meta by mutableStateOf<Meta?>(null); private set
     var state by mutableStateOf<AppState?>(null); private set
     var pop by mutableStateOf<Pop?>(null); private set
+    /** the last tap that reached the daily-limit bar: it fills, shakes and ticks (ui/TapFx.kt LimitBar) */
+    var limitKick by mutableStateOf<LimitKick?>(null); private set
     var toast by mutableStateOf<Toast?>(null); private set
     var milestone by mutableStateOf(false)
     /** this app is older than the one on the server: everything is blocked by the update screen */
@@ -642,6 +646,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             if (left <= 0) {
                 // limit used up: still a tap with +0 when it keeps the rule's automatic decelerator away
                 if (!guardsIdle(rule)) {
+                    // the limit bar is full: it shakes harder
+                    TapFx.kick(rule, ranked, null, System.nanoTime())?.let { limitKick = it }
                     showToast(strings.limitReached, error = true)
                     return null
                 }
@@ -680,6 +686,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             decay = if (rule.isAcc) st.decay.copy(todayGain = st.decay.todayGain + actual) else st.decay,
         ))
         pop = Pop(rule.id, (if (actual >= 0) "+" else "−") + fmt(abs(actual)), System.nanoTime())
+        // the limit bar fills / shakes with it
+        TapFx.kick(rule, ranked, state?.limit, System.nanoTime())?.let { limitKick = it }
         return Tap(eventId, amount, capped)
     }
 

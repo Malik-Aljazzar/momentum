@@ -156,6 +156,10 @@ docs/SPEC.md   the original (German) product spec
   automatic taps (`net_by_user`, owner's call 2026-11-05); `UserActivity` is admin statistics only.
 - Limit used up: an accelerator with an active automatic (idle_days + idle_rule, not paused) can still be tapped by
   hand - +0, it only restarts the idle time (`service.guards_idle` = `logic.ts guardsIdle` = `AppViewModel.guardsIdle`).
+- Tap effects (`web/src/tapfx.ts` = `ui/TapFx.kt`, `LimitBar` in screens/Rules.tsx = TapFx.kt): the daily-limit bar fills
+  live in quarter-segment steps; it shakes (CSS `.limit-shake` = `TapFx.SHAKE`) and ticks only for a real tap (`limitTap` =
+  `vm.limitKick`, set by the tap; full / refused = the hard orange shake) - server values, undos, coming back just settle.
+  PWA vibrations go through `haptic()` (the haptics setting); reduced motion = no shake, a quicker fill.
 - New kinds of chat lines (`Message.kind`) or activity (`Notification.kind`) would show wrongly in Android apps that
   don't know them yet (an Android release only comes on request): list them in `server/clients.py` with the
   versionCode from which Android shows them; older apps don't get them (the PWA always does).

@@ -145,7 +145,7 @@ fun RulesScreen(vm: AppViewModel, st: AppState, list: LazyListState) {
                         Text("${st.rules.count { it.kind == k }}", style = T.block.copy(fontSize = 18.sp, color = Px.Text))
                     }
                 } else {
-                    RulesBanner(st, k == "acc", onLimitInfo = { limitInfo = true }, modifier = Modifier.align(Alignment.BottomStart))
+                    RulesBanner(st, k == "acc", vm.limitKick, onLimitInfo = { limitInfo = true }, modifier = Modifier.align(Alignment.BottomStart))
                 }
             }
         }
@@ -299,7 +299,7 @@ fun RulesScreen(vm: AppViewModel, st: AppState, list: LazyListState) {
         val l = st.limit
         PxSheet({ limitInfo = false }) {
             Text(S.limitInfoTitle, style = T.title.copy(fontSize = 20.sp))
-            SegBar(if (l.cap > 0) l.gained / l.cap else 1.0, 20, if (l.remaining < 1) Px.Orange else Px.Lime)
+            LimitBar(l, null, st.settings.haptics, segments = 20)
             S.limitInfo(fmt(l.cap), fmt(l.average), fmt(l.bias), fmt(l.gained), fmt(kotlin.math.floor(l.remaining)))
                 .forEach { Text(it, style = T.body) }
             l.nextCap?.let { Text(S.limitForecast(fmt(l.todayAverage), l.todayPlayers, fmt(it)), style = T.body.copy(color = Px.Cyan)) }
@@ -352,7 +352,7 @@ private object KeepScroll : androidx.compose.ui.input.nestedscroll.NestedScrollC
 
 /** The active half of the split banner: title, current momentum and the daily limit. */
 @Composable
-private fun RulesBanner(st: AppState, acc: Boolean, onLimitInfo: () -> Unit, modifier: Modifier) {
+private fun RulesBanner(st: AppState, acc: Boolean, kick: LimitKick?, onLimitInfo: () -> Unit, modifier: Modifier) {
     val S = LocalStrings.current
     Column(modifier.padding(18.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -362,7 +362,10 @@ private fun RulesBanner(st: AppState, acc: Boolean, onLimitInfo: () -> Unit, mod
             Column(horizontalAlignment = Alignment.End) {
                 Label(if (st.settings.dailyLimit) "MOMENTUM" else S.unranked.uppercase(),
                     color = if (st.settings.dailyLimit) Px.Yellow else Px.Muted)
-                Text(fmt(shown.toDouble()), style = T.block.copy(fontSize = 20.sp))
+                // while it counts after a tap: lime going up, orange going down
+                val counting = kotlin.math.abs(shown - st.momentum.toFloat()) >= .5f
+                Text(fmt(shown.toDouble()), style = T.block.copy(fontSize = 20.sp,
+                    color = if (!counting) Px.Text else if (shown < st.momentum.toFloat()) Px.Lime else Px.Orange))
             }
         }
         FitText(if (acc) S.accTitle else S.decTitle, T.title, 28.sp, Modifier.fillMaxWidth())
@@ -379,8 +382,7 @@ private fun RulesBanner(st: AppState, acc: Boolean, onLimitInfo: () -> Unit, mod
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 Spacer(Modifier.height(6.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    SegBar(if (st.limit.cap > 0) st.limit.gained / st.limit.cap else 1.0, 16,
-                        if (st.limit.remaining < 1) Px.Orange else Px.Lime, Modifier.weight(1f))
+                    LimitBar(st.limit, kick, st.settings.haptics, Modifier.weight(1f))
                     Spacer(Modifier.width(8.dp))
                     Box(Modifier.size(20.dp).clip(RoundedCornerShape(10.dp)).background(Color(0x26FFFFFF)),
                         contentAlignment = Alignment.Center) { Text("?", style = T.block.copy(fontSize = 11.sp, color = Px.Text)) }
@@ -567,7 +569,7 @@ private fun RuleCard(r: Rule, pop: Pop?, onPopDone: (Pop) -> Unit, selected: Boo
     }
 }
 
-/** "+400" rising and fading out. */
+/** "+400" popping in, rising and fading out (= .pop in web/src/ui/theme.css). */
 @Composable
 private fun FloatText(text: String, color: Color, modifier: Modifier, onDone: () -> Unit) {
     val progress = remember { Animatable(0f) }
@@ -581,6 +583,7 @@ private fun FloatText(text: String, color: Color, modifier: Modifier, onDone: ()
         style = T.block.copy(fontSize = 26.sp, color = color, fontWeight = FontWeight.Bold),
         modifier = modifier
             .offset(y = (-48 * progress.value).dp)
+            .scale(TapFx.popScale(progress.value))           // pops in a bit bigger
             .alpha(1f - progress.value),
     )
 }

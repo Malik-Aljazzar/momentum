@@ -2,9 +2,9 @@
 // long press selects (bulk actions), one selected = sort it with the arrows.
 import { useEffect, useRef, useState } from "preact/hooks"
 import { fmt, fmtVal } from "../format"
-import { type AppState, isOwn, type Rule } from "../model"
+import { type AppState, type DailyLimit, isOwn, type Rule } from "../model"
 import { nav } from "../nav"
-import { bulk, moveRule, pop, showToast, trigger } from "../store"
+import { bulk, haptic, limitTap, moveRule, pop, showToast, trigger } from "../store"
 import { S } from "../strings"
 import {
   FitText, Label, PixelArrowButton, PixelCheckbox, PixelDivider, PixelIcon, PixelInfoIcon, PxButton, PxCard, SceneBg, SegBar, Sheet, usePress,
@@ -13,6 +13,10 @@ import { DecayEditor, RuleEditor } from "./Editors"
 import { GroupPicker, RuleDetailSheet, SelectionAction, SelectionBar, SharePicker } from "./shared"
 import { DecayDetailSheet, type DecayRef } from "./Decays"
 import { useCountUp } from "./Me"
+import {
+  easeOut, FILL_MS, FILL_MS_REDUCED, FULL_BUZZ, fullSegments, HEAD_COLOR, headSegment, LIMIT_SEGMENTS, limitFraction, type LimitKick,
+  reducedMotion, segmentFills, TICK_BUZZ,
+} from "../tapfx"
 
 type Editing = { rule: Rule | null } | "decay" | null
 
@@ -94,7 +98,7 @@ export function RulesScreen({ st }: { st: AppState }) {
               onMove={sorting ? (step) => { navigator.vibrate?.(5); moveRule(r.id, step) } : undefined}
               canUp={idx > 0} canDown={idx < rules.length - 1}
               onLongPress={() => { if (r.id > 0) setSelected(new Set([...selected, r.id])) }}
-              onTap={() => (selecting ? toggle(r) : trigger(r))}
+              onTap={() => { if (selecting) toggle(r); else { haptic(TICK_BUZZ); trigger(r) } }}
               onEdit={() => (selecting ? toggle(r) : isOwn(r) ? setEditing({ rule: r }) : openDetail(r))} />
           })}
           <button class="row center" onClick={() => setEditing({ rule: null })} style={{
@@ -136,7 +140,7 @@ export function RulesScreen({ st }: { st: AppState }) {
 
     {limitInfo && <Sheet onClose={() => setLimitInfo(false)}>
       <div class="t-title" style={{ fontSize: 20 }}>{s.limitInfoTitle}</div>
-      <SegBar fraction={st.limit.cap > 0 ? st.limit.gained / st.limit.cap : 1} color={st.limit.remaining < 1 ? "var(--orange)" : "var(--lime)"} />
+      <LimitBar limit={st.limit} segments={20} />
       {s.limitInfo(fmt(st.limit.cap), fmt(st.limit.average), fmt(st.limit.bias), fmt(st.limit.gained), fmt(Math.floor(st.limit.remaining)))
         .map((t, i) => <span key={i} class="t-body">{t}</span>)}
       {st.limit.next_cap != null && <span class="t-body limit-forecast" style={{ color: "var(--cyan)" }}>
@@ -161,6 +165,8 @@ export function RulesScreen({ st }: { st: AppState }) {
 function RulesBanner({ st, acc, onLimitInfo }: { st: AppState; acc: boolean; onLimitInfo: () => void }) {
   const s = S.value
   const shown = useCountUp(st.momentum, 600)
+  // while it counts after a tap: lime going up, orange going down
+  const counting = Math.abs(shown - st.momentum) >= .5 ? (shown < st.momentum ? "var(--lime)" : "var(--orange)") : undefined
   const ranked = st.settings.daily_limit !== false
   return <div class="col" style={{ position: "absolute", left: 0, right: 0, bottom: 0, padding: 18 }}>
     <div class="row">
@@ -168,7 +174,7 @@ function RulesBanner({ st, acc, onLimitInfo }: { st: AppState; acc: boolean; onL
       {/* current momentum, counting along with every tap */}
       <div class="col" style={{ alignItems: "flex-end" }}>
         <Label text={ranked ? "MOMENTUM" : s.unranked} color={ranked ? "var(--yellow)" : "var(--muted)"} />
-        <span class="t-block" style={{ fontSize: 20, lineHeight: "24px" }}>{fmt(shown)}</span>
+        <span class="t-block banner-momentum" style={{ fontSize: 20, lineHeight: "24px", color: counting }}>{fmt(shown)}</span>
       </div>
     </div>
     <FitText text={acc ? s.accTitle : s.decTitle} max={28} />
@@ -182,11 +188,66 @@ function RulesBanner({ st, acc, onLimitInfo }: { st: AppState; acc: boolean; onL
         </span>
         <div style={{ height: 6 }} />
         <div class="row" style={{ gap: 8 }}>
-          <div class="grow"><SegBar fraction={st.limit.cap > 0 ? st.limit.gained / st.limit.cap : 1} segments={16} color={st.limit.remaining < 1 ? "var(--orange)" : "var(--lime)"} /></div>
+          <div class="grow"><LimitBar limit={st.limit} /></div>
           <span class="center t-block" style={{ width: 20, height: 20, borderRadius: 10, background: "rgba(255,255,255,0.15)", fontSize: 11, flex: "none" }}>?</span>
         </div>
       </div> : <span class="t-body" style={{ color: "var(--muted)" }}>{acc ? s.accSub : s.decSub}</span>}
   </div>
+}
+
+/** The daily-limit bar (banner, limit sheet; = LimitBar in ui/TapFx.kt): a tap that adds to it fills it live in pixel
+ *  steps (the segment being filled glints), shakes it a little and ticks a segment at a time (haptics); nothing (more)
+ *  fits = orange and a harder shake. Only a tap made while it's on screen shakes - a new value from the server, an undo
+ *  or coming back to the tab just settles there. */
+function LimitBar({ limit, segments = LIMIT_SEGMENTS }: { limit: DailyLimit; segments?: number }) {
+  const target = limitFraction(limit)
+  const kick = limitTap.value
+  const mounted = useRef(kick?.nonce)          // a tap from before this bar was on screen isn't replayed
+  const live = kick != null && kick.nonce !== mounted.current ? kick : null
+  const shown = useLimitFill(target, live, segments)
+  const fills = segmentFills(shown, segments)
+  const filling = shown < target - 1e-6
+  const head = filling ? headSegment(fills) : -1
+  const color = limit.remaining < 1 && !filling ? "var(--orange)" : "var(--lime)"
+  // the shake (CSS .limit-shake, none with reduced motion) starts again with each tap: a new key; once it's over the
+  // class goes (a tab group shows a hidden tab again with display: it would replay)
+  const [shook, setShook] = useState<number | null>(null)
+  const shaking = live != null && live.nonce !== shook ? live : null
+  return <div class="limit-bar-box">
+    <div key={live?.nonce ?? 0} class={"segbar limit-bar" + (shaking ? " limit-shake" + (shaking.full ? " full" : "") : "")}
+      onAnimationEnd={() => { if (live) setShook(live.nonce) }}>
+      {fills.map((f, i) => <i key={i}>{f > 0 && <b style={{ width: `${f * 100}%`, background: i === head ? HEAD_COLOR : color }} />}</i>)}
+    </div>
+  </div>
+}
+
+/** The bar's shown fraction: from where it is to [target] (eased, quicker with reduced motion). A tap ([kick], once)
+ *  ticks each segment it fills and buzzes when nothing more fits; other changes move it silently. */
+function useLimitFill(target: number, kick: LimitKick | null, segments: number): number {
+  const [shown, setShown] = useState(target)
+  const cur = useRef(target)
+  const handled = useRef(kick?.nonce)
+  useEffect(() => {
+    const fresh = kick != null && kick.nonce !== handled.current
+    if (fresh) handled.current = kick.nonce
+    const from = cur.current
+    if (Math.abs(target - from) < 1e-9) { if (fresh && kick.full) haptic(FULL_BUZZ); return }
+    const ms = reducedMotion() ? FILL_MS_REDUCED : FILL_MS
+    const start = performance.now()
+    let raf = 0
+    const step = (now: number) => {
+      const k = Math.min(1, (now - start) / ms)
+      const v = k >= 1 ? target : from + (target - from) * easeOut(k)
+      if (fresh && fullSegments(v, segments) > fullSegments(cur.current, segments)) haptic(TICK_BUZZ)
+      cur.current = v
+      setShown(v)
+      if (k < 1) raf = requestAnimationFrame(step)
+      else if (fresh && kick.full) haptic(FULL_BUZZ)
+    }
+    raf = requestAnimationFrame(step)
+    return () => cancelAnimationFrame(raf)
+  }, [target, kick?.nonce])
+  return shown
 }
 
 function DecayCard({ st, onClick }: { st: AppState; onClick: () => void }) {
@@ -296,6 +357,6 @@ function RuleCard({ r, selected, onLongPress, onMove, canUp, canDown, onTap, onE
       <PixelIcon name="ui_notap" size={48} />
     </div>}
     {p && p.ruleId === r.id && <span key={p.nonce} class="pop" style={{ right: 48, top: "30%", color: acc ? "var(--lime)" : "var(--orange)" }}
-      onAnimationEnd={() => { if (pop.value === p) pop.value = null }}>{p.text}</span>}
+      onAnimationEnd={(e) => { if (e.animationName === "rise" && pop.value === p) pop.value = null }}>{p.text}</span>}
   </div>
 }

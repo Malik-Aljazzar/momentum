@@ -14,6 +14,7 @@ import { cache, local } from "./storage"
 import { lang, S, setLang as setLangOnly } from "./strings"
 import { subscribe as pushSubscribe, unsubscribe as pushUnsubscribe } from "./push"
 import { stopE2E } from "./e2e"
+import { limitKick, type LimitKick } from "./tapfx"
 
 export type Screen = "loading" | "offline" | "login" | "main"
 
@@ -28,6 +29,8 @@ export const screen = signal<Screen>("loading")
 export const meta = signal<Meta | null>(local.get("meta", null))
 export const state = signal<AppState | null>(null)
 export const pop = signal<Pop | null>(null)
+/** the last tap that reached the daily-limit bar: it fills, shakes and ticks (tapfx.ts, LimitBar in screens/Rules.tsx) */
+export const limitTap = signal<LimitKick | null>(null)
 export const toast = signal<Toast | null>(null)
 export const milestone = signal(false)
 export const hyperspace = signal(false)
@@ -63,6 +66,12 @@ api.onUpdateRequired = () => { updateRequired.value = true }
 let tempCounter = 0
 const tempId = () => -((Math.floor(Date.now() / 1000) % 100_000_000) * 10 + (tempCounter++ % 10)) - 1
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2) + Date.now().toString(36))
+
+/** A short vibration when the player has haptics on (Android Chrome; an iPhone's browser has no vibration). */
+export function haptic(pattern: number | number[]) {
+  if (state.value?.settings.haptics === false) return
+  try { navigator.vibrate?.(pattern) } catch { /* not allowed here */ }
+}
 
 export function showToast(text: string, error = false) {
   toast.value = { text, error, nonce: performance.now() }
@@ -342,9 +351,12 @@ export async function trigger(rule: Rule) {
   if (!before || rule.tappable === false) return       // the card shows the "no tap" sign
   // show the result right away (same rules as the server), the server confirms in the background
   const tap = applyTap(before, rule, at, tempId, (i) => meta.value?.vehicles[i]?.key ?? "")
-  if (!tap) { showToast(S.value.limitReached, true); return }
+  // the limit bar fills / shakes with it (a refused tap: the bar is full and shakes harder)
+  const kick = limitKick(rule, before, tap?.state ?? null)
+  if (!tap) { if (kick) limitTap.value = { nonce: performance.now(), ...kick }; showToast(S.value.limitReached, true); return }
   batch(() => {
     putState(tap.state)
+    if (kick) limitTap.value = { nonce: performance.now(), ...kick }
     if (tap.milestone) milestone.value = true
     if (tap.hyperspace) hyperspace.value = true
     pop.value = { ruleId: rule.id, text: (tap.actual >= 0 ? "+" : "−") + fmt(Math.abs(tap.actual)), nonce: performance.now() }

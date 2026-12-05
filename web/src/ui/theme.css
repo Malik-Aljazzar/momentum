@@ -208,7 +208,26 @@ textarea.field { resize: none; line-height: 21px; }
 .story-ring.seen { background: var(--line); }
 
 @keyframes rise { from { transform: translateY(0); opacity: 1 } to { transform: translateY(-48px); opacity: 0 } }
-.pop { position: absolute; pointer-events: none; font: 700 26px Silkscreen, "Pixel Emoji"; animation: rise .9s ease-out forwards; }
+/* the "+100" over a tapped rule card pops in a bit bigger (= FloatText in ui/Rules.kt, TapFx.popScale) and rises */
+.pop { position: absolute; pointer-events: none; font: 700 26px Silkscreen, "Pixel Emoji"; animation: rise .9s ease-out forwards, pop-in .27s linear; }
+@keyframes pop-in { 0% { scale: .6 } 45% { scale: 1.2 } 100% { scale: 1 } }
+/* the daily-limit bar (LimitBar in screens/Rules.tsx = ui/TapFx.kt): segments fill in quarters; a tap shakes it a little
+   on the pixel grid, harder when nothing more fits (8 frames of 60 ms = TapFx.kt SHAKE / SHAKE_FULL) */
+.limit-bar > i { overflow: hidden; }
+.limit-bar > i > b { display: block; height: 100%; }
+.limit-shake { animation: limit-shake .48s steps(1, end); }
+.limit-shake.full { animation-name: limit-shake-full; }
+@keyframes limit-shake { 0% { transform: translate(2px, 0) } 12.5% { transform: translate(-2px, 1px) } 25% { transform: translate(2px, -1px) }
+  37.5% { transform: translate(-2px, 0) } 50% { transform: translate(1px, 1px) } 62.5% { transform: translate(-1px, -1px) }
+  75% { transform: translate(1px, 0) } 87.5%, 100% { transform: none } }
+@keyframes limit-shake-full { 0% { transform: translate(3px, 0) } 12.5% { transform: translate(-3px, 1px) } 25% { transform: translate(3px, -1px) }
+  37.5% { transform: translate(-3px, 0) } 50% { transform: translate(2px, 1px) } 62.5% { transform: translate(-2px, -1px) }
+  75% { transform: translate(1px, 0) } 87.5%, 100% { transform: none } }
+/* less motion wanted: no shake, no pop-in (the bar fills quicker: tapfx.ts reducedMotion) */
+@media (prefers-reduced-motion: reduce) {
+  .limit-shake, .limit-shake.full { animation: none; }
+  .pop { animation: rise .9s ease-out forwards; }
+}
 @keyframes vehicle { to { background-position: var(--vw) 0 } }
 .vehicle-fx { pointer-events: none; }
 @keyframes spin { to { transform: rotate(360deg) } }
