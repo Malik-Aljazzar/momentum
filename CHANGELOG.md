@@ -6,14 +6,20 @@ points. A version heading is any unique text (the date; a second release on the 
 e.g. `2026-11-02 b`) - only the order in this file matters. Rules: keep the format, every user-facing
 change gets a line, no empty versions.
 
-## 2026-12-04
+## 2026-12-04 b
 
 ### DE
 - Regeln: Lange Regelnamen stehen wieder in einer Zeile und laufen langsam durch, statt in eine zweite Zeile umzubrechen.
-- Regeln: Tippst du eine Regel an, füllt sich die Tageslimit-Leiste jetzt live und wackelt dabei ein wenig (mit kurzer Vibration, wo das Handy das kann). Ist nichts mehr frei, wird sie orange und wackelt stärker. Die Zahl über der Regel springt auf, der Momentum-Zähler zählt farbig mit.
 
 ### EN
 - Rules: long rule names are back on one line and slide slowly through, instead of wrapping onto a second line.
+
+## 2026-12-04
+
+### DE
+- Regeln: Tippst du eine Regel an, füllt sich die Tageslimit-Leiste jetzt live und wackelt dabei ein wenig (mit kurzer Vibration, wo das Handy das kann). Ist nichts mehr frei, wird sie orange und wackelt stärker. Die Zahl über der Regel springt auf, der Momentum-Zähler zählt farbig mit.
+
+### EN
 - Rules: tapping a rule now fills the daily-limit bar live with a little shake (and a short vibration where the phone can). When nothing more fits, it turns orange and shakes harder. The number over the rule pops up, the momentum counter counts along in colour.
 
 ## 2026-11-30 b
