@@ -136,6 +136,7 @@
   var today = isoDay(new Date())
   var draft = null, picking = false, sure = false
   var busy = {}
+  var held = false               // the app's tab swipe held (while a task is created / edited)
   var app = document.getElementById("app")
 
   // ---- dates (the phone's own days)
@@ -602,6 +603,13 @@
     var quick = app.querySelector("#quick")
     if (quick && typed) quick.value = typed
     if (quick && focused) quick.focus()
+    holdSwipe(mode !== "done" && view === "task")
+  }
+  /** creating / editing a task: a sideways swipe stays on the page instead of switching the app's tab (report #72) */
+  function holdSwipe(on) {
+    if (on === held) return
+    held = on
+    momentum.lockSwipe(on).catch(function () {})      // apps from before lockSwipe (400): they just keep swiping
   }
 
   function refresh() {

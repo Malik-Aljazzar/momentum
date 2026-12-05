@@ -519,9 +519,8 @@ private fun RuleCard(r: Rule, pop: Pop?, onPopDone: (Pop) -> Unit, selected: Boo
             ) { PixelIcon(r.icon, 32.dp) }
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
-                // a long name wraps onto a second line (cut with "…" only after that)
-                Text(r.name, style = T.bodyStrong.copy(fontSize = 17.sp, lineHeight = 20.sp), maxLines = 2,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                // one line: a long name slides to its end and back instead of wrapping (report #73)
+                SlidingText(r.name, T.bodyStrong.copy(fontSize = 17.sp, lineHeight = 20.sp))
                 if (r.origin == "group") Row(verticalAlignment = Alignment.CenterVertically) {
                     // "subscribed · [group icon] name", like "subscribed · name" for people
                     Text(S.subscribedLabel + " · ", style = T.small.copy(fontSize = 12.sp, color = Px.Cyan), maxLines = 1)

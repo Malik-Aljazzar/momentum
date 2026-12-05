@@ -1,6 +1,6 @@
 // The app root (android/.../ui/App.kt): login / main screen, tabs, opened screens, overlays.
 import { useEffect, useRef, useState } from "preact/hooks"
-import { keepsTabs, layoutNow, nav, stack, tab, tabsNow, type Route } from "./nav"
+import { keepsTabs, layoutNow, nav, stack, swipeHolds, tab, tabsNow, type Route } from "./nav"
 import { foreground, hyperLore, hyperspace, limitNews, milestone, nineLore, online, pending, refresh, screen, state, updateRequired, whatsNew } from "./store"
 import { startE2E } from "./e2e"
 import { installed, isIos, notifyPermission, postponeNotifyHint, requestNotifications } from "./push"
@@ -111,12 +111,19 @@ function MainScreen() {
   // a tap on the bar scrolls there smoothly: the tabs passed on the way don't count
   const target = useRef<number | null>(null)
   const placed = useRef(false)
+  // a hold on the swipe (swipeHolds) waits while the pager glides: WebKit glides only with a scrollable overflow and
+  // stops a glide whose overflow changes
+  const [gliding, setGliding] = useState(false)
   useEffect(() => {
     const el = pager.current
     if (!el) return
     const i = tabs.indexOf(current)
     if (i >= 0 && Math.round(el.scrollLeft / el.clientWidth) !== i) {
       target.current = i
+      if (placed.current) {
+        setGliding(true)
+        el.style.overflowX = "auto"                  // = the next render's (a held page is left: free before gliding)
+      }
       // the start (the profile is the main page): there at once; later taps glide there
       el.scrollTo({ left: i * el.clientWidth, behavior: placed.current ? "smooth" : "instant" })
     }
@@ -126,7 +133,10 @@ function MainScreen() {
     const el = pager.current
     if (!el) return
     if (target.current != null) {
-      if (Math.abs(el.scrollLeft - target.current * el.clientWidth) < 2) target.current = null
+      if (Math.abs(el.scrollLeft - target.current * el.clientWidth) < 2) {
+        target.current = null
+        setGliding(false)
+      }
       return
     }
     // swiping: the highlight moves as soon as the next tab is more than half in view
@@ -136,8 +146,11 @@ function MainScreen() {
   if (!st) return null
   const top = routes[routes.length - 1]
   return <div class="fill">
-    <div ref={pager} class="fill" onScroll={onScroll} onTouchStart={() => { target.current = null }} style={{
-      display: "flex", overflowX: "auto", overflowY: "hidden", scrollSnapType: "x mandatory", scrollbarWidth: "none",
+    {/* an extension's page that edits something holds the swipe (swipeHolds, report #72): no sideways scrolling by
+        hand then - taps on the bar still glide away (the glide frees the overflow first) */}
+    <div ref={pager} class="fill main-pager" onScroll={onScroll} onTouchStart={() => { target.current = null; setGliding(false) }} style={{
+      display: "flex", overflowX: swipeHolds.value.size && !gliding ? "hidden" : "auto", overflowY: "hidden",
+      scrollSnapType: "x mandatory", scrollbarWidth: "none",
     }}>
       {tabs.map((t) => <section key={t} style={{ position: "relative", flex: "0 0 100%", height: "100%", scrollSnapAlign: "start", scrollSnapStop: "always" }}>
         {/* a tab covered by an opened screen (or not the current one) doesn't play videos */}

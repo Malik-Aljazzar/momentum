@@ -217,6 +217,8 @@ docs/SPEC.md   the original (German) product spec
   (archive loop). New kinds of user content need a target there and a "Melden" entry in both apps.
 - Pixel look everywhere: no rounded Material checkboxes/arrows – draw controls on a pixel grid
   (Android: `ui/PixelControls.kt`).
+- Rule names on the rule cards stay on one line and slide when too long (`SlidingText` in ui/components.tsx =
+  ui/Components.kt) - never wrap (owner's call, report #73, undoing 2026-11-29's two lines).
 - Emojis are always pixel art: `pixelart/emoji.py` turns Twemoji into 18×18 sprites and builds two fonts
   (`res/font/pixel_emoji.ttf` = CBDT for Android, `pixelart/out/emoji/pixel_emoji.woff2` = COLRv0 for the PWA) plus
   `out/emoji/emoji.json` (picker data) and `sheet.png` (server: `server/emoji.py` burns emojis into overlays). Android:
@@ -489,7 +491,9 @@ the first one is `daylist`: recurring tasks that tap the player's rules - the `j
 shipped one gone from the folder is hidden by `sync_shipped`). Manifest `permissions` (today only "rules": the bridge's
 `rules.list` / `rules.tap` / `rules.undo`, enforced by the hosts, shown on the catalog card); `rules.tap` goes straight
 to the server (trigger answers `event_id`), never into the offline queue. `pickIcon` (no permission) opens the rules' icon
-choice over the page (`IconChoices` / `IconPickSheet` in screens/Editors.tsx = ui/Editors.kt); apps without it answer 400. Both apps show the page sandboxed: PWA iframe `sandbox="allow-scripts"` (opaque origin:
+choice over the page (`IconChoices` / `IconPickSheet` in screens/Editors.tsx = ui/Editors.kt); apps without it answer 400.
+`lockSwipe` (no permission) holds the tab pager while the page edits (only while its tab is on screen: `swipeHolds` in
+nav.ts = `TabSwipe` in ui/Nav.kt; the PWA's pager frees its overflow before a glide - WebKit). Both apps show the page sandboxed: PWA iframe `sandbox="allow-scripts"` (opaque origin:
 no token / storage), Android WebView without navigation; `compose()` puts base.css, the bridge `sdk.js`, a CSP without
 any network and `<base href="__ORIGIN__/">` in front - the app replaces `__ORIGIN__` with its server (fonts need CORS:
 `/app/fonts/`, `/sprites/` send `Access-Control-Allow-Origin: *`). Bridge messages are JSON text

@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "preact/hooks"
 import { answer, appDeps, forgetPage, pageOf, parseRequest, storePage, textOf, withOrigin } from "../extensions"
 import type { CatalogExtension, InstalledExtension } from "../model"
-import { layoutNow, nav } from "../nav"
+import { holdSwipe, layoutNow, nav } from "../nav"
 import { meta, online, refresh, req, state } from "../store"
 import { extKey, locate } from "../tablayout"
 import { lang, S } from "../strings"
@@ -134,10 +134,18 @@ export function ExtensionTab({ id, tabKey, visible }: { id: string; tabKey: stri
     setPicking({ current: cur })
   })
   useEffect(() => () => pending.current?.(null), [])
+  // the page edits something (bridge lockSwipe, report #72): no swiping to the next tab - only while it's on screen
+  const [holds, setHolds] = useState(false)
+  useEffect(() => {
+    const who = `ext:${id}:${tabKey}`
+    holdSwipe(who, holds && visible)
+    return () => holdSwipe(who, false)
+  }, [holds, visible, id, tabKey])
   useEffect(() => {
     if (!ext) return
     let alive = true
     setFailed(false)
+    setHolds(false)                              // a new page holds nothing yet
     void pageOf(ext).then((page) => {
       if (!alive) return
       if (page) setHtml(withOrigin(page, location.origin)); else setFailed(true)
@@ -152,7 +160,7 @@ export function ExtensionTab({ id, tabKey, visible }: { id: string; tabKey: stri
       if (!win || e.source !== win || !ex) return
       const r = parseRequest(e.data)
       if (!r) return
-      void answer(ex.id, r, appDeps(ex, tabKey, pickIcon)).then((a) => frame.current?.contentWindow?.postMessage(JSON.stringify(a), "*"))
+      void answer(ex.id, r, appDeps(ex, tabKey, pickIcon, setHolds)).then((a) => frame.current?.contentWindow?.postMessage(JSON.stringify(a), "*"))
     }
     addEventListener("message", onMessage)
     return () => removeEventListener("message", onMessage)

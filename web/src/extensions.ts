@@ -25,6 +25,8 @@ export interface BridgeDeps {
   undo: (event: number) => Promise<unknown>
   /** the rules' icon picker over the page: the picked icon, null when closed without a pick */
   pickIcon: (current: string | null) => Promise<string | null>
+  /** the page edits something: swiping sideways mustn't switch tabs (true) / may again (false) - report #72 */
+  lockSwipe: (locked: boolean) => void
 }
 
 /** A bridge message from the page is at most this long (a document is at most 16 KB on the server). */
@@ -55,6 +57,7 @@ export async function answer(id: string, r: BridgeRequest, deps: BridgeDeps): Pr
       case "context": result = deps.context(); break
       case "toast": deps.toast(String(p.text ?? "").slice(0, 140)); result = true; break
       case "pickIcon": result = await deps.pickIcon(typeof p.current === "string" ? p.current : null); break
+      case "lockSwipe": deps.lockSwipe(p.locked === true); result = true; break
       case "data.get":
         try {
           result = ((await deps.call("GET", `${base}/${seg(p.key)}`)) as { doc: { value: unknown } }).doc.value
@@ -91,9 +94,10 @@ export async function answer(id: string, r: BridgeRequest, deps: BridgeDeps): Pr
 }
 
 /** The app's bridge: the real server, the toast, the player; `tab` = the manifest key of the tab the page is shown as,
- *  [pickIcon] = the icon sheet of the extension's tab (Extensions.tsx). */
+ *  [pickIcon] = the icon sheet of the extension's tab, [lockSwipe] = the tab's hold on the pager (Extensions.tsx). */
 export function appDeps(ext: InstalledExtension, tab: string | null = null,
-  pickIcon: (current: string | null) => Promise<string | null> = async () => null): BridgeDeps {
+  pickIcon: (current: string | null) => Promise<string | null> = async () => null,
+  lockSwipe: (locked: boolean) => void = () => {}): BridgeDeps {
   return {
     call: (method, path, body) => api.call(method, path, body),
     toast: (text) => showToast(text),
@@ -108,6 +112,7 @@ export function appDeps(ext: InstalledExtension, tab: string | null = null,
     tap: (rule) => extensionTap(rule),
     undo: (event) => extensionUndo(event),
     pickIcon,
+    lockSwipe,
   }
 }
 

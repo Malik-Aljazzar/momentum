@@ -223,7 +223,9 @@ private fun MainScreen(vm: AppViewModel) {
     CompositionLocalProvider(LocalNav provides nav) {
         Box(Modifier.fillMaxSize()) {
             val state = vm.state ?: return@Box
-            HorizontalPager(pager, Modifier.fillMaxSize(), key = { pages.getOrNull(it) ?: "$it" }) { i ->
+            // an extension's page that edits something holds the swipe (TabSwipe); the bar still switches
+            HorizontalPager(pager, Modifier.fillMaxSize(), key = { pages.getOrNull(it) ?: "$it" },
+                userScrollEnabled = !TabSwipe.held) { i ->
                 val p = pages.getOrElse(i) { "profile" }
                 // a page covered by an opened screen (or not the current one) doesn't play videos
                 val shown = stack.isEmpty() && pager.currentPage == i

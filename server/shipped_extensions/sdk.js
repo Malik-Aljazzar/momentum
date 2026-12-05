@@ -81,6 +81,10 @@
      *  shown as chosen). Resolves the picked icon (a sprite name or one emoji) or null when closed without a pick.
      *  Draw it like a rule's icon: a name = the picture "sprites/icons/<name>.png", else the emoji as text. */
     pickIcon: function (current) { return call("pickIcon", { current: typeof current === "string" ? current : null }) },
+    /** true: swiping sideways no longer switches the app's tabs - while the page edits something (a form, a list to
+     *  drag); false frees it again. Only while the tab is on screen: leaving it frees the swipe, coming back holds it
+     *  again. Resolves true. */
+    lockSwipe: function (locked) { return call("lockSwipe", { locked: locked === true }) },
     /** "show" (the tab came into view) / "hide" */
     on: function (event, fn) { (listeners[event] = listeners[event] || []).push(fn) },
   }

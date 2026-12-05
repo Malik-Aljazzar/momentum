@@ -9,6 +9,7 @@ function fake(answers: Record<string, unknown> = {}, permissions: string[] = [])
   const taps: number[] = []
   const undone: number[] = []
   const asked: (string | null)[] = []
+  const holds: boolean[] = []
   const deps: BridgeDeps = {
     call: async (method, path, body) => {
       calls.push([method, path, body])
@@ -28,8 +29,9 @@ function fake(answers: Record<string, unknown> = {}, permissions: string[] = [])
     undo: async (event) => { undone.push(event) },
     // the sheet: "star" picked when it showed "ball", closed without a pick otherwise
     pickIcon: async (current) => { asked.push(current); return current === "ball" ? "star" : null },
+    lockSwipe: (locked) => { holds.push(locked) },
   }
-  return { deps, calls, toasts, taps, undone, asked }
+  return { deps, calls, toasts, taps, undone, asked, holds }
 }
 
 const ask = (method: string, params: Record<string, unknown> = {}, id = 7) => ({ momentum: 1 as const, id, method, params })
@@ -108,6 +110,20 @@ describe("the extension bridge (server/shipped_extensions/sdk.js <-> the app)", 
     // the app's bridge without a sheet picks nothing
     const ext = { id: "daylist", version: "1.1.0", name: { de: "D", en: "D" }, icon: "check", tabs: [], tab: null, enabled: true }
     expect(await appDeps(ext, "list").pickIcon("star")).toBeNull()
+  })
+
+  it("the page holds the tab swipe while it edits (report #72): only a real true holds, no permission needed", async () => {
+    const { deps, holds } = fake()
+    expect(await answer("daylist", ask("lockSwipe", { locked: true }), deps)).toEqual({ momentum: 1, id: 7, result: true })
+    expect((await answer("daylist", ask("lockSwipe", { locked: false }), deps)).result).toBe(true)
+    await answer("daylist", ask("lockSwipe", { locked: "yes" }), deps)
+    await answer("daylist", ask("lockSwipe"), deps)
+    expect(holds).toEqual([true, false, false, false])
+    // the app's bridge passes it to the tab
+    const ext = { id: "daylist", version: "1.2.0", name: { de: "D", en: "D" }, icon: "check", tabs: [], tab: null, enabled: true }
+    const got: boolean[] = []
+    await answer("daylist", ask("lockSwipe", { locked: true }), appDeps(ext, "list", async () => null, (on) => got.push(on)))
+    expect(got).toEqual([true])
   })
 
   it("fills in the server's address", () => {

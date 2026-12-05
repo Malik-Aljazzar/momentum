@@ -187,6 +187,31 @@ class ExtensionBridgeTest {
         assertEquals(listOf<String?>(null), closed.asked)
     }
 
+    /** A fake app that records the page's holds on the tab swipe. */
+    private class HoldFake : ExtensionBridge.Deps {
+        val holds = mutableListOf<Boolean>()
+        override suspend fun call(method: String, path: String, body: JsonElement?): JsonElement = JsonObject(emptyMap())
+        override fun toast(text: String) {}
+        override fun context(): JsonElement = JsonObject(emptyMap())
+        override fun lockSwipe(locked: Boolean) { holds += locked }
+    }
+
+    @Test
+    fun thePageHoldsTheTabSwipeWhileItEdits() = runBlocking {
+        // report #72: only a real true holds, no permission needed
+        val f = HoldFake()
+        val a = ExtensionBridge.answer("daylist", ask("lockSwipe", buildJsonObject { put("locked", true) }), f)
+        assertEquals(JsonPrimitive(true), a["result"])
+        assertNull(a["error"])
+        ExtensionBridge.answer("daylist", ask("lockSwipe", buildJsonObject { put("locked", false) }), f)
+        ExtensionBridge.answer("daylist", ask("lockSwipe", params("locked" to "yes")), f)
+        ExtensionBridge.answer("daylist", ask("lockSwipe", params("locked" to "true")), f)
+        ExtensionBridge.answer("daylist", ask("lockSwipe"), f)
+        assertEquals(listOf(true, false, false, false, false), f.holds)
+        // an app without a pager to hold just says yes
+        assertEquals(JsonPrimitive(true), ExtensionBridge.answer("daylist", ask("lockSwipe", buildJsonObject { put("locked", true) }), Fake())["result"])
+    }
+
     @Test
     fun fillsInTheServersAddressAndEscapesLikeEncodeUriComponent() {
         assertEquals("""<base href="https://m.example/"><meta content="font-src https://m.example">""",

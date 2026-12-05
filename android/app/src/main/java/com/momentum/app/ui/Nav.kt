@@ -65,6 +65,14 @@ class Nav(val push: (Route) -> Unit, val pop: () -> Unit, val replace: (Route) -
 
 val LocalNav = staticCompositionLocalOf { Nav({}, {}, {}) }
 
+/** Who keeps the tab pager from swiping now: an extension's tab on screen whose page edits something (bridge lockSwipe,
+ *  report #72), by its "ext:<extension>:<tab>". Taps on the bar still switch. = swipeHolds in web/src/nav.ts */
+object TabSwipe {
+    private val holds = androidx.compose.runtime.mutableStateMapOf<String, Unit>()
+    val held: Boolean get() = holds.isNotEmpty()
+    fun hold(who: String, on: Boolean) { if (on) holds[who] = Unit else holds.remove(who) }
+}
+
 @Composable
 fun TopBar(title: String, onBack: (() -> Unit)? = LocalNav.current.pop, actions: @Composable RowScope.() -> Unit = {}) {
     Row(

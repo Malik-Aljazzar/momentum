@@ -7,7 +7,8 @@ import { nav } from "../nav"
 import { bulk, haptic, limitTap, moveRule, pop, showToast, trigger } from "../store"
 import { S } from "../strings"
 import {
-  FitText, Label, PixelArrowButton, PixelCheckbox, PixelDivider, PixelIcon, PixelInfoIcon, PxButton, PxCard, SceneBg, SegBar, Sheet, usePress,
+  FitText, Label, PixelArrowButton, PixelCheckbox, PixelDivider, PixelIcon, PixelInfoIcon, PxButton, PxCard, SceneBg, SegBar, Sheet, SlidingText,
+  usePress,
 } from "../ui/components"
 import { DecayEditor, RuleEditor } from "./Editors"
 import { GroupPicker, RuleDetailSheet, SelectionAction, SelectionBar, SharePicker } from "./shared"
@@ -327,8 +328,8 @@ function RuleCard({ r, selected, onLongPress, onMove, canUp, canDown, onTap, onE
         <PixelIcon name={r.icon} size={32} />
       </div>
       <div class="col grow" style={{ marginLeft: 14 }}>
-        {/* a long name wraps onto a second line (cut with "…" only after that) */}
-        <span class="t-strong rule-name clamp-2" style={{ fontSize: 17, lineHeight: "20px" }}>{r.name}</span>
+        {/* one line: a long name slides to its end and back instead of wrapping (report #73) */}
+        <SlidingText text={r.name} class="t-strong rule-name" style={{ fontSize: 17, lineHeight: "20px" }} />
         {r.origin === "group"
           // "subscribed · [group icon] name", like "subscribed · name" for people
           ? <span class="row t-small" style={{ fontSize: 12, color: "var(--cyan)", gap: 4, minWidth: 0 }}>

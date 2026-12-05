@@ -110,16 +110,26 @@ test("coming back from the Google sign-in logs in and clears the address", async
   await fresh.close()
 })
 
-/** A rule card's name: wholly shown (fits in its box) or cut after two lines ("…"); its height in px. */
-const nameBox = (page: import("@playwright/test").Page, rule: string) => page.locator(`[data-rule="${rule}"] .rule-name`).evaluate((el) => ({
-  cut: el.scrollHeight > el.clientHeight + 1, wide: el.scrollWidth > el.clientWidth + 1, height: el.getBoundingClientRect().height,
-}))
+/** A rule card's name (report #73): its height in px (one line = 20), how much wider the text is than its box, whether it
+ *  slides (to its end and back) and how far the slide goes. */
+const nameBox = (page: import("@playwright/test").Page, rule: string) => page.locator(`[data-rule="${rule}"] .rule-name`).evaluate((el) => {
+  const text = el.querySelector<HTMLElement>(":scope > span")!
+  const slide = /translateX\(-([\d.]+)px\)/.exec(el.querySelector("style")?.textContent ?? "")
+  return { height: el.getBoundingClientRect().height, over: text.scrollWidth - el.clientWidth,
+    sliding: getComputedStyle(text).animationName !== "none", slide: slide ? Number(slide[1]) : 0 }
+})
+/** One line; a name too wide for its box slides exactly as far as it's too wide (so all of it can be read). */
+const oneLine = (name: { height: number; over: number; sliding: boolean; slide: number }, where: string) => {
+  expect(name.height, where).toBeLessThanOrEqual(21)
+  expect(name.sliding, where).toBe(name.over > 0)
+  if (name.over > 0) expect(Math.abs(name.slide - name.over), where).toBeLessThanOrEqual(1)
+}
 
 for (const [lang, limitText, value] of [
   ["de", "Heute noch 12.800 von 12.800 Momentum möglich · vorläufig", "+2.500"],
   ["en", "12,800 of 12,800 momentum left today · provisional", "+2,500"],
 ] as const) {
-  test(`a small phone (${lang}): the daily limit line and rule names show in full, numbers the ${lang} way`, async ({ browser, request }) => {
+  test(`a small phone (${lang}): the daily limit line in full, rule names on one line (long ones slide), numbers the ${lang} way`, async ({ browser, request }) => {
     const { token } = await newUser(request)
     await api(request, token, "POST", "/rules", { kind: "acc", name: "Snooze button", icon: "star", mode: "constant", base: 2500 })
     await api(request, token, "POST", "/rules", { kind: "acc", name: "Am Side-Project gearbeitet", icon: "star", mode: "constant", base: 250 })
@@ -150,21 +160,18 @@ for (const [lang, limitText, value] of [
         expect(banner, `${width} px`).toMatchObject({ cut: false, inside: true })
         expect(banner.lines).toBeLessThanOrEqual(3)
 
-        // a name next to a big value: whole, on up to two lines; the value whole too
+        // names never wrap (report #73): one line, a long one slides to its end and back; the value stays whole
         const card = page.locator('[data-rule="Snooze button"]')
         await expect(card).toContainText(value)
-        expect(await nameBox(page, "Snooze button"), `${width} px`).toMatchObject({ cut: false, wide: false })
+        oneLine(await nameBox(page, "Snooze button"), `${width} px`)
         expect(await card.locator(".t-block").filter({ hasText: value }).evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
-        // the owner's example: whole at 411 px (on two lines); narrower it may be cut after two lines - never mid-line
-        const side = await nameBox(page, "Am Side-Project gearbeitet")
-        expect(side.wide).toBe(false)
-        expect(side.height).toBeLessThanOrEqual(41)
-        if (width >= 411) expect(side.cut, `${width} px`).toBe(false)
-        // the longest name: two lines, then "…"
-        const clamped = await nameBox(page, long)
-        expect(clamped).toMatchObject({ cut: true, wide: false })
-        expect(clamped.height).toBeGreaterThan(30)
-        expect(clamped.height).toBeLessThanOrEqual(41)
+        oneLine(await nameBox(page, "Am Side-Project gearbeitet"), `${width} px`)
+        // the longest name: too wide for one line - it slides, and really moves
+        const longest = await nameBox(page, long)
+        expect(longest.over).toBeGreaterThan(0)
+        oneLine(longest, `${width} px`)
+        await expect.poll(() => page.locator(`[data-rule="${long}"] .rule-name > span`).evaluate((el) => getComputedStyle(el).transform))
+          .not.toBe("none")
         await page.screenshot({ path: test.info().outputPath(`rules-${width}-${lang}.png`) })
       } finally {
         await ctx.close()

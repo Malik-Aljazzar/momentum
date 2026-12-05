@@ -51,6 +51,15 @@ export const groupTabs = signal<Record<string, string>>({})
 /** The tab on screen: the current page, or the chosen tab of its group (null: an empty group). */
 export const currentLeaf = (): string | null => leafOf(layoutNow(), tab.value, groupTabs.value)
 export const stack = signal<Route[]>([])
+/** Who keeps the tab pager from swiping now: an extension's tab on screen whose page edits something (bridge lockSwipe,
+ *  report #72), by its "ext:<extension>:<tab>". Taps on the bar still switch. = TabSwipe in android .../ui/Nav.kt */
+export const swipeHolds = signal<ReadonlySet<string>>(new Set())
+export function holdSwipe(who: string, on: boolean) {
+  if (swipeHolds.value.has(who) === on) return
+  const next = new Set(swipeHolds.value)
+  if (on) next.add(who); else next.delete(who)
+  swipeHolds.value = next
+}
 /** bumped when the current tab is tapped again: the tab scrolls to the top */
 export const scrollTop = signal<{ tab: Tab; n: number }>({ tab: "profile", n: 0 })
 

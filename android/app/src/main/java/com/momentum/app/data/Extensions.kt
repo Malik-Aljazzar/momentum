@@ -11,6 +11,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
@@ -115,6 +116,8 @@ object ExtensionBridge {
         suspend fun undo(event: Int): Unit = throw ApiException("offline", 0, fromServer = false)
         /** the rules' icon choice (pixel sprites + any emoji) with [current] selected; the pick, null = closed without one */
         suspend fun pickIcon(current: String?): String? = null
+        /** the page edits something: swiping sideways mustn't switch tabs (true) / may again (false) - report #72 */
+        fun lockSwipe(locked: Boolean) {}
     }
 
     /** The page's message (JSON text) as a request; null when it's something else. */
@@ -165,6 +168,10 @@ object ExtensionBridge {
                 "pickIcon" -> {
                     val current = (p["current"] as? JsonPrimitive)?.takeIf { it.isString }?.content
                     ok(r.id, deps.pickIcon(current)?.let { JsonPrimitive(it) } ?: JsonNull)
+                }
+                "lockSwipe" -> {
+                    deps.lockSwipe((p["locked"] as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull == true)
+                    ok(r.id, JsonPrimitive(true))
                 }
                 "data.get" -> try {
                     val doc = deps.call("GET", "$base/${uriComponent(str(p, "key"))}").jsonObject["doc"]?.jsonObject

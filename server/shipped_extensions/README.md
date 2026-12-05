@@ -6,7 +6,8 @@ Today an extension can:
 - bring **tabs** of its own (up to 6),
 - with the permission `rules`: see the player's tappable **rules** and tap them for the player (and take such a tap
   back),
-- open the app's **icon picker** (the same pixel icons and emojis as a rule's), and
+- open the app's **icon picker** (the same pixel icons and emojis as a rule's),
+- keep a sideways swipe from **switching tabs** while it edits something, and
 - store **data in a format it defines** on the Momentum server, per player.
 
 The same extension runs in both apps (Android and the iPhone PWA): it's a web page, shown sandboxed.
@@ -95,6 +96,8 @@ await momentum.rules.undo(event)      // -> true
 momentum.toast("Gespeichert")
 await momentum.pickIcon("star")       // the rules' icon picker -> a sprite name or one emoji, null when closed
 // draw it like a rule's icon: a name = <img src="sprites/icons/<name>.png">, else the emoji as text (font "Pixel Emoji")
+await momentum.lockSwipe(true)        // while editing: swiping sideways doesn't switch the app's tabs (false frees it;
+                                      // leaving the tab frees it too, coming back holds it again)
 momentum.on("show", () => reload())   // the tab came into view ("hide": it went away)
 ```
 
