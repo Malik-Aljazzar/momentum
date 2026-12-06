@@ -11,6 +11,10 @@
 - Review: the admin app plays the video / slides the carousel, then approves (goes out at the slot), approves "now"
   (goes out at once), asks for a revision with feedback (a new revision, the old ones stay) or skips it. A post with
   nothing ready `RETRY_BEFORE` its slot (its making failed) is queued once more by itself.
+- Claude's plan limit: the worker runs on the owner's Claude subscription. It sends the plan's usage (5-hour session
+  and week, % + reset) with every poll; at `limit` % (setting, default 80) of either it gets no new job, and a job
+  that hits the limit itself goes back into the queue and the worker waits for the reset (`paused_until`). The admin
+  app shows both numbers, so the owner can switch the automation off to save his tokens.
 - Publish: at the slot an approved post goes to its platforms' channels (`CHANNELS`). None connected yet = "manual":
   the admin app shares the files and marks it posted by hand.
 
@@ -58,6 +62,7 @@ PREFIX = "promo/"
 DEFAULT_SLOTS = [(0, "18:00", "carousel"), (1, "19:00", "video"), (2, "18:00", "carousel"), (3, "18:00", "carousel"),
                  (4, "17:00", "carousel"), (5, "12:00", "video"), (6, "18:00", "carousel")]
 DEFAULT_BATCH = (6, "01:00")        # Sunday night: the coming week
+DEFAULT_LIMIT = 80                  # % of Claude's 5-hour / weekly limit from which no new job starts
 
 # list filters of the admin app -> post statuses
 GROUPS = {
@@ -110,7 +115,7 @@ async def settings(s):
     slots = _parse_slots(await _config(s, "promo_slots")) or DEFAULT_SLOTS
     bd, bt = (await _config(s, "promo_batch", f"{DEFAULT_BATCH[0]} {DEFAULT_BATCH[1]}")).split()
     return dict(on=await _config(s, "promo_on", "0") == "1", lang=await _config(s, "promo_lang", "en"),
-                batch=dict(day=int(bd), time=bt),
+                batch=dict(day=int(bd), time=bt), limit=int(await _config(s, "promo_limit", str(DEFAULT_LIMIT))),
                 slots=[dict(day=d, time=t, kind=k) for d, t, k in sorted(slots)])
 
 
@@ -121,6 +126,14 @@ async def save_settings(s, data, api_error):
         if data["lang"] not in LANGS:
             raise api_error("Sprache ungültig", "Invalid language")
         await _set_config(s, "promo_lang", data["lang"])
+    if "limit" in data:
+        try:
+            limit = int(data["limit"])
+        except (TypeError, ValueError):
+            raise api_error("Grenze ungültig", "Invalid limit")
+        if not 10 <= limit <= 100:
+            raise api_error("Grenze: 10 bis 100 %", "Limit: 10 to 100 %")
+        await _set_config(s, "promo_limit", str(limit))
     if "batch" in data:
         b = data["batch"] or {}
         day, time = b.get("day"), _hhmm(b.get("time"))
@@ -393,7 +406,22 @@ def worker_json(app):
     seen = w.get("seen")
     online = seen is not None and (utcnow() - seen).total_seconds() < WORKER_SEEN
     return dict(online=online, seen=iso(seen), claude=bool(w.get("claude")) and online, busy=w.get("busy"),
-                version=w.get("version", ""))
+                version=w.get("version", ""), usage=w.get("usage"), paused=w.get("paused") if online else None,
+                paused_until=w.get("paused_until"))
+
+
+def clean_usage(value):
+    """The worker's report of Claude's plan usage: {"session"|"weekly": {"pct", "resets_at"}} (anything else dropped)."""
+    out = {}
+    for k in ("session", "weekly"):
+        x = (value or {}).get(k) if isinstance(value, dict) else None
+        if isinstance(x, dict) and isinstance(x.get("pct"), (int, float)):
+            out[k] = dict(pct=round(float(x["pct"]), 1), resets_at=str(x.get("resets_at") or "")[:40])
+    return out or None
+
+
+def limit_reached(usage, limit):
+    return bool(usage) and any(x["pct"] >= limit for x in usage.values())
 
 
 def channels_json(app):
@@ -690,12 +718,23 @@ def register(app, db, admin_only, api_error):
         Revisions with the admin's feedback first, then by slot."""
         data = await request.get_json(force=True, silent=True) or {}
         app.promo_worker.update(seen=utcnow(), claude=bool(data.get("claude")), version=str(data.get("version", ""))[:40])
+        if "usage" in data:
+            app.promo_worker["usage"] = clean_usage(data.get("usage"))
+        app.promo_worker["paused_until"] = str(data.get("paused_until") or "")[:40] or None
         busy_rev = await g.s.scalar(select(PromoRevision).where(PromoRevision.status == "making").limit(1))
         busy = busy_rev.id if busy_rev else None
         app.promo_worker["busy"] = busy
         if busy_rev is not None:
             busy_rev.claimed_at = utcnow()     # the (only) worker is alive and on it: not a dead job
-        if busy or not data.get("claude"):
+        cfg = await settings(g.s)
+        usage = app.promo_worker.get("usage")
+        if app.promo_worker["paused_until"]:
+            app.promo_worker["paused"] = "limit_hit"          # Claude said "limit reached": until the reset
+        elif limit_reached(usage, cfg["limit"]):
+            app.promo_worker["paused"] = "limit"              # at the admin's limit: no new job
+        else:
+            app.promo_worker["paused"] = None
+        if busy or not data.get("claude") or app.promo_worker["paused"]:
             return jsonify(job=None)
         row = (await g.s.execute(
             select(PromoRevision, PromoPost).join(PromoPost, PromoPost.id == PromoRevision.post_id)
@@ -710,7 +749,6 @@ def register(app, db, admin_only, api_error):
         previous = await current_revision(g.s, post)
         history = list(await g.s.scalars(select(PromoPost).where(PromoPost.id != post.id, PromoPost.topic != "")
                                          .order_by(PromoPost.slot_at.desc()).limit(HISTORY)))
-        cfg = await settings(g.s)
         ideas = list(await g.s.scalars(select(PromoIdea).where(PromoIdea.used_post_id.is_(None))
                                        .order_by(PromoIdea.id).limit(IDEAS_SHOWN)))
         return jsonify(job=dict(

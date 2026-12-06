@@ -175,7 +175,10 @@ fun PromoTab(api: Api, onOpen: (Int) -> Unit, onReview: () -> Unit, onSettings: 
             Text(S.t("EINSTELLUNGEN", "SETTINGS"), style = T.button.copy(color = Px.Yellow, fontSize = 11.sp),
                 modifier = Modifier.clickable(onClick = onSettings).padding(6.dp))
         }
-        page?.let { PromoStatusLine(it.worker, it.channels, it.settings.on, Modifier.padding(horizontal = 16.dp)) }
+        page?.let {
+            PromoStatusLine(it.worker, it.channels, it.settings.on, Modifier.padding(horizontal = 16.dp))
+            ClaudeLimitLine(it.worker, it.settings.limit, Modifier.padding(horizontal = 16.dp).padding(top = 6.dp))
+        }
         Segments(GROUPS.map { it to "${groupLabel(it)} ${counts[it] ?: ""}".trim() }, group, GROUP_COLORS,
             Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) { group = it }
         if (group == "review" && (counts["review"] ?: 0) > 0) {
@@ -224,6 +227,36 @@ fun PromoStatusLine(worker: PromoWorker, channels: Map<String, PromoChannel>, on
 
 @Composable
 private fun Dot(ok: Boolean) = Box(Modifier.size(8.dp).background(if (ok) Px.Lime else Px.Red))
+
+private val clockFmt = DateTimeFormatter.ofPattern("EE HH:mm", if (S.lang == "de") Locale.GERMAN else Locale.ENGLISH)
+
+/** "Mo 22:50" in the phone's zone (Claude's reset times come with an offset). */
+fun clock(iso: String?): String = iso?.takeIf { it.isNotBlank() }?.let {
+    runCatching { java.time.OffsetDateTime.parse(it).atZoneSameInstant(ZoneId.systemDefault()).format(clockFmt) }.getOrNull()
+        ?: runCatching { Instant.parse(it).atZone(ZoneId.systemDefault()).format(clockFmt) }.getOrNull()
+} ?: "–"
+
+/** The owner's Claude plan, as the worker last saw it: 5-hour window and week, red from the pause limit on. */
+@Composable
+fun ClaudeLimitLine(worker: PromoWorker, limit: Int, modifier: Modifier = Modifier) {
+    val u = worker.usage
+    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(S.t("Claude-Limit", "Claude limit"), style = T.small)
+        if (u == null) {
+            Text(S.t("unbekannt", "unknown"), style = T.small)
+        } else {
+            for ((label, x) in listOf(S.t("5 Std", "5 h") to u.session, S.t("Woche", "Week") to u.weekly)) {
+                if (x == null) continue
+                Text("$label ${x.pct.toInt()} %", style = T.label.copy(color = if (x.pct >= limit) Px.Orange else Px.Text))
+            }
+        }
+        Spacer(Modifier.weight(1f))
+        when (worker.paused) {
+            "limit" -> Text(S.t("PAUSE AB $limit %", "PAUSED AT $limit %"), style = T.label.copy(color = Px.Orange))
+            "limit_hit" -> Text(S.t("PAUSE BIS ", "PAUSED TILL ") + clock(worker.paused_until), style = T.label.copy(color = Px.Orange))
+        }
+    }
+}
 
 @Composable
 private fun PromoRow(api: Api, p: PromoPost, onClick: () -> Unit) {
@@ -705,6 +738,7 @@ fun PromoSettingsScreen(api: Api, onBack: () -> Unit) {
     var cfg by remember { mutableStateOf<PromoConfig?>(null) }
     var on by remember { mutableStateOf(false) }
     var lang by remember { mutableStateOf("en") }
+    var limit by remember { mutableStateOf("80") }
     var batchDay by remember { mutableIntStateOf(6) }
     var batchTime by remember { mutableStateOf("01:00") }
     val slots = remember { mutableStateListOf<PromoSlot>() }
@@ -715,7 +749,7 @@ fun PromoSettingsScreen(api: Api, onBack: () -> Unit) {
 
     fun take(c: PromoConfig) {
         cfg = c
-        on = c.settings.on; lang = c.settings.lang
+        on = c.settings.on; lang = c.settings.lang; limit = c.settings.limit.toString()
         batchDay = c.settings.batch.day; batchTime = c.settings.batch.time
         slots.clear(); slots += c.settings.slots
     }
@@ -743,6 +777,27 @@ fun PromoSettingsScreen(api: Api, onBack: () -> Unit) {
                     for ((name, ch) in c.channels) KeyValue(if (name == "instagram") "Instagram" else "TikTok",
                         if (ch.connected) S.t("verbunden", "connected") else S.t("nicht verbunden (von Hand posten)", "not connected (post by hand)"))
                 }
+            }
+            SectionTitle(S.t("Claude-Limit (dein Abo)", "Claude limit (your plan)"))
+            PixelCard {
+                Column {
+                    val u = c.worker.usage
+                    if (u == null) Text(S.t("Noch keine Angabe vom Worker.", "No numbers from the worker yet."), style = T.small)
+                    u?.session?.let { KeyValue(S.t("5-Stunden-Fenster", "5-hour window"), "${it.pct.toInt()} % · Reset ${clock(it.resets_at)}") }
+                    u?.weekly?.let { KeyValue(S.t("Woche", "Week"), "${it.pct.toInt()} % · Reset ${clock(it.resets_at)}") }
+                    when (c.worker.paused) {
+                        "limit" -> Text(S.t("Pausiert: das Limit ist über deiner Grenze.", "Paused: the limit is above your threshold."), style = T.small.copy(color = Px.Orange))
+                        "limit_hit" -> Text(S.t("Pausiert: Claude hat das Limit erreicht, weiter ab ", "Paused: Claude hit the limit, goes on from ") + clock(c.worker.paused_until), style = T.small.copy(color = Px.Orange))
+                    }
+                }
+            }
+            Text(S.t("Der Worker nutzt dasselbe Claude-Konto wie du. Ab dieser Grenze (5 Stunden oder Woche) fängt er keinen neuen Post an; erreicht Claude das Limit mitten in der Arbeit, kommt der Post zurück in die Warteschlange.",
+                "The worker uses the same Claude account as you. From this threshold (5 hours or week) it starts no new post; if Claude hits the limit mid-work, the post goes back into the queue."),
+                style = T.small, modifier = Modifier.padding(top = 6.dp))
+            Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(S.t("Pause ab", "Pause from"), style = T.body)
+                PixelField(limit, { v -> limit = v.filter { it.isDigit() }.take(3) }, "80", Modifier.width(90.dp), number = true)
+                Text("%", style = T.body)
             }
             SectionTitle(S.t("Automatik", "Automatic"))
             Segments(listOf("on" to S.t("AN", "ON"), "off" to S.t("AUS", "OFF")), if (on) "on" else "off",
@@ -776,7 +831,7 @@ fun PromoSettingsScreen(api: Api, onBack: () -> Unit) {
             Spacer(Modifier.height(12.dp))
             PixelButton(if (busy) "…" else S.t("SPEICHERN", "SAVE"), Modifier.fillMaxWidth(), color = Px.Yellow, filled = true, enabled = !busy) {
                 run {
-                    take(api.savePromoConfig(on, lang, PromoBatch(batchDay, batchTime), slots.toList()))
+                    take(api.savePromoConfig(on, lang, PromoBatch(batchDay, batchTime), slots.toList(), limit.toIntOrNull()))
                     info = S.t("Gespeichert", "Saved")
                     PromoBus.version++
                 }

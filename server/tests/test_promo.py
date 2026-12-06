@@ -319,6 +319,48 @@ def test_failed_posts_get_one_more_try_dead_jobs_fail_old_files_go(tmp_path, mon
     run(tmp_path, scenario)
 
 
+def test_claudes_plan_limit_pauses_the_worker(tmp_path, monkeypatch):
+    monkeypatch.setenv("PROMO_WORKER_TOKEN", TOKEN)
+
+    async def usage_job(c, session, weekly, paused_until=None):
+        r = await c.post("/api/promo-worker/next", headers=WORKER, json={
+            "claude": True, "paused_until": paused_until,
+            "usage": {"session": {"pct": session, "resets_at": "2030-01-01T10:00:00Z"},
+                      "weekly": {"pct": weekly, "resets_at": "2030-01-05T05:00:00Z"}, "junk": 3}})
+        return (await r.get_json())["job"]
+
+    async def scenario(app, c):
+        boss = await admin(app, c)
+        await plan_week(app)
+        cfg = (await boss.req("get", "/api/admin/promo/settings"))
+        assert cfg["settings"]["limit"] == 80
+        # at the limit (either window): alive, but no new job
+        assert await usage_job(c, 89.2, 40) is None
+        w = (await boss.req("get", "/api/admin/promo/settings"))["worker"]
+        assert w["paused"] == "limit" and w["usage"] == {"session": {"pct": 89.2, "resets_at": "2030-01-01T10:00:00Z"},
+                                                         "weekly": {"pct": 40.0, "resets_at": "2030-01-05T05:00:00Z"}}
+        assert await usage_job(c, 20, 85) is None
+        # the admin raises the limit: work goes on
+        await boss.req("put", "/api/admin/promo/settings", json={"limit": 101}, status=400)
+        assert (await boss.req("put", "/api/admin/promo/settings", json={"limit": 95}))["settings"]["limit"] == 95
+        job = await usage_job(c, 89.2, 40)
+        assert job is not None
+        # Claude hit its limit in the middle: back into the queue, the worker waits for the reset
+        r = await c.post(f"/api/promo-worker/revisions/{job['revision_id']}/requeue", headers=WORKER,
+                         json={"reason": "paused: Claude's limit is reached, it goes on after the reset"})
+        assert r.status_code == 200
+        assert await usage_job(c, 100, 50, paused_until="2030-01-01T10:00:00Z") is None
+        w = (await boss.req("get", "/api/admin/promo/settings"))["worker"]
+        assert w["paused"] == "limit_hit" and w["paused_until"] == "2030-01-01T10:00:00Z"
+        p = (await boss.req("get", f"/api/admin/promo/{job['post']['id']}"))["post"]
+        assert p["status"] == "making" and p["working"]["status"] == "queued" and "limit" in p["working"]["progress"]
+        # after the reset
+        assert (await usage_job(c, 5, 50))["revision_id"] == job["revision_id"]
+        assert (await boss.req("get", "/api/admin/promo/settings"))["worker"]["paused"] is None
+
+    run(tmp_path, scenario)
+
+
 def test_ideas_are_used_once_and_winners_show_their_hook(tmp_path, monkeypatch):
     monkeypatch.setenv("PROMO_WORKER_TOKEN", TOKEN)
 

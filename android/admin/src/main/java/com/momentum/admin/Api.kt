@@ -147,11 +147,23 @@ data class PromoSlot(val day: Int, val time: String, val kind: String)
 @Serializable
 data class PromoBatch(val day: Int, val time: String)
 
+/** [limit] = % of Claude's 5-hour / weekly limit from which the worker starts no new post. */
 @Serializable
-data class PromoSettings(val on: Boolean, val lang: String, val batch: PromoBatch, val slots: List<PromoSlot>)
+data class PromoSettings(val on: Boolean, val lang: String, val batch: PromoBatch, val slots: List<PromoSlot>, val limit: Int = 80)
+
+/** One window of the owner's Claude plan: how much is used and when it resets. */
+@Serializable
+data class PromoLimit(val pct: Double, val resets_at: String = "")
 
 @Serializable
-data class PromoWorker(val online: Boolean = false, val seen: String? = null, val claude: Boolean = false, val busy: Int? = null)
+data class PromoUsage(val session: PromoLimit? = null, val weekly: PromoLimit? = null)
+
+/** [paused]: "limit" (at the admin's limit) | "limit_hit" (Claude stopped, until [paused_until]) | null. */
+@Serializable
+data class PromoWorker(
+    val online: Boolean = false, val seen: String? = null, val claude: Boolean = false, val busy: Int? = null,
+    val usage: PromoUsage? = null, val paused: String? = null, val paused_until: String? = null,
+)
 
 @Serializable
 data class PromoChannel(val connected: Boolean = false)
@@ -322,10 +334,11 @@ class Api(var baseUrl: String, var token: String?) {
     suspend fun promoConfig(): PromoConfig = json.decodeFromString(call("GET", "/admin/promo/settings"))
 
     suspend fun savePromoConfig(on: Boolean? = null, lang: String? = null, batch: PromoBatch? = null,
-                                slots: List<PromoSlot>? = null): PromoConfig {
+                                slots: List<PromoSlot>? = null, limit: Int? = null): PromoConfig {
         val body = buildJsonObject {
             on?.let { put("on", it) }
             lang?.let { put("lang", it) }
+            limit?.let { put("limit", it) }
             batch?.let { b -> put("batch", buildJsonObject { put("day", b.day); put("time", b.time) }) }
             slots?.let { list ->
                 put("slots", buildJsonArray {
