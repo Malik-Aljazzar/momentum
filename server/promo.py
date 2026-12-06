@@ -690,8 +690,11 @@ def register(app, db, admin_only, api_error):
         Revisions with the admin's feedback first, then by slot."""
         data = await request.get_json(force=True, silent=True) or {}
         app.promo_worker.update(seen=utcnow(), claude=bool(data.get("claude")), version=str(data.get("version", ""))[:40])
-        busy = await g.s.scalar(select(PromoRevision.id).where(PromoRevision.status == "making").limit(1))
+        busy_rev = await g.s.scalar(select(PromoRevision).where(PromoRevision.status == "making").limit(1))
+        busy = busy_rev.id if busy_rev else None
         app.promo_worker["busy"] = busy
+        if busy_rev is not None:
+            busy_rev.claimed_at = utcnow()     # the (only) worker is alive and on it: not a dead job
         if busy or not data.get("claude"):
             return jsonify(job=None)
         row = (await g.s.execute(
