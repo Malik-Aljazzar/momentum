@@ -213,6 +213,7 @@ fun PromoStatusLine(worker: PromoWorker, channels: Map<String, PromoChannel>, on
             !worker.online -> S.t("Worker offline", "Worker offline")
             !worker.claude -> S.t("Claude nicht verbunden", "Claude not connected")
             worker.busy != null -> S.t("Claude arbeitet", "Claude is working")
+            worker.paused != null -> S.t("Claude pausiert", "Claude paused")
             else -> S.t("Claude bereit", "Claude ready")
         }, style = T.small)
         for ((name, ch) in channels) {
