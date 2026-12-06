@@ -44,6 +44,7 @@ Optional: in Settings -> Environments -> `play` add the owner as required review
 1. Write the user-facing points into a new `CHANGELOG.md` section (DE + EN) - they become Play's "What's new".
    For a special release write the notes by hand into `docs/play/release-notes/<version>/whatsnew-de-DE` and
    `whatsnew-en-US` (max. 500 characters each) - the pipeline then takes those instead (the 1.0.0 launch does).
+   Also when a release spans several CHANGELOG sections (the pipeline only reads the newest one; 1.0.1 does).
 2. Internal test first: `git tag v1.0.1-rc1 && git push origin v1.0.1-rc1` (or Run workflow -> `internal`) -> test on
    the phone.
 3. Then `git tag v1.0.1 && git push origin v1.0.1` -> production, sent to Google's review (or Run workflow ->
