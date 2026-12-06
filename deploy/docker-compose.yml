@@ -36,6 +36,8 @@ services:
       # calls (server/calls.py): the TURN relay below - its address and the shared secret for its logins
       TURN_HOST: ${TURN_HOST:-}
       TURN_SECRET: ${TURN_SECRET:-}
+      # the promo worker's key (server/promo.py; the worker runs in its own container on this network) - empty = off
+      PROMO_WORKER_TOKEN: ${PROMO_WORKER_TOKEN:-}
     volumes:
       - app-data:/data
       # the release APK offered at /app.apk (copied here on deploy)

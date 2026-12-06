@@ -525,6 +525,16 @@ A group chat's top bar has only the call buttons: its name opens the overview (`
 switch sits under the banner (since 2026-12-05; `chatHeadButtons` in screens/Chat.tsx = ui/Chat.kt). Direct chats
 keep the bell + chat info up there.
 
+## Promo posts (`server/promo.py`, admin app `admin/Promo.kt`)
+
+Posts for the app's own Instagram / TikTok: a weekly batch (Config `promo_*`, default Sunday 01:00 Berlin, 2 videos + 5
+carousels of 2 slides) queues revisions; the promo worker (Claude Code + Remotion in its own container
+`/opt/momentum-promo` on the server, joined to `momentum_default`; its code, prompts and assets are NOT in this repo -
+owner's call 2026-12-06) polls `/api/promo-worker/*` with `PROMO_WORKER_TOKEN` (refused through nginx: X-Real-IP).
+The admin app's tab "PROMO" plays / slides them, approves (slot or now), asks for revisions, edits captions. Channels
+(`promo.default_channels`: Instagram / TikTok) aren't connected yet: approved posts become "manual" at their slot (shared from
+the admin app by hand). Files under `promo/` (admin API only, category "promo").
+
 ## Shared decays (`server/decays.py`, clients: `ui/Decays.kt`, `web/src/screens/Decays.tsx`)
 
 A player has exactly one decay: their own or a followed one (a person's public decay or a group

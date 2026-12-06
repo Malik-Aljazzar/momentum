@@ -107,6 +107,7 @@ object S {
         "content_report" -> t("Inhalts-Meldungen", "Content reports")
         "draft" -> t("Entwürfe (nie gepostet)", "Drafts (never posted)")
         "other_media" -> t("Andere Medien", "Other media"); "orphan" -> t("Verwaiste Dateien", "Orphaned files")
+        "promo" -> t("Promo-Posts (eigene Kanäle)", "Promo posts (own channels)")
         "db_users" -> t("DB: Nutzerprofile", "DB: user profiles"); "db_rules" -> t("DB: Regeln & Decays", "DB: rules & decays")
         "db_events" -> t("DB: Momentum-Verlauf", "DB: momentum history"); "db_posts" -> t("DB: Posts & Kommentare", "DB: posts & comments")
         "db_stories" -> t("DB: Stories", "DB: stories"); "db_messages" -> t("DB: Nachrichten & Chats", "DB: messages & chats")

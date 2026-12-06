@@ -257,6 +257,9 @@ def create_app(db_url=None, blobs=None, push_enabled=None, e2e_default=None, goo
         if video_streams:
             from . import hls
             app.background.append(loop.create_task(hls.run(db, blobs)))
+        if real:                              # tests and the e2e server run promo.tick themselves
+            from . import promo
+            app.background.append(loop.create_task(promo.run(app, db)))
         if github.enabled:
             app.background.append(loop.create_task(github_loop()))
         else:

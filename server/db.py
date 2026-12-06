@@ -542,6 +542,53 @@ class ContentReport(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
 
 
+class PromoPost(Base):
+    """A planned post on the app's own social-media accounts (server/promo.py): a video or a carousel of slides,
+    made by the promo worker (Claude on the server), approved in the admin app, published at `slot_at`.
+
+    Status: making (a revision is queued / being made) -> review (the newest revision is ready) -> approved (goes
+    out at slot_at) -> publishing -> posted | manual (no channel connected: post it by hand) | failed; skipped."""
+    __tablename__ = "promo_posts"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    kind: Mapped[str] = mapped_column(String(10))                 # video | carousel
+    slot_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+    week: Mapped[str] = mapped_column(String(8), index=True)      # ISO week of the slot (Berlin), "2026-W50"
+    status: Mapped[str] = mapped_column(String(12), default="making", index=True)
+    topic: Mapped[str] = mapped_column(String(160), default="")   # of the current revision
+    look: Mapped[str] = mapped_column(String(160), default="")
+    revision: Mapped[int] = mapped_column(Integer, default=0)     # number of the current (shown / approved) revision
+    platforms: Mapped[str] = mapped_column(String(40), default="instagram,tiktok")
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    approved_by: Mapped[str] = mapped_column(String(40), default="")
+    posted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    result: Mapped[str] = mapped_column(Text, default="{}")       # JSON {platform: {"id", "url"} | {"error"}}
+    retried: Mapped[bool] = mapped_column(Boolean, default=False)  # the automatic second try before the slot
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class PromoRevision(Base):
+    """One version of a promo post. The first is made by the weekly batch; every "revise" from the admin app queues
+    a new one with the admin's feedback (older ones stay viewable). media: JSON [{"key", "kind": video|image,
+    "width", "height", "duration", "thumb"}] under promo/<post>/r<number>/ (only the admin API serves them)."""
+    __tablename__ = "promo_revisions"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    post_id: Mapped[int] = mapped_column(ForeignKey("promo_posts.id"), index=True)
+    number: Mapped[int] = mapped_column(Integer, default=1)
+    feedback: Mapped[str] = mapped_column(Text, default="")       # what the admin asked for (empty: the first)
+    status: Mapped[str] = mapped_column(String(8), default="queued", index=True)   # queued | making | ready | failed
+    progress: Mapped[str] = mapped_column(String(200), default="")  # the worker's last progress line
+    caption: Mapped[str] = mapped_column(Text, default="")
+    hashtags: Mapped[str] = mapped_column(String(400), default="")  # space separated, with "#"
+    topic: Mapped[str] = mapped_column(String(160), default="")
+    look: Mapped[str] = mapped_column(String(160), default="")
+    notes: Mapped[str] = mapped_column(Text, default="")          # the worker's own words: what it made / changed
+    media: Mapped[str] = mapped_column(Text, default="[]")
+    error: Mapped[str] = mapped_column(Text, default="")
+    claimed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
 class Config(Base):
     """Server-wide settings (e.g. daily_cap_bias)."""
     __tablename__ = "config"

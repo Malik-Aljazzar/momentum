@@ -1,0 +1,753 @@
+"""Posts on the app's own social-media accounts (Instagram, TikTok), planned, made, approved and published here.
+
+- Plan: every week (`batch` time, Berlin) the next week's slots become posts - by default 2 videos and 5 carousels of two
+  slides (`DEFAULT_SLOTS`; changed in the admin app, tab "Promo"). Each post gets a first revision in the queue.
+- Make: the promo worker (Claude Code + the render tools in their own container on the server, not part of this repo)
+  polls `/api/promo-worker/next` with the shared `PROMO_WORKER_TOKEN`, gets one queued revision with the history of
+  earlier posts (it picks a topic / look that differs from them), renders, and uploads the files + caption. Only from
+  inside the server (requests through nginx carry X-Real-IP and are refused).
+- Review: the admin app plays the video / slides the carousel, then approves (goes out at the slot), approves "now"
+  (goes out at once), asks for a revision with feedback (a new revision, the old ones stay) or skips it. A post with
+  nothing ready `RETRY_BEFORE` its slot (its making failed) is queued once more by itself.
+- Publish: at the slot an approved post goes to its platforms' channels (`CHANNELS`). None connected yet = "manual":
+  the admin app shares the files and marks it posted by hand.
+
+Files live under promo/<post>/r<number>/ (served only by the admin API, with Range for the video player); revisions
+that weren't posted lose their files `PURGE_DAYS` after the post is done, the posted ones after `KEEP_DAYS`.
+"""
+import asyncio
+import functools
+import hmac
+import json
+import logging
+import os
+import re
+from datetime import datetime, timedelta, timezone
+
+from quart import Response, g, jsonify, request
+from sqlalchemy import func, select
+
+from .blobs import BlobUnavailable
+from .db import Config, PromoPost, PromoRevision, utcnow
+from .limits import SERVER_TZ
+
+log = logging.getLogger(__name__)
+
+KINDS = ("video", "carousel")
+PLATFORMS = ("instagram", "tiktok")
+LANGS = ("en", "de")
+SLIDES = 2                          # images of a carousel
+MAX_CAPTION = 2200                  # Instagram's and TikTok's limit
+MAX_HASHTAGS = 5                    # Instagram allows at most 5 since 2025-12
+MAX_VIDEO = 150 * 1024 * 1024
+MAX_IMAGE = 15 * 1024 * 1024
+HISTORY = 40                        # earlier posts the worker sees to make something different
+STALE_HOURS = 3                     # a revision "making" this long: the worker died - failed
+RETRY_BEFORE = timedelta(hours=12)
+WORKER_SEEN = 120                   # seconds: the worker counts as online
+PURGE_DAYS = 7
+KEEP_DAYS = 90
+TICK_SECONDS = 30
+PREFIX = "promo/"
+
+# (weekday 0 = Monday, "HH:MM" Berlin, kind)
+DEFAULT_SLOTS = [(0, "18:00", "carousel"), (1, "19:00", "video"), (2, "18:00", "carousel"), (3, "18:00", "carousel"),
+                 (4, "17:00", "carousel"), (5, "12:00", "video"), (6, "18:00", "carousel")]
+DEFAULT_BATCH = (6, "01:00")        # Sunday night: the coming week
+
+# list filters of the admin app -> post statuses
+GROUPS = {
+    "review": ("review",),
+    "making": ("making", "failed"),
+    "planned": ("approved", "publishing", "manual"),
+    "posted": ("posted", "skipped"),
+}
+ORDER_DESC = ("posted",)            # newest first; the others by their slot
+
+
+def iso(dt):
+    return dt.isoformat() + "Z" if dt else None
+
+
+def _hhmm(text):
+    m = re.fullmatch(r"([01]?\d|2[0-3]):([0-5]\d)", str(text or "").strip())
+    return f"{int(m.group(1)):02d}:{m.group(2)}" if m else None
+
+
+# ---------------------------------------------------------------- settings (Config rows promo_*)
+
+async def _config(s, key, default=""):
+    row = await s.get(Config, key)
+    return row.value if row is not None else default
+
+
+async def _set_config(s, key, value):
+    row = await s.get(Config, key)
+    if row is None:
+        s.add(Config(key=key, value=value))
+    else:
+        row.value = value
+
+
+def _slots_text(slots):
+    return ",".join(f"{d} {t} {k[0]}" for d, t, k in slots)
+
+
+def _parse_slots(text):
+    out = []
+    for part in filter(None, (text or "").split(",")):
+        d, t, k = part.split()
+        out.append((int(d), t, "video" if k == "v" else "carousel"))
+    return out
+
+
+async def settings(s):
+    """{"on", "lang", "batch": {"day", "time"}, "slots": [{"day", "time", "kind"}]} - days 0 = Monday, Berlin time."""
+    slots = _parse_slots(await _config(s, "promo_slots")) or DEFAULT_SLOTS
+    bd, bt = (await _config(s, "promo_batch", f"{DEFAULT_BATCH[0]} {DEFAULT_BATCH[1]}")).split()
+    return dict(on=await _config(s, "promo_on", "0") == "1", lang=await _config(s, "promo_lang", "en"),
+                batch=dict(day=int(bd), time=bt),
+                slots=[dict(day=d, time=t, kind=k) for d, t, k in sorted(slots)])
+
+
+async def save_settings(s, data, api_error):
+    if "on" in data:
+        await _set_config(s, "promo_on", "1" if data["on"] else "0")
+    if "lang" in data:
+        if data["lang"] not in LANGS:
+            raise api_error("Sprache ungültig", "Invalid language")
+        await _set_config(s, "promo_lang", data["lang"])
+    if "batch" in data:
+        b = data["batch"] or {}
+        day, time = b.get("day"), _hhmm(b.get("time"))
+        if not isinstance(day, int) or not 0 <= day <= 6 or time is None:
+            raise api_error("Zeitpunkt ungültig", "Invalid time")
+        await _set_config(s, "promo_batch", f"{day} {time}")
+    if "slots" in data:
+        slots = []
+        for x in data["slots"] or []:
+            day, time, kind = x.get("day"), _hhmm(x.get("time")), x.get("kind")
+            if not isinstance(day, int) or not 0 <= day <= 6 or time is None or kind not in KINDS:
+                raise api_error("Termin ungültig", "Invalid slot")
+            slots.append((day, time, kind))
+        if not 1 <= len(slots) <= 21:
+            raise api_error("1 bis 21 Termine pro Woche", "1 to 21 slots a week")
+        await _set_config(s, "promo_slots", _slots_text(sorted(set(slots))))
+    return await settings(s)
+
+
+# ---------------------------------------------------------------- weeks and slots
+
+def _local(dt_utc):
+    return dt_utc.replace(tzinfo=timezone.utc).astimezone(SERVER_TZ)
+
+
+def _utc(local):
+    return local.astimezone(timezone.utc).replace(tzinfo=None)
+
+
+def week_of(dt_utc):
+    y, w, _ = _local(dt_utc).isocalendar()
+    return f"{y}-W{w:02d}"
+
+
+def _monday(local_dt):
+    d = local_dt.date() - timedelta(days=local_dt.weekday())
+    return datetime(d.year, d.month, d.day, tzinfo=SERVER_TZ)
+
+
+def week_slots(monday, slots):
+    """[(slot_at UTC, kind)] of the week starting at that Monday (Berlin)."""
+    out = []
+    for d, t, k in slots:
+        h, m = map(int, t.split(":"))
+        day = monday + timedelta(days=d)
+        out.append((_utc(datetime(day.year, day.month, day.day, h, m, tzinfo=SERVER_TZ)), k))
+    return sorted(out)
+
+
+async def make_week(s, monday, now=None):
+    """Posts for the slots of the week starting at `monday` that are still ahead and don't exist yet; each gets its
+    first revision in the queue. Returns the new posts."""
+    now = now or utcnow()
+    cfg = await settings(s)
+    slots = [(x["day"], x["time"], x["kind"]) for x in cfg["slots"]]
+    taken = set(await s.scalars(select(PromoPost.slot_at).where(PromoPost.week == week_of(_utc(monday + timedelta(hours=12))))))
+    made = []
+    for at, kind in week_slots(monday, slots):
+        if at <= now or at in taken:
+            continue
+        post = PromoPost(kind=kind, slot_at=at, week=week_of(at), status="making")
+        s.add(post)
+        await s.flush()
+        s.add(PromoRevision(post_id=post.id, number=1))
+        made.append(post)
+    return made
+
+
+async def batch_due(s, now=None):
+    """The weekly batch: once its time this week has passed, the coming week's posts are made (once per week)."""
+    now = now or utcnow()
+    cfg = await settings(s)
+    if not cfg["on"]:
+        return []
+    local = _local(now)
+    h, m = map(int, cfg["batch"]["time"].split(":"))
+    this_monday = _monday(local)
+    run_day = this_monday + timedelta(days=cfg["batch"]["day"])
+    run_at = datetime(run_day.year, run_day.month, run_day.day, h, m, tzinfo=SERVER_TZ)
+    if local < run_at:
+        return []
+    target = this_monday + timedelta(days=7)
+    label = week_of(_utc(target + timedelta(hours=12)))
+    if await _config(s, "promo_batched") == label:
+        return []
+    await _set_config(s, "promo_batched", label)
+    return await make_week(s, target, now)
+
+
+# ---------------------------------------------------------------- publishing
+
+class Channel:
+    """A platform the posts go to. Connected in the next step (their APIs); until then nothing is enabled and approved
+    posts become "manual" at their slot."""
+    name = ""
+    enabled = False
+
+    async def publish(self, post, revision, files):
+        raise NotImplementedError
+
+
+class Instagram(Channel):
+    name = "instagram"
+
+
+class TikTok(Channel):
+    name = "tiktok"
+
+
+def default_channels():
+    return {c.name: c for c in (Instagram(), TikTok())}
+
+
+async def publish(s, app, post):
+    """Sends an approved post to its platforms' connected channels; none connected = manual."""
+    rev = await current_revision(s, post)
+    wanted = [p for p in post.platforms.split(",") if p]
+    live = [app.promo_channels[p] for p in wanted if p in app.promo_channels and app.promo_channels[p].enabled]
+    if rev is None:
+        post.status = "failed"
+        post.result = json.dumps({"error": "no ready revision"})
+        return
+    if not live:
+        post.status = "manual"
+        return
+    post.status = "publishing"
+    await s.commit()
+    result, ok = {}, True
+    for ch in live:
+        try:
+            result[ch.name] = await ch.publish(post, rev, json.loads(rev.media))
+        except Exception as e:                        # noqa: BLE001 - one platform failing doesn't stop the other
+            log.exception("publishing promo post %s to %s failed", post.id, ch.name)
+            result[ch.name] = {"error": f"{type(e).__name__}: {e}"[:300]}
+            ok = False
+    post.result = json.dumps(result)
+    post.status = "posted" if ok else "failed"
+    if ok:
+        post.posted_at = utcnow()
+
+
+# ---------------------------------------------------------------- the loop
+
+async def current_revision(s, post):
+    if not post.revision:
+        return None
+    return await s.scalar(select(PromoRevision).where(PromoRevision.post_id == post.id,
+                                                      PromoRevision.number == post.revision,
+                                                      PromoRevision.status == "ready"))
+
+
+async def _queued_or_making(s, post_id):
+    return await s.scalar(select(func.count()).select_from(PromoRevision).where(
+        PromoRevision.post_id == post_id, PromoRevision.status.in_(("queued", "making")))) or 0
+
+
+async def new_revision(s, post, feedback=""):
+    last = await s.scalar(select(func.max(PromoRevision.number)).where(PromoRevision.post_id == post.id)) or 0
+    s.add(PromoRevision(post_id=post.id, number=last + 1, feedback=feedback))
+    post.status = "making"
+    post.approved_at, post.approved_by = None, ""
+
+
+async def tick(s, app, now=None):
+    """One round: the weekly batch, dead worker jobs, the automatic second try, due posts, old files."""
+    now = now or utcnow()
+    await batch_due(s, now)
+    # the worker stopped in the middle of a job
+    for rev in await s.scalars(select(PromoRevision).where(
+            PromoRevision.status == "making", PromoRevision.claimed_at < now - timedelta(hours=STALE_HOURS))):
+        rev.status, rev.error, rev.finished_at = "failed", "the worker stopped (no answer for hours)", now
+        await _after_failure(s, rev)
+    # nothing ready shortly before the slot: one more try
+    for post in await s.scalars(select(PromoPost).where(
+            PromoPost.status == "failed", PromoPost.revision == 0, PromoPost.retried.is_(False),
+            PromoPost.slot_at > now, PromoPost.slot_at <= now + RETRY_BEFORE)):
+        post.retried = True
+        await new_revision(s, post, "")
+    await s.commit()
+    for post in await s.scalars(select(PromoPost).where(PromoPost.status == "approved", PromoPost.slot_at <= now)):
+        await publish(s, app, post)
+        await s.commit()
+    await purge(s, app.blobs, now)
+    await s.commit()
+
+
+async def _after_failure(s, rev):
+    post = await s.get(PromoPost, rev.post_id)
+    if post is not None and not await _queued_or_making(s, post.id):
+        # an older ready revision stays the current one; without any the post failed
+        post.status = "review" if post.revision else "failed"
+
+
+async def purge(s, blobs, now):
+    """Files of revisions nobody needs any more (the post is done)."""
+    done = list(await s.scalars(select(PromoPost).where(PromoPost.status.in_(("posted", "skipped", "manual")))))
+    for post in done:
+        since = post.posted_at or post.approved_at or post.slot_at
+        for rev in await s.scalars(select(PromoRevision).where(PromoRevision.post_id == post.id,
+                                                               PromoRevision.media != "[]")):
+            keep = rev.number == post.revision and post.status != "skipped"
+            if since < now - timedelta(days=KEEP_DAYS if keep else PURGE_DAYS):
+                await delete_files(blobs, rev)
+
+
+async def delete_files(blobs, rev):
+    for m in json.loads(rev.media or "[]"):
+        for key in (m.get("key"), m.get("thumb")):
+            if key:
+                try:
+                    await blobs.delete(key)
+                except BlobUnavailable:
+                    return
+    rev.media = "[]"
+
+
+async def run(app, db):
+    """Background loop of the real server (and the e2e server): a round every TICK_SECONDS or when woken."""
+    while True:
+        try:
+            async with db.session() as s:
+                await tick(s, app)
+        except Exception:
+            log.exception("promo round failed")
+        try:
+            await asyncio.wait_for(app.promo_wake.wait(), TICK_SECONDS)
+        except asyncio.TimeoutError:
+            pass
+        app.promo_wake.clear()
+
+
+# ---------------------------------------------------------------- JSON
+
+def media_json(rev, base):
+    out = []
+    for i, m in enumerate(json.loads(rev.media or "[]")):
+        out.append(dict(kind=m.get("kind", "image"), width=m.get("width", 0), height=m.get("height", 0),
+                        duration=m.get("duration", 0), url=f"{base}/{rev.id}/{i}",
+                        thumb=f"{base}/{rev.id}/{i}?thumb=1" if m.get("thumb") else f"{base}/{rev.id}/{i}"))
+    return out
+
+
+def revision_json(rev, base="/api/admin/promo/media"):
+    return dict(id=rev.id, number=rev.number, status=rev.status, feedback=rev.feedback, progress=rev.progress,
+                caption=rev.caption, hashtags=rev.hashtags, topic=rev.topic, look=rev.look, notes=rev.notes,
+                error=rev.error, media=media_json(rev, base), created_at=iso(rev.created_at),
+                finished_at=iso(rev.finished_at))
+
+
+async def post_json(s, post, revisions=False):
+    revs = list(await s.scalars(select(PromoRevision).where(PromoRevision.post_id == post.id)
+                                .order_by(PromoRevision.number.desc())))
+    current = next((r for r in revs if r.number == post.revision and r.status == "ready"), None)
+    working = next((r for r in revs if r.status in ("queued", "making")), None)
+    out = dict(id=post.id, kind=post.kind, slot_at=iso(post.slot_at), week=post.week, status=post.status,
+               topic=post.topic, look=post.look, platforms=[p for p in post.platforms.split(",") if p],
+               approved_at=iso(post.approved_at), approved_by=post.approved_by, posted_at=iso(post.posted_at),
+               result=json.loads(post.result or "{}"), revisions_count=len(revs),
+               current=revision_json(current) if current else None,
+               working=revision_json(working) if working else None,
+               failed=revs[0].error if revs and revs[0].status == "failed" else "")
+    if revisions:
+        out["revisions"] = [revision_json(r) for r in revs]
+    return out
+
+
+def worker_json(app):
+    w = app.promo_worker
+    seen = w.get("seen")
+    online = seen is not None and (utcnow() - seen).total_seconds() < WORKER_SEEN
+    return dict(online=online, seen=iso(seen), claude=bool(w.get("claude")) and online, busy=w.get("busy"),
+                version=w.get("version", ""))
+
+
+def channels_json(app):
+    return {name: dict(connected=ch.enabled) for name, ch in app.promo_channels.items()}
+
+
+# ---------------------------------------------------------------- serving files (Range for the video player)
+
+async def serve(blobs, key, content_type=None):
+    headers = {"Cache-Control": "private, max-age=3600", "Accept-Ranges": "bytes"}
+    rng = request.headers.get("Range", "")
+    try:
+        st = await blobs.stat(key)
+        if st is None:
+            return Response(status=404)
+        size, ctype = st
+        ctype = content_type or ctype
+        if rng.startswith("bytes="):
+            start_s, _, end_s = rng[6:].split(",")[0].partition("-")
+            try:
+                if start_s:
+                    start = int(start_s)
+                    end = min(int(end_s), size - 1) if end_s else size - 1
+                else:
+                    start, end = max(0, size - int(end_s)), size - 1
+            except ValueError:
+                return Response(status=416, headers={"Content-Range": f"bytes */{size}"})
+            if start >= size or start > end:
+                return Response(status=416, headers={"Content-Range": f"bytes */{size}"})
+            data = await blobs.read(key, start, end - start + 1)
+            if data is None:
+                return Response(status=404)
+            headers["Content-Range"] = f"bytes {start}-{end}/{size}"
+            return Response(data, status=206, content_type=ctype, headers=headers)
+        obj = await blobs.get(key)
+    except BlobUnavailable:
+        return Response(status=503)
+    if obj is None:
+        return Response(status=404)
+    return Response(obj[0], content_type=ctype, headers=headers)
+
+
+# ---------------------------------------------------------------- routes
+
+def register(app, db, admin_only, api_error):
+    app.promo_worker = {}
+    app.promo_wake = asyncio.Event()
+    if not hasattr(app, "promo_channels"):
+        app.promo_channels = default_channels()
+    worker_token = os.environ.get("PROMO_WORKER_TOKEN", "")
+
+    async def get_post(post_id):
+        post = await g.s.get(PromoPost, post_id)
+        if post is None:
+            raise api_error("Nicht gefunden", "Not found", 404)
+        return post
+
+    def wake():
+        app.promo_wake.set()
+
+    # ---- admin app
+
+    @app.get("/api/admin/promo")
+    @admin_only
+    async def admin_promo():
+        """?group=review|making|planned|posted (default review), paged; counts per group, the worker, the channels,
+        the settings."""
+        group = request.args.get("group", "review")
+        if group not in GROUPS:
+            raise api_error("Liste unbekannt", "Unknown list")
+        from .posts import page_args
+        offset, limit = page_args()
+        order = PromoPost.slot_at.desc() if group in ORDER_DESC else PromoPost.slot_at.asc()
+        rows = list(await g.s.scalars(select(PromoPost).where(PromoPost.status.in_(GROUPS[group]))
+                                      .order_by(order, PromoPost.id).offset(offset).limit(limit)))
+        counts = dict((await g.s.execute(select(PromoPost.status, func.count()).group_by(PromoPost.status))).all())
+        return jsonify(posts=[await post_json(g.s, p) for p in rows],
+                       counts={k: sum(counts.get(x, 0) for x in v) for k, v in GROUPS.items()},
+                       worker=worker_json(app), channels=channels_json(app), settings=await settings(g.s))
+
+    @app.get("/api/admin/promo/<int:post_id>")
+    @admin_only
+    async def admin_promo_post(post_id):
+        return jsonify(post=await post_json(g.s, await get_post(post_id), revisions=True))
+
+    @app.post("/api/admin/promo/<int:post_id>/approve")
+    @admin_only
+    async def admin_promo_approve(post_id):
+        """{"now": true}: published at once (the slot moves to now); else at its slot (at once if it passed)."""
+        post = await get_post(post_id)
+        data = await request.get_json(force=True, silent=True) or {}
+        # failed with a ready revision = its publishing failed: approving again tries again
+        if post.status not in ("review", "failed", "manual", "approved") or await current_revision(g.s, post) is None:
+            raise api_error("Nichts Fertiges zum Freigeben", "Nothing ready to approve", 409)
+        if data.get("now"):
+            post.slot_at = utcnow()
+        post.status, post.approved_at, post.approved_by = "approved", utcnow(), g.user.username
+        post.result = "{}"
+        if post.slot_at <= utcnow():
+            await publish(g.s, app, post)
+        return jsonify(post=await post_json(g.s, post, revisions=True))
+
+    @app.post("/api/admin/promo/<int:post_id>/unapprove")
+    @admin_only
+    async def admin_promo_unapprove(post_id):
+        post = await get_post(post_id)
+        if post.status != "approved":
+            raise api_error("Nicht freigegeben", "Not approved", 409)
+        post.status, post.approved_at, post.approved_by = "review", None, ""
+        return jsonify(post=await post_json(g.s, post, revisions=True))
+
+    @app.post("/api/admin/promo/<int:post_id>/revise")
+    @admin_only
+    async def admin_promo_revise(post_id):
+        """{"feedback": "..."}: a new revision with that feedback; "fresh": true = something entirely different."""
+        post = await get_post(post_id)
+        data = await request.get_json(force=True, silent=True) or {}
+        feedback = str(data.get("feedback") or "").strip()[:2000]
+        if data.get("fresh"):
+            feedback = ("Make something entirely new: another topic and another look. " + feedback).strip()
+        if not feedback:
+            raise api_error("Was soll anders werden?", "What should change?")
+        if post.status in ("publishing", "posted"):
+            raise api_error("Schon gepostet", "Already posted", 409)
+        if await _queued_or_making(g.s, post.id):
+            raise api_error("Wird gerade gemacht", "Being made right now", 409)
+        await new_revision(g.s, post, feedback)
+        wake()
+        return jsonify(post=await post_json(g.s, post, revisions=True))
+
+    @app.put("/api/admin/promo/<int:post_id>")
+    @admin_only
+    async def admin_promo_edit(post_id):
+        """{"caption", "hashtags", "slot_at" (ISO, UTC), "platforms": [...]}: the caption / hashtags of the current
+        revision changed by hand; slot and platforms of the post."""
+        post = await get_post(post_id)
+        data = await request.get_json(force=True, silent=True) or {}
+        if post.status in ("publishing", "posted"):
+            raise api_error("Schon gepostet", "Already posted", 409)
+        rev = await current_revision(g.s, post)
+        if "caption" in data or "hashtags" in data:
+            if rev is None:
+                raise api_error("Noch nichts fertig", "Nothing ready yet", 409)
+            if "caption" in data:
+                rev.caption = str(data["caption"] or "")[:MAX_CAPTION]
+            if "hashtags" in data:
+                rev.hashtags = clean_hashtags(data["hashtags"], api_error)
+        if "slot_at" in data:
+            try:
+                at = datetime.fromisoformat(str(data["slot_at"]).replace("Z", "+00:00"))
+            except ValueError:
+                raise api_error("Zeit ungültig", "Invalid time")
+            post.slot_at = at.astimezone(timezone.utc).replace(tzinfo=None) if at.tzinfo else at
+            post.week = week_of(post.slot_at)
+        if "platforms" in data:
+            ps = [p for p in data["platforms"] or [] if p in PLATFORMS]
+            if not ps:
+                raise api_error("Mindestens eine Plattform", "At least one platform")
+            post.platforms = ",".join(dict.fromkeys(ps))
+        return jsonify(post=await post_json(g.s, post, revisions=True))
+
+    @app.post("/api/admin/promo/<int:post_id>/posted")
+    @admin_only
+    async def admin_promo_posted(post_id):
+        """Posted by hand (no channel connected)."""
+        post = await get_post(post_id)
+        if post.status not in ("manual", "approved", "failed", "review"):
+            raise api_error("Nicht möglich", "Not possible", 409)
+        if await current_revision(g.s, post) is None:
+            raise api_error("Noch nichts fertig", "Nothing ready yet", 409)
+        post.status, post.posted_at = "posted", utcnow()
+        post.result = json.dumps({"manual": {"by": g.user.username}})
+        return jsonify(post=await post_json(g.s, post, revisions=True))
+
+    @app.post("/api/admin/promo/<int:post_id>/skip")
+    @admin_only
+    async def admin_promo_skip(post_id):
+        post = await get_post(post_id)
+        if post.status in ("publishing", "posted"):
+            raise api_error("Schon gepostet", "Already posted", 409)
+        post.status = "skipped"
+        for rev in await g.s.scalars(select(PromoRevision).where(PromoRevision.post_id == post.id,
+                                                                 PromoRevision.status == "queued")):
+            rev.status, rev.error = "failed", "skipped"
+        return jsonify(post=await post_json(g.s, post, revisions=True))
+
+    @app.get("/api/admin/promo/media/<int:rev_id>/<int:index>")
+    @admin_only
+    async def admin_promo_media(rev_id, index):
+        rev = await g.s.get(PromoRevision, rev_id)
+        media = json.loads(rev.media or "[]") if rev else []
+        if not 0 <= index < len(media):
+            return Response(status=404)
+        m = media[index]
+        key = m.get("thumb") if request.args.get("thumb") and m.get("thumb") else m["key"]
+        return await serve(app.blobs, key)
+
+    @app.get("/api/admin/promo/settings")
+    @admin_only
+    async def admin_promo_settings():
+        return jsonify(settings=await settings(g.s), worker=worker_json(app), channels=channels_json(app))
+
+    @app.put("/api/admin/promo/settings")
+    @admin_only
+    async def admin_promo_save_settings():
+        data = await request.get_json(force=True, silent=True) or {}
+        out = await save_settings(g.s, data, api_error)
+        wake()
+        return jsonify(settings=out, worker=worker_json(app), channels=channels_json(app))
+
+    @app.post("/api/admin/promo/batch")
+    @admin_only
+    async def admin_promo_batch():
+        """{"week": "current" | "next"}: that week's posts now (only slots still ahead and not made yet)."""
+        data = await request.get_json(force=True, silent=True) or {}
+        monday = _monday(_local(utcnow())) + timedelta(days=7 if data.get("week") == "next" else 0)
+        made = await make_week(g.s, monday)
+        wake()
+        return jsonify(made=len(made))
+
+    # ---- the promo worker (its own container on the server)
+
+    def worker_only(view):
+        @functools.wraps(view)
+        async def wrapper(*args, **kwargs):
+            token = request.headers.get("Authorization", "").removeprefix("Bearer ").strip()
+            # never through nginx (it sets X-Real-IP): only from the containers next to the app
+            if not worker_token or request.headers.get("X-Real-IP") or not hmac.compare_digest(token, worker_token):
+                return Response(status=404)
+            async with db.session() as s:
+                g.s = s
+                result = await view(*args, **kwargs)
+                await s.commit()
+                return result
+        return wrapper
+
+    async def get_revision(rev_id):
+        rev = await g.s.get(PromoRevision, rev_id)
+        if rev is None or rev.status != "making":
+            raise api_error("Kein laufender Auftrag", "No running job", 409)
+        return rev
+
+    @app.post("/api/promo-worker/next")
+    @worker_only
+    async def worker_next():
+        """{"claude": bool, "version"}: the worker is alive; answers the next job ({"job": null} = nothing to do).
+        Revisions with the admin's feedback first, then by slot."""
+        data = await request.get_json(force=True, silent=True) or {}
+        app.promo_worker.update(seen=utcnow(), claude=bool(data.get("claude")), version=str(data.get("version", ""))[:40])
+        busy = await g.s.scalar(select(PromoRevision.id).where(PromoRevision.status == "making").limit(1))
+        app.promo_worker["busy"] = busy
+        if busy or not data.get("claude"):
+            return jsonify(job=None)
+        row = (await g.s.execute(
+            select(PromoRevision, PromoPost).join(PromoPost, PromoPost.id == PromoRevision.post_id)
+            .where(PromoRevision.status == "queued", PromoPost.status == "making")
+            .order_by((PromoRevision.feedback == "").asc(), PromoPost.slot_at.asc(), PromoRevision.id.asc())
+            .limit(1))).first()
+        if row is None:
+            return jsonify(job=None)
+        rev, post = row
+        rev.status, rev.claimed_at, rev.progress = "making", utcnow(), "started"
+        app.promo_worker["busy"] = rev.id
+        previous = await current_revision(g.s, post)
+        history = list(await g.s.scalars(select(PromoPost).where(PromoPost.id != post.id, PromoPost.topic != "")
+                                         .order_by(PromoPost.slot_at.desc()).limit(HISTORY)))
+        cfg = await settings(g.s)
+        return jsonify(job=dict(
+            revision_id=rev.id, number=rev.number, feedback=rev.feedback, lang=cfg["lang"],
+            post=dict(id=post.id, kind=post.kind, slot_at=iso(post.slot_at), slides=SLIDES if post.kind == "carousel" else 0),
+            previous=dict(number=previous.number, caption=previous.caption, hashtags=previous.hashtags,
+                          topic=previous.topic, look=previous.look, notes=previous.notes) if previous else None,
+            history=[dict(kind=p.kind, slot_at=iso(p.slot_at), status=p.status, topic=p.topic, look=p.look)
+                     for p in history]))
+
+    @app.post("/api/promo-worker/revisions/<int:rev_id>/progress")
+    @worker_only
+    async def worker_progress(rev_id):
+        rev = await get_revision(rev_id)
+        rev.progress = str((await request.get_json(force=True, silent=True) or {}).get("text", ""))[:200]
+        app.promo_worker["seen"] = utcnow()
+        return jsonify(ok=True)
+
+    @app.post("/api/promo-worker/revisions/<int:rev_id>/fail")
+    @worker_only
+    async def worker_fail(rev_id):
+        rev = await get_revision(rev_id)
+        rev.status, rev.finished_at = "failed", utcnow()
+        rev.error = str((await request.get_json(force=True, silent=True) or {}).get("error", "") or "failed")[:2000]
+        await _after_failure(g.s, rev)
+        app.promo_worker["busy"] = None
+        return jsonify(ok=True)
+
+    @app.post("/api/promo-worker/revisions/<int:rev_id>/done")
+    @worker_only
+    async def worker_done(rev_id):
+        """multipart: "meta" = JSON {"caption", "hashtags": [...], "topic", "look", "notes", "media": [{"width",
+        "height", "duration"}]}, files "file0".."fileN" (+ "thumb0".. for a video's still)."""
+        rev = await get_revision(rev_id)
+        post = await g.s.get(PromoPost, rev.post_id)
+        form, files = await request.form, await request.files
+        try:
+            meta = json.loads(form.get("meta") or "{}")
+        except ValueError:
+            raise api_error("meta: kein JSON", "meta: not JSON")
+        want = 1 if post.kind == "video" else SLIDES
+        uploads = [files.get(f"file{i}") for i in range(want)]
+        if any(f is None for f in uploads) or files.get(f"file{want}") is not None:
+            raise api_error(f"{want} Datei(en) erwartet", f"{want} file(s) expected")
+        caption = str(meta.get("caption") or "").strip()
+        if not caption or len(caption) > MAX_CAPTION:
+            raise api_error("Caption fehlt oder zu lang", "Caption missing or too long")
+        hashtags = clean_hashtags(meta.get("hashtags") or [], api_error)
+        info = meta.get("media") or []
+        stored = []
+        for i, f in enumerate(uploads):
+            data = f.read()
+            if post.kind == "video":
+                if f.mimetype != "video/mp4" or len(data) > MAX_VIDEO:
+                    raise api_error("Video: MP4 bis 150 MB", "Video: MP4 up to 150 MB")
+                ext, kind = "mp4", "video"
+            else:
+                if f.mimetype not in ("image/jpeg", "image/png") or len(data) > MAX_IMAGE:
+                    raise api_error("Slide: JPEG/PNG bis 15 MB", "Slide: JPEG/PNG up to 15 MB")
+                ext, kind = ("jpg" if f.mimetype == "image/jpeg" else "png"), "image"
+            key = f"{PREFIX}{post.id}/r{rev.number}/{i}.{ext}"
+            await app.blobs.put(key, data, f.mimetype)
+            item = dict(key=key, kind=kind)
+            x = info[i] if i < len(info) and isinstance(info[i], dict) else {}
+            for field in ("width", "height"):
+                item[field] = int(x.get(field) or 0)
+            item["duration"] = round(float(x.get("duration") or 0), 2)
+            thumb = files.get(f"thumb{i}")
+            if thumb is not None and thumb.mimetype in ("image/jpeg", "image/png"):
+                tkey = f"{PREFIX}{post.id}/r{rev.number}/{i}_thumb.jpg"
+                await app.blobs.put(tkey, thumb.read(), thumb.mimetype)
+                item["thumb"] = tkey
+            stored.append(item)
+        rev.media = json.dumps(stored)
+        rev.caption, rev.hashtags = caption, hashtags
+        rev.topic, rev.look = str(meta.get("topic") or "")[:160], str(meta.get("look") or "")[:160]
+        rev.notes = str(meta.get("notes") or "")[:2000]
+        rev.status, rev.finished_at, rev.progress = "ready", utcnow(), ""
+        if post.status in ("making", "review", "failed"):          # skipped meanwhile: stays skipped
+            post.revision, post.topic, post.look = rev.number, rev.topic, rev.look
+            post.status = "review"
+        app.promo_worker["busy"] = None
+        return jsonify(ok=True)
+
+
+def clean_hashtags(value, api_error):
+    items = value.split() if isinstance(value, str) else list(value or [])
+    tags = []
+    for t in items:
+        t = "#" + str(t).strip().lstrip("#")
+        if not re.fullmatch(r"#\w{1,60}", t):
+            raise api_error(f"Hashtag ungültig: {t}", f"Invalid hashtag: {t}")
+        if t.lower() not in (x.lower() for x in tags):
+            tags.append(t)
+    if len(tags) > MAX_HASHTAGS:
+        raise api_error(f"Höchstens {MAX_HASHTAGS} Hashtags", f"At most {MAX_HASHTAGS} hashtags")
+    return " ".join(tags)

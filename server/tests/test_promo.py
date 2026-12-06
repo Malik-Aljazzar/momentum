@@ -1,0 +1,303 @@
+"""Promo posts (server/promo.py): the weekly batch, the worker's jobs, review in the admin app, publishing."""
+import io
+import json
+from datetime import datetime, timedelta, timezone
+
+from sqlalchemy import select
+from werkzeug.datastructures import FileStorage
+
+from .. import promo
+from ..db import PromoPost, PromoRevision
+from ..limits import SERVER_TZ
+from .test_admin import make_admin
+from .test_social import png, run, user
+
+TOKEN = "worker-secret"
+WORKER = {"Authorization": f"Bearer {TOKEN}"}
+FUTURE = datetime(2030, 1, 7, tzinfo=SERVER_TZ)          # a Monday
+
+
+def fake_mp4():
+    return b"\x00\x00\x00\x18ftypmp42" + bytes(4000)
+
+
+async def admin(app, c):
+    return await make_admin(app, c, await user(c, "boss"))
+
+
+async def plan_week(app, monday=FUTURE):
+    async with app.db.session() as s:
+        made = await promo.make_week(s, monday, now=monday.replace(tzinfo=None) - timedelta(days=1))
+        await s.commit()
+        return [p.id for p in made]
+
+
+async def next_job(c, claude=True, status=200):
+    r = await c.post("/api/promo-worker/next", headers=WORKER, json={"claude": claude, "version": "t1"})
+    assert r.status_code == status
+    return (await r.get_json())["job"] if status == 200 else None
+
+
+async def deliver(c, job, kind=None, files=None, meta=None, status=200):
+    kind = kind or job["post"]["kind"]
+    if files is None:
+        files = ({"file0": FileStorage(io.BytesIO(fake_mp4()), "v.mp4", content_type="video/mp4"),
+                  "thumb0": FileStorage(io.BytesIO(png(108, 192)), "t.png", content_type="image/png")}
+                 if kind == "video" else
+                 {f"file{i}": FileStorage(io.BytesIO(png(108, 135)), f"{i}.png", content_type="image/png") for i in range(2)})
+    meta = meta or {"caption": "Phone down. Hit the gas.", "hashtags": ["habits", "#pixelart"],
+                    "topic": f"topic of {job['revision_id']}", "look": "sunset banner",
+                    "notes": "made it", "media": [{"width": 1080, "height": 1920, "duration": 24.5}]}
+    r = await c.post(f"/api/promo-worker/revisions/{job['revision_id']}/done", headers=WORKER,
+                     form={"meta": json.dumps(meta)}, files=files)
+    assert r.status_code == status, await r.get_json()
+    return await r.get_json()
+
+
+async def tick(app, now):
+    async with app.db.session() as s:
+        await promo.tick(s, app, now=now)
+
+
+def test_settings_and_the_weekly_batch(tmp_path, monkeypatch):
+    monkeypatch.setenv("PROMO_WORKER_TOKEN", TOKEN)
+
+    async def scenario(app, c):
+        boss = await admin(app, c)
+        cfg = (await boss.req("get", "/api/admin/promo/settings"))["settings"]
+        assert cfg["on"] is False and cfg["lang"] == "en" and cfg["batch"] == {"day": 6, "time": "01:00"}
+        assert [x["kind"] for x in cfg["slots"]].count("video") == 2 and len(cfg["slots"]) == 7
+        await boss.req("put", "/api/admin/promo/settings", json={"lang": "fr"}, status=400)
+        await boss.req("put", "/api/admin/promo/settings", json={"slots": [{"day": 7, "time": "18:00", "kind": "video"}]}, status=400)
+        await boss.req("put", "/api/admin/promo/settings", json={"batch": {"day": 6, "time": "25:00"}}, status=400)
+
+        # off: nothing happens at the batch time
+        sunday_night = datetime(2030, 1, 6, 1, 30, tzinfo=SERVER_TZ)
+        await tick(app, sunday_night.astimezone(timezone.utc).replace(tzinfo=None))
+        assert (await boss.req("get", "/api/admin/promo?group=making"))["counts"]["making"] == 0
+
+        cfg = (await boss.req("put", "/api/admin/promo/settings", json={"on": True, "lang": "de"}))["settings"]
+        assert cfg["on"] is True and cfg["lang"] == "de"
+        before = datetime(2030, 1, 6, 0, 30, tzinfo=SERVER_TZ)      # before Sunday 01:00
+        await tick(app, before.astimezone(timezone.utc).replace(tzinfo=None))
+        assert (await boss.req("get", "/api/admin/promo?group=making"))["counts"]["making"] == 0
+        await tick(app, sunday_night.astimezone(timezone.utc).replace(tzinfo=None))
+        res = await boss.req("get", "/api/admin/promo?group=making")
+        assert res["counts"]["making"] == 7
+        posts = res["posts"]
+        assert [p["kind"] for p in posts].count("carousel") == 5
+        assert {p["week"] for p in posts} == {"2030-W02"}
+        assert posts[0]["slot_at"] == "2030-01-07T17:00:00Z"            # Monday 18:00 Berlin
+        assert all(p["working"]["status"] == "queued" and p["current"] is None for p in posts)
+        # once per week
+        await tick(app, (sunday_night + timedelta(hours=3)).astimezone(timezone.utc).replace(tzinfo=None))
+        assert (await boss.req("get", "/api/admin/promo?group=making"))["counts"]["making"] == 7
+        # by hand: the slots of a week still ahead that don't exist yet
+        assert (await boss.req("post", "/api/admin/promo/batch", json={"week": "next"}))["made"] in range(0, 8)
+        assert (await boss.req("get", "/api/admin/promo?group=nope", status=400))
+        assert (await c.get("/api/admin/promo")).status_code == 401
+
+    run(tmp_path, scenario)
+
+
+def test_the_worker_makes_posts_the_admin_reviews_and_approves(tmp_path, monkeypatch):
+    monkeypatch.setenv("PROMO_WORKER_TOKEN", TOKEN)
+
+    async def scenario(app, c):
+        boss = await admin(app, c)
+        ids = await plan_week(app)
+        # only the worker, only from inside the server
+        assert (await c.post("/api/promo-worker/next", json={"claude": True})).status_code == 404
+        assert (await c.post("/api/promo-worker/next", headers={"Authorization": "Bearer nope"}, json={})).status_code == 404
+        assert (await c.post("/api/promo-worker/next", headers={**WORKER, "X-Real-IP": "1.2.3.4"}, json={})).status_code == 404
+        assert await next_job(c, claude=False) is None                  # no Claude login: nothing to do
+        st = (await boss.req("get", "/api/admin/promo/settings"))["worker"]
+        assert st["online"] is True and st["claude"] is False
+
+        job = await next_job(c)
+        assert job["post"]["id"] == ids[0] and job["post"]["kind"] == "carousel" and job["post"]["slides"] == 2
+        assert job["number"] == 1 and job["feedback"] == "" and job["previous"] is None and job["lang"] == "en"
+        assert await next_job(c) is None                                # one job at a time
+        assert (await boss.req("get", "/api/admin/promo/settings"))["worker"]["busy"] == job["revision_id"]
+        r = await c.post(f"/api/promo-worker/revisions/{job['revision_id']}/progress", headers=WORKER, json={"text": "rendering 1/2"})
+        assert r.status_code == 200
+        res = await boss.req("get", "/api/admin/promo?group=making")
+        assert res["posts"][0]["working"]["progress"] == "rendering 1/2"
+
+        # checked: the files a carousel needs, the caption, at most 5 hashtags
+        await deliver(c, job, files={"file0": FileStorage(io.BytesIO(png()), "0.png", content_type="image/png")}, status=400)
+        await deliver(c, job, meta={"caption": "x", "hashtags": ["a", "b", "c", "d", "e", "f"]}, status=400)
+        await deliver(c, job, meta={"caption": "", "hashtags": []}, status=400)
+        await deliver(c, job)
+        res = await boss.req("get", "/api/admin/promo?group=review")
+        assert res["counts"]["review"] == 1 and res["counts"]["making"] == 6
+        post = res["posts"][0]
+        cur = post["current"]
+        assert post["status"] == "review" and post["topic"] == f"topic of {job['revision_id']}"
+        assert cur["caption"] == "Phone down. Hit the gas." and cur["hashtags"] == "#habits #pixelart"
+        assert [m["kind"] for m in cur["media"]] == ["image", "image"]
+        slide = await boss.req("get", cur["media"][1]["url"])
+        assert slide[:4] == b"\x89PNG"
+        assert (await c.get(cur["media"][1]["url"])).status_code == 401     # admin only
+
+        # the next job sees what was made (to make something different)
+        job2 = await next_job(c)
+        assert job2["post"]["id"] == ids[1] and job2["post"]["kind"] == "video"
+        assert [h["topic"] for h in job2["history"]] == [f"topic of {job['revision_id']}"]
+        await deliver(c, job2)
+        video = (await boss.req("get", f"/api/admin/promo/{ids[1]}"))["post"]
+        m = video["current"]["media"][0]
+        assert m["kind"] == "video" and m["duration"] == 24.5 and m["thumb"].endswith("?thumb=1")
+        # the video player reads ranges
+        r = await c.get(m["url"], headers={**boss.h, "Range": "bytes=0-11"})
+        assert r.status_code == 206 and (await r.get_data())[4:8] == b"ftyp"
+        assert r.headers["Content-Range"] == f"bytes 0-11/{len(fake_mp4())}"
+
+        # approved: goes out at its slot; no channel connected = post it by hand
+        p = (await boss.req("post", f"/api/admin/promo/{ids[0]}/approve", json={}))["post"]
+        assert p["status"] == "approved" and p["approved_by"] == "boss"
+        res = await boss.req("get", "/api/admin/promo?group=planned")
+        assert [x["id"] for x in res["posts"]] == [ids[0]]
+        await tick(app, datetime(2030, 1, 7, 12, 0))                    # before the slot
+        assert (await boss.req("get", f"/api/admin/promo/{ids[0]}"))["post"]["status"] == "approved"
+        await tick(app, datetime(2030, 1, 7, 17, 1))
+        p = (await boss.req("get", f"/api/admin/promo/{ids[0]}"))["post"]
+        assert p["status"] == "manual"
+        p = (await boss.req("post", f"/api/admin/promo/{ids[0]}/posted"))["post"]
+        assert p["status"] == "posted" and p["posted_at"]
+        assert [x["id"] for x in (await boss.req("get", "/api/admin/promo?group=posted"))["posts"]] == [ids[0]]
+        await boss.req("post", f"/api/admin/promo/{ids[0]}/revise", json={"feedback": "x"}, status=409)
+
+        # caption / hashtags / slot / platforms by hand
+        p = (await boss.req("put", f"/api/admin/promo/{ids[1]}", json={
+            "caption": "Free. No ads.", "hashtags": "#momentum #habittracker", "platforms": ["instagram"],
+            "slot_at": "2030-01-08T19:30:00Z"}))["post"]
+        assert p["current"]["caption"] == "Free. No ads." and p["platforms"] == ["instagram"]
+        assert p["slot_at"] == "2030-01-08T19:30:00Z"
+        await boss.req("put", f"/api/admin/promo/{ids[1]}", json={"platforms": ["myspace"]}, status=400)
+
+    run(tmp_path, scenario)
+
+
+def test_revisions_keep_the_old_ones_and_approve_now_publishes(tmp_path, monkeypatch):
+    monkeypatch.setenv("PROMO_WORKER_TOKEN", TOKEN)
+
+    class Fake(promo.Channel):
+        def __init__(self, name, fail=False):
+            self.name, self.enabled, self.fail, self.sent = name, True, fail, []
+
+        async def publish(self, post, revision, files):
+            if self.fail:
+                raise RuntimeError("token expired")
+            self.sent.append((post.id, revision.number, len(files)))
+            return {"id": f"{self.name}-{post.id}"}
+
+    async def scenario(app, c):
+        boss = await admin(app, c)
+        ids = await plan_week(app)
+        await deliver(c, await next_job(c))
+        # a revision: the old one stays the current one until the new one is ready
+        await boss.req("post", f"/api/admin/promo/{ids[0]}/revise", json={"feedback": ""}, status=400)
+        p = (await boss.req("post", f"/api/admin/promo/{ids[0]}/revise", json={"feedback": "Bigger text on slide 1"}))["post"]
+        assert p["status"] == "making" and p["current"]["number"] == 1 and p["working"]["feedback"] == "Bigger text on slide 1"
+        await boss.req("post", f"/api/admin/promo/{ids[0]}/revise", json={"feedback": "again"}, status=409)
+        job = await next_job(c)                                         # the admin's feedback comes first
+        assert job["post"]["id"] == ids[0] and job["number"] == 2 and job["feedback"] == "Bigger text on slide 1"
+        assert job["previous"]["number"] == 1 and job["previous"]["caption"] == "Phone down. Hit the gas."
+        await deliver(c, job, meta={"caption": "Bigger now", "hashtags": [], "topic": "t2", "look": "l2",
+                                    "media": []})
+        p = (await boss.req("get", f"/api/admin/promo/{ids[0]}"))["post"]
+        assert p["status"] == "review" and p["current"]["number"] == 2 and p["current"]["caption"] == "Bigger now"
+        assert [r["number"] for r in p["revisions"]] == [2, 1] and p["revisions"][1]["media"]   # still viewable
+
+        # "fresh": something entirely different
+        p = (await boss.req("post", f"/api/admin/promo/{ids[0]}/revise", json={"fresh": True}))["post"]
+        assert p["working"]["feedback"].startswith("Make something entirely new")
+        job = await next_job(c)
+        r = await c.post(f"/api/promo-worker/revisions/{job['revision_id']}/fail", headers=WORKER, json={"error": "render crashed"})
+        assert r.status_code == 200
+        p = (await boss.req("get", f"/api/admin/promo/{ids[0]}"))["post"]
+        assert p["status"] == "review" and p["current"]["number"] == 2      # the ready one stays
+        assert p["revisions"][0]["status"] == "failed" and p["revisions"][0]["error"] == "render crashed"
+
+        # approve now with connected channels: out at once
+        ig, tt = Fake("instagram"), Fake("tiktok")
+        app.promo_channels = {"instagram": ig, "tiktok": tt}
+        p = (await boss.req("post", f"/api/admin/promo/{ids[0]}/approve", json={"now": True}))["post"]
+        assert p["status"] == "posted" and p["result"] == {"instagram": {"id": f"instagram-{ids[0]}"},
+                                                           "tiktok": {"id": f"tiktok-{ids[0]}"}}
+        assert ig.sent == [(ids[0], 2, 2)]
+
+        # one platform failing: failed, approving again tries again
+        await deliver(c, await next_job(c))
+        app.promo_channels = {"instagram": Fake("instagram"), "tiktok": Fake("tiktok", fail=True)}
+        p = (await boss.req("post", f"/api/admin/promo/{ids[1]}/approve", json={"now": True}))["post"]
+        assert p["status"] == "failed" and "token expired" in p["result"]["tiktok"]["error"]
+        app.promo_channels = {"instagram": Fake("instagram"), "tiktok": Fake("tiktok")}
+        p = (await boss.req("post", f"/api/admin/promo/{ids[1]}/approve", json={"now": True}))["post"]
+        assert p["status"] == "posted"
+
+        # skipped: its queue goes
+        p = (await boss.req("post", f"/api/admin/promo/{ids[2]}/skip"))["post"]
+        assert p["status"] == "skipped" and p["working"] is None
+        await boss.req("post", f"/api/admin/promo/{ids[2]}/approve", json={}, status=409)
+
+    run(tmp_path, scenario)
+
+
+def test_failed_posts_get_one_more_try_dead_jobs_fail_old_files_go(tmp_path, monkeypatch):
+    monkeypatch.setenv("PROMO_WORKER_TOKEN", TOKEN)
+
+    async def scenario(app, c):
+        boss = await admin(app, c)
+        ids = await plan_week(app)
+        job = await next_job(c)
+        await c.post(f"/api/promo-worker/revisions/{job['revision_id']}/fail", headers=WORKER, json={"error": "boom"})
+        p = (await boss.req("get", f"/api/admin/promo/{ids[0]}"))["post"]
+        assert p["status"] == "failed" and p["failed"] == "boom"
+        slot = datetime(2030, 1, 7, 17, 0)
+        await tick(app, slot - timedelta(hours=20))                     # too early for the second try
+        assert (await boss.req("get", f"/api/admin/promo/{ids[0]}"))["post"]["status"] == "failed"
+        await tick(app, slot - timedelta(hours=6))
+        p = (await boss.req("get", f"/api/admin/promo/{ids[0]}"))["post"]
+        assert p["status"] == "making" and p["working"]["number"] == 2
+        job = await next_job(c)
+        await c.post(f"/api/promo-worker/revisions/{job['revision_id']}/fail", headers=WORKER, json={"error": "boom"})
+        await tick(app, slot - timedelta(hours=5))                      # only once
+        assert (await boss.req("get", f"/api/admin/promo/{ids[0]}"))["post"]["status"] == "failed"
+
+        # the worker died in the middle of a job
+        job = await next_job(c)
+        async with app.db.session() as s:
+            rev = await s.get(PromoRevision, job["revision_id"])
+            claimed = rev.claimed_at
+        await tick(app, claimed + timedelta(hours=promo.STALE_HOURS, minutes=1))
+        p = (await boss.req("get", f"/api/admin/promo/{job['post']['id']}"))["post"]
+        assert p["revisions"][0]["status"] == "failed" and "worker stopped" in p["revisions"][0]["error"]
+
+        # files of done posts go: other revisions after a week, the posted one after KEEP_DAYS
+        job = await next_job(c)
+        await deliver(c, job)
+        pid = job["post"]["id"]
+        await boss.req("post", f"/api/admin/promo/{pid}/revise", json={"feedback": "again"})
+        await deliver(c, await next_job(c))
+        await boss.req("post", f"/api/admin/promo/{pid}/posted")
+        keys = []
+        async with app.db.session() as s:
+            post = await s.get(PromoPost, pid)
+            for rev in await s.scalars(select(PromoRevision).where(PromoRevision.post_id == pid)):
+                keys += [m["key"] for m in json.loads(rev.media)]
+            posted = post.posted_at
+        assert all([await app.blobs.stat(k) for k in keys])
+        # storage lists them as their own category
+        cats = {x["key"]: x for x in (await boss.req("get", "/api/admin/storage?refresh=1"))["categories"]}
+        assert cats["promo"]["count"] == len(keys)
+        await tick(app, posted + timedelta(days=promo.PURGE_DAYS + 1))
+        p = (await boss.req("get", f"/api/admin/promo/{pid}"))["post"]
+        assert p["revisions"][0]["media"] and not p["revisions"][1]["media"]
+        await tick(app, posted + timedelta(days=promo.KEEP_DAYS + 1))
+        p = (await boss.req("get", f"/api/admin/promo/{pid}"))["post"]
+        assert not p["revisions"][0]["media"]
+        assert not any([await app.blobs.stat(k) for k in keys])
+
+    run(tmp_path, scenario)

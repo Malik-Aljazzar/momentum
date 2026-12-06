@@ -28,7 +28,7 @@ BLOB_CATEGORIES = {
     "chat_image": "chat", "chat_video": "chat", "chat_voice": "chat",
     "avatar": "profiles", "group_image": "profiles",
     "report_image": "reports", "content_report": "reports",
-    "draft": "other", "other_media": "other", "orphan": "other",
+    "draft": "other", "other_media": "other", "orphan": "other", "promo": "other",
 }
 # DB tables -> category (unknown tables count as db_other)
 DB_TABLES = {
@@ -41,7 +41,7 @@ DB_TABLES = {
     "db_messages": ["messages", "message_reactions", "conversations", "conversation_members"],
     "db_challenges": ["challenges", "challenge_participants", "challenge_rules"],
     "db_notifications": ["notifications"],
-    "db_other": ["reports", "content_reports", "config"],
+    "db_other": ["reports", "content_reports", "config", "promo_posts", "promo_revisions"],
 }
 TABLE_CATEGORY = {t: c for c, tables in DB_TABLES.items() for t in tables}
 
@@ -197,7 +197,10 @@ async def blob_items(s, store, refresh=False):
         items.append(dict(category=cat, key=md.key, thumb=md.thumb_key or md.key, size=size, user_id=md.user_id,
                           media=md, created_at=md.created_at))
     for key, size in sizes.items():
-        if key.startswith("reports/content/"):      # content reports' snapshots (server/contentreports.py)
+        if key.startswith("promo/"):                # posts for the app's own social accounts (server/promo.py)
+            items.append(dict(category="promo", key=key, thumb=key, size=size, user_id=None, media=None,
+                              created_at=None))
+        elif key.startswith("reports/content/"):    # content reports' snapshots (server/contentreports.py)
             items.append(dict(category="content_report", key=key, thumb=key, size=size, user_id=None, media=None,
                               created_at=None))
         elif key.startswith("avatars/"):

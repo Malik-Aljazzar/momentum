@@ -42,12 +42,15 @@ import coil3.compose.setSingletonImageLoaderFactory
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import kotlinx.coroutines.launch
 
-/** Where the app is: one of the five tabs, or a screen opened from one. */
+/** Where the app is: one of the six tabs, or a screen opened from one. */
 sealed interface Screen {
     data object Tabs : Screen
     data class ReportDetail(val id: Int) : Screen
     data class CategoryDetail(val key: String) : Screen
     data class Viewer(val item: Item) : Screen
+    data class PromoDetail(val id: Int) : Screen
+    data object PromoReview : Screen
+    data object PromoSettings : Screen
 }
 
 class MainActivity : ComponentActivity() {
@@ -96,9 +99,11 @@ fun AdminApp(api: Api, save: (String, String?) -> Unit) {
             Box(Modifier.weight(1f)) {
                 when (tab) {
                     0 -> ReportsTab(api, onOpen = { open(Screen.ReportDetail(it)) }, onAuthError = logout)
-                    1 -> ContentReportsTab(api, onOpen = { open(Screen.Viewer(it)) }, onAuthError = logout)
-                    2 -> FlaggedTab(api, onOpen = { open(Screen.Viewer(it)) }, onAuthError = logout)
-                    3 -> StorageTab(api, onOpen = { open(Screen.CategoryDetail(it)) }, onAuthError = logout)
+                    1 -> PromoTab(api, onOpen = { open(Screen.PromoDetail(it)) }, onReview = { open(Screen.PromoReview) },
+                        onSettings = { open(Screen.PromoSettings) }, onAuthError = logout)
+                    2 -> ContentReportsTab(api, onOpen = { open(Screen.Viewer(it)) }, onAuthError = logout)
+                    3 -> FlaggedTab(api, onOpen = { open(Screen.Viewer(it)) }, onAuthError = logout)
+                    4 -> StorageTab(api, onOpen = { open(Screen.CategoryDetail(it)) }, onAuthError = logout)
                     else -> StatsTab(api, onLogout = logout, onAuthError = logout)
                 }
             }
@@ -108,6 +113,9 @@ fun AdminApp(api: Api, save: (String, String?) -> Unit) {
             is Screen.ReportDetail -> Overlay { ReportScreen(api, top.id, onBack = ::back, onImage = { open(Screen.Viewer(it)) }) }
             is Screen.CategoryDetail -> Overlay { CategoryScreen(api, top.key, onBack = ::back, onOpen = { open(Screen.Viewer(it)) }) }
             is Screen.Viewer -> Overlay { Viewer(api, top.item, onBack = ::back) }
+            is Screen.PromoDetail -> Overlay { PromoPostScreen(api, top.id, onBack = ::back) }
+            Screen.PromoReview -> Overlay { PromoReviewScreen(api, onBack = ::back) }
+            Screen.PromoSettings -> Overlay { PromoSettingsScreen(api, onBack = ::back) }
             Screen.Tabs -> {}
         }
     }
@@ -122,8 +130,8 @@ private fun Overlay(content: @Composable () -> Unit) {
 
 @Composable
 private fun TabBar(tab: Int, onTab: (Int) -> Unit) {
-    val tabs = listOf("REPORTS", S.t("MELDUNGEN", "CONTENT"), S.t("PRÜFEN", "REVIEW"), S.t("SPEICHER", "STORAGE"),
-        S.t("STATISTIK", "STATS"))
+    val tabs = listOf("REPORTS", "PROMO", S.t("MELDUNG", "CONTENT"), S.t("PRÜFEN", "REVIEW"), S.t("SPEICHER", "STORAGE"),
+        S.t("STATS", "STATS"))
     Row(Modifier.fillMaxWidth().background(Px.Card).border(2.dp, Px.Line)) {
         tabs.forEachIndexed { i, label ->
             val on = i == tab
@@ -133,7 +141,7 @@ private fun TabBar(tab: Int, onTab: (Int) -> Unit) {
             ) {
                 Box(Modifier.fillMaxWidth().height(4.dp).background(if (on) Px.Yellow else Px.Card))
                 Spacer(Modifier.height(12.dp))
-                Text(label, style = T.button.copy(fontSize = 10.sp, color = if (on) Px.Yellow else Px.Muted), maxLines = 1,
+                Text(label, style = T.button.copy(fontSize = 9.sp, color = if (on) Px.Yellow else Px.Muted), maxLines = 1,
                     softWrap = false)
             }
         }

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Promo.kt sharePromo: downloaded promo files in the cache, handed to the share sheet -->
+<paths>
+    <cache-path name="promo" path="promo/" />
+</paths>

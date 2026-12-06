@@ -6,7 +6,9 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -15,6 +17,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.File
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
@@ -98,6 +101,60 @@ data class ContentReportPage(val reports: List<ContentReport>, val counts: Map<S
 
 @Serializable
 data class Day(val day: String, val active: Int, val signups: Int, val posts: Int, val messages: Int)
+
+/** A promo post's file (server/promo.py): [url] / [thumb] are admin API paths (the video player reads ranges). */
+@Serializable
+data class PromoMedia(
+    val kind: String, val width: Int = 0, val height: Int = 0, val duration: Double = 0.0, val url: String,
+    val thumb: String = "",
+)
+
+/** One version of a promo post: queued | making | ready | failed. */
+@Serializable
+data class PromoRevision(
+    val id: Int, val number: Int, val status: String, val feedback: String = "", val progress: String = "",
+    val caption: String = "", val hashtags: String = "", val topic: String = "", val look: String = "",
+    val notes: String = "", val error: String = "", val media: List<PromoMedia> = emptyList(),
+    val created_at: String? = null, val finished_at: String? = null,
+)
+
+/** A post for the app's own Instagram / TikTok: making | review | approved | publishing | posted | manual | failed | skipped. */
+@Serializable
+data class PromoPost(
+    val id: Int, val kind: String, val slot_at: String? = null, val week: String = "", val status: String,
+    val topic: String = "", val look: String = "", val platforms: List<String> = emptyList(),
+    val approved_at: String? = null, val approved_by: String = "", val posted_at: String? = null,
+    val result: JsonObject? = null, val revisions_count: Int = 0,
+    /** the ready revision shown / approved */
+    val current: PromoRevision? = null,
+    /** a revision queued or being made right now */
+    val working: PromoRevision? = null,
+    val failed: String = "", val revisions: List<PromoRevision> = emptyList(),
+)
+
+@Serializable
+data class PromoSlot(val day: Int, val time: String, val kind: String)
+
+@Serializable
+data class PromoBatch(val day: Int, val time: String)
+
+@Serializable
+data class PromoSettings(val on: Boolean, val lang: String, val batch: PromoBatch, val slots: List<PromoSlot>)
+
+@Serializable
+data class PromoWorker(val online: Boolean = false, val seen: String? = null, val claude: Boolean = false, val busy: Int? = null)
+
+@Serializable
+data class PromoChannel(val connected: Boolean = false)
+
+@Serializable
+data class PromoPage(
+    val posts: List<PromoPost>, val counts: Map<String, Int>, val worker: PromoWorker,
+    val channels: Map<String, PromoChannel>, val settings: PromoSettings,
+)
+
+@Serializable
+data class PromoConfig(val settings: PromoSettings, val worker: PromoWorker, val channels: Map<String, PromoChannel>)
 
 @Serializable
 data class Stats(val totals: Map<String, Int>, val days: List<Day>)
@@ -203,5 +260,77 @@ class Api(var baseUrl: String, var token: String?) {
     suspend fun setLimit(bytes: Long?): Storage {
         val body = buildJsonObject { put("limit", bytes?.let { JsonPrimitive(it) } ?: JsonNull) }
         return json.decodeFromString(call("PUT", "/admin/storage/limit", body))
+    }
+
+    // ---- promo posts (server/promo.py)
+
+    /** group: review | making | planned | posted */
+    suspend fun promo(group: String, offset: Int, limit: Int = 30): PromoPage =
+        json.decodeFromString(call("GET", "/admin/promo?group=$group&offset=$offset&limit=$limit"))
+
+    private fun promoPostOf(text: String): PromoPost =
+        json.decodeFromJsonElement(PromoPost.serializer(), json.parseToJsonElement(text).jsonObject["post"]!!)
+
+    suspend fun promoPost(id: Int): PromoPost = promoPostOf(call("GET", "/admin/promo/$id"))
+
+    /** now = published at once, else at its slot */
+    suspend fun approvePromo(id: Int, now: Boolean): PromoPost =
+        promoPostOf(call("POST", "/admin/promo/$id/approve", buildJsonObject { put("now", now) }))
+
+    suspend fun unapprovePromo(id: Int): PromoPost = promoPostOf(call("POST", "/admin/promo/$id/unapprove"))
+
+    /** fresh = something entirely different (another topic and look) */
+    suspend fun revisePromo(id: Int, feedback: String, fresh: Boolean = false): PromoPost =
+        promoPostOf(call("POST", "/admin/promo/$id/revise", buildJsonObject { put("feedback", feedback); put("fresh", fresh) }))
+
+    suspend fun editPromo(id: Int, caption: String? = null, hashtags: String? = null, slotAt: String? = null,
+                          platforms: List<String>? = null): PromoPost {
+        val body = buildJsonObject {
+            caption?.let { put("caption", it) }
+            hashtags?.let { put("hashtags", it) }
+            slotAt?.let { put("slot_at", it) }
+            platforms?.let { ps -> put("platforms", buildJsonArray { ps.forEach { add(JsonPrimitive(it)) } }) }
+        }
+        return promoPostOf(call("PUT", "/admin/promo/$id", body))
+    }
+
+    suspend fun postedPromo(id: Int): PromoPost = promoPostOf(call("POST", "/admin/promo/$id/posted"))
+
+    suspend fun skipPromo(id: Int): PromoPost = promoPostOf(call("POST", "/admin/promo/$id/skip"))
+
+    suspend fun promoConfig(): PromoConfig = json.decodeFromString(call("GET", "/admin/promo/settings"))
+
+    suspend fun savePromoConfig(on: Boolean? = null, lang: String? = null, batch: PromoBatch? = null,
+                                slots: List<PromoSlot>? = null): PromoConfig {
+        val body = buildJsonObject {
+            on?.let { put("on", it) }
+            lang?.let { put("lang", it) }
+            batch?.let { b -> put("batch", buildJsonObject { put("day", b.day); put("time", b.time) }) }
+            slots?.let { list ->
+                put("slots", buildJsonArray {
+                    list.forEach { x -> add(buildJsonObject { put("day", x.day); put("time", x.time); put("kind", x.kind) }) }
+                })
+            }
+        }
+        return json.decodeFromString(call("PUT", "/admin/promo/settings", body))
+    }
+
+    /** week: current | next - that week's posts now (only slots still ahead) */
+    suspend fun promoBatch(week: String): Int =
+        json.parseToJsonElement(call("POST", "/admin/promo/batch", buildJsonObject { put("week", week) }))
+            .jsonObject["made"]!!.jsonPrimitive.content.toInt()
+
+    /** A promo file into [dest] (to share it to Instagram / TikTok by hand). */
+    suspend fun download(path: String, dest: File) = withContext(Dispatchers.IO) {
+        val request = Request.Builder().url(url(path)).apply { token?.let { header("Authorization", "Bearer $it") } }.build()
+        try {
+            client.newCall(request).execute().use { res ->
+                if (!res.isSuccessful) throw ApiException("HTTP ${res.code}", res.code)
+                dest.parentFile?.mkdirs()
+                dest.outputStream().use { out -> res.body!!.byteStream().copyTo(out) }
+            }
+        } catch (e: IOException) {
+            throw ApiException(S.t("Server nicht erreichbar", "Server unreachable"), 0)
+        }
     }
 }

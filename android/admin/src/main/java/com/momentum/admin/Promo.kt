@@ -1,0 +1,794 @@
+package com.momentum.admin
+
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.widget.VideoView
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.VerticalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.FileProvider
+import coil3.compose.AsyncImage
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.io.File
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+/*
+ * Promo: the posts for the app's own Instagram / TikTok (server/promo.py). The promo worker (Claude on the server)
+ * makes them every week; here they are watched (video with sound, slides swiped), approved for their slot or "now",
+ * revised with feedback (every revision stays viewable), skipped or - while no channel is connected - shared by hand.
+ */
+
+/** Bumped when a promo post changes, so the lists reload. */
+object PromoBus {
+    var version by mutableIntStateOf(0)
+}
+
+private val GROUPS = listOf("review", "making", "planned", "posted")
+
+private fun groupLabel(g: String) = when (g) {
+    "review" -> S.t("PRÜFEN", "REVIEW"); "making" -> S.t("ARBEIT", "MAKING")
+    "planned" -> S.t("PLAN", "PLANNED"); else -> S.t("ONLINE", "POSTED")
+}
+
+private val GROUP_COLORS = mapOf("review" to Px.Yellow, "making" to Px.Cyan, "planned" to Px.Lime, "posted" to Px.Text)
+
+fun promoStatus(s: String) = when (s) {
+    "making" -> S.t("IN ARBEIT", "MAKING"); "review" -> S.t("PRÜFEN", "REVIEW")
+    "approved" -> S.t("FREIGEGEBEN", "APPROVED"); "publishing" -> S.t("WIRD GEPOSTET", "PUBLISHING")
+    "posted" -> S.t("GEPOSTET", "POSTED"); "manual" -> S.t("VON HAND POSTEN", "POST BY HAND")
+    "failed" -> S.t("FEHLER", "FAILED"); "skipped" -> S.t("ÜBERSPRUNGEN", "SKIPPED"); else -> s.uppercase()
+}
+
+fun promoColor(s: String) = when (s) {
+    "making", "publishing" -> Px.Cyan; "review" -> Px.Yellow; "approved", "posted" -> Px.Lime
+    "manual" -> Px.Orange; "failed" -> Px.Red; else -> Px.Muted
+}
+
+private val slotFmt = DateTimeFormatter.ofPattern("EE dd.MM. HH:mm", if (S.lang == "de") Locale.GERMAN else Locale.ENGLISH)
+
+/** "Di 08.12. 19:00" in the phone's time zone. */
+fun slot(iso: String?): String = iso?.let {
+    runCatching { Instant.parse(it).atZone(ZoneId.systemDefault()).format(slotFmt) }.getOrNull()
+} ?: "–"
+
+private val DAYS_DE = listOf("Mo", "Di", "Mi", "Do", "Fr", "Sa", "So")
+private val DAYS_EN = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+private fun dayName(d: Int) = (if (S.lang == "de") DAYS_DE else DAYS_EN)[d.coerceIn(0, 6)]
+
+@Composable
+fun PromoKind(kind: String) =
+    if (kind == "video") Badge("VIDEO", Px.Cyan) else Badge("2 SLIDES", Px.Yellow)
+
+// ---------------------------------------------------------------- the tab
+
+@Composable
+fun PromoTab(api: Api, onOpen: (Int) -> Unit, onReview: () -> Unit, onSettings: () -> Unit, onAuthError: () -> Unit) {
+    var group by rememberSaveable { mutableStateOf("review") }
+    val posts = remember { mutableStateListOf<PromoPost>() }
+    val counts = remember { mutableStateMapOf<String, Int>() }
+    var page by remember { mutableStateOf<PromoPage?>(null) }
+    var end by remember { mutableStateOf(false) }
+    var loading by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var reload by remember { mutableIntStateOf(0) }
+    val list = rememberLazyListState()
+
+    suspend fun more() {
+        if (loading || end) return
+        loading = true
+        try {
+            val p = api.promo(group, posts.size)
+            posts += p.posts
+            counts.putAll(p.counts)
+            page = p
+            end = p.posts.isEmpty()
+            error = null
+        } catch (e: ApiException) {
+            if (e.status == 401 || e.status == 403) onAuthError() else error = e.message
+            end = true
+        } finally {
+            loading = false
+        }
+    }
+
+    LaunchedEffect(group, PromoBus.version, reload) {
+        posts.clear()
+        end = false
+        loading = false
+        more()
+        list.scrollToItem(0)
+    }
+    // what's being made changes by itself (the worker's progress, new revisions): a quiet refresh now and then
+    LaunchedEffect(group, PromoBus.version, reload) {
+        while (true) {
+            delay(15_000)
+            if (loading) continue
+            runCatching { api.promo(group, 0, posts.size.coerceIn(30, 100)) }.getOrNull()?.let { p ->
+                posts.clear(); posts += p.posts; counts.putAll(p.counts); page = p
+            }
+        }
+    }
+    val nearEnd by remember { derivedStateOf { (list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= posts.size - 5 } }
+    LaunchedEffect(nearEnd, posts.size) { if (nearEnd) more() }
+
+    Column(Modifier.fillMaxSize()) {
+        Header("PROMO") {
+            Text(S.t("EINSTELLUNGEN", "SETTINGS"), style = T.button.copy(color = Px.Yellow, fontSize = 11.sp),
+                modifier = Modifier.clickable(onClick = onSettings).padding(6.dp))
+        }
+        page?.let { PromoStatusLine(it.worker, it.channels, it.settings.on, Modifier.padding(horizontal = 16.dp)) }
+        Segments(GROUPS.map { it to "${groupLabel(it)} ${counts[it] ?: ""}".trim() }, group, GROUP_COLORS,
+            Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) { group = it }
+        if (group == "review" && (counts["review"] ?: 0) > 0) {
+            PixelButton(S.t("DURCHWINKEN (${counts["review"]})", "GO THROUGH (${counts["review"]})"),
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp), color = Px.Yellow, filled = true, onClick = onReview)
+        }
+        LazyColumn(state = list, contentPadding = PaddingValues(16.dp, 10.dp, 16.dp, 24.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxSize()) {
+            items(posts, key = { it.id }) { p -> PromoRow(api, p) { onOpen(p.id) } }
+            item {
+                when {
+                    error != null -> Message(error!!, Px.Orange)
+                    loading -> Message("…")
+                    posts.isEmpty() -> Message(when (group) {
+                        "review" -> S.t("Nichts zu prüfen", "Nothing to review")
+                        "making" -> S.t("Nichts in Arbeit", "Nothing being made")
+                        "planned" -> S.t("Nichts geplant", "Nothing planned")
+                        else -> S.t("Noch nichts gepostet", "Nothing posted yet")
+                    })
+                }
+            }
+        }
+    }
+}
+
+/** Worker online? Claude logged in? Channels connected? The weekly batch on? */
+@Composable
+fun PromoStatusLine(worker: PromoWorker, channels: Map<String, PromoChannel>, on: Boolean, modifier: Modifier = Modifier) {
+    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Dot(worker.online && worker.claude)
+        Text(when {
+            !worker.online -> S.t("Worker offline", "Worker offline")
+            !worker.claude -> S.t("Claude nicht verbunden", "Claude not connected")
+            worker.busy != null -> S.t("Claude arbeitet", "Claude is working")
+            else -> S.t("Claude bereit", "Claude ready")
+        }, style = T.small)
+        for ((name, ch) in channels) {
+            Dot(ch.connected)
+            Text(if (name == "instagram") "IG" else "TT", style = T.small)
+        }
+        Spacer(Modifier.weight(1f))
+        Text(if (on) S.t("AUTOMATIK AN", "AUTO ON") else S.t("AUTOMATIK AUS", "AUTO OFF"),
+            style = T.label.copy(color = if (on) Px.Lime else Px.Orange))
+    }
+}
+
+@Composable
+private fun Dot(ok: Boolean) = Box(Modifier.size(8.dp).background(if (ok) Px.Lime else Px.Red))
+
+@Composable
+private fun PromoRow(api: Api, p: PromoPost, onClick: () -> Unit) {
+    val shown = p.current
+    PixelCard(onClick = onClick) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            val thumb = shown?.media?.firstOrNull()?.thumb
+            Box(Modifier.size(64.dp, 96.dp).background(Px.Card2).border(2.dp, Px.Line), contentAlignment = Alignment.Center) {
+                if (thumb != null) AsyncImage(api.url(thumb), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                else Text(if (p.status == "making") "…" else "?", style = T.block.copy(color = Px.Muted))
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PromoKind(p.kind)
+                    Badge(promoStatus(p.status), promoColor(p.status))
+                }
+                Text(slot(p.slot_at), style = T.label.copy(color = Px.Text))
+                Text(p.topic.ifBlank { S.t("Thema kommt vom Worker", "Topic comes from the worker") }, style = T.body, maxLines = 2)
+                p.working?.let { w ->
+                    Text((if (w.status == "queued") S.t("In der Warteschlange", "Queued") else "Claude: " + w.progress.ifBlank { "…" }) +
+                        if (w.number > 1) " · Rev ${w.number}" else "", style = T.small.copy(color = Px.Cyan), maxLines = 2)
+                }
+                if (p.failed.isNotBlank() && p.working == null) Text(p.failed, style = T.small.copy(color = Px.Orange), maxLines = 2)
+                if (p.revisions_count > 1) Text("${p.revisions_count} " + S.t("Revisionen", "revisions"), style = T.label)
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- media: the video with sound, the slides
+
+@Composable
+fun PromoMediaView(api: Api, media: List<PromoMedia>, active: Boolean, modifier: Modifier = Modifier, fitHeight: Boolean = false) {
+    if (media.isEmpty()) {
+        Box(modifier.fillMaxWidth().aspectRatio(4f / 5f).background(Px.Card2), contentAlignment = Alignment.Center) {
+            Text(S.t("Noch keine Dateien", "No files yet"), style = T.small)
+        }
+        return
+    }
+    val first = media.first()
+    if (first.kind == "video") {
+        PromoVideo(api, first, active, modifier, fitHeight)
+        return
+    }
+    val pager = rememberPagerState { media.size }
+    val ratio = media.first().let { if (it.width > 0 && it.height > 0) it.width.toFloat() / it.height else 4f / 5f }
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(if (fitHeight) Modifier.weight(1f, fill = false) else Modifier) {
+            HorizontalPager(pager, Modifier.then(sized(ratio, fitHeight)).background(Px.Card2).border(2.dp, Px.Line)) { i ->
+                AsyncImage(api.url(media[i].url), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+            }
+        }
+        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            repeat(media.size) { i -> Box(Modifier.size(if (i == pager.currentPage) 18.dp else 8.dp, 8.dp)
+                .background(if (i == pager.currentPage) Px.Yellow else Px.Line)) }
+        }
+    }
+}
+
+private fun sized(ratio: Float, fitHeight: Boolean): Modifier =
+    if (fitHeight) Modifier.fillMaxHeight().aspectRatio(ratio, matchHeightConstraintsFirst = true)
+    else Modifier.fillMaxWidth().aspectRatio(ratio)
+
+/** The video from the admin API (session header, the server answers ranges), with its sound; tap = pause / play,
+ *  tap on the bar = jump there. Plays only while [active] (one at a time). */
+@Composable
+fun PromoVideo(api: Api, m: PromoMedia, active: Boolean, modifier: Modifier = Modifier, fitHeight: Boolean = false) {
+    var view by remember { mutableStateOf<VideoView?>(null) }
+    var prepared by remember(m.url) { mutableStateOf(false) }
+    var paused by remember(m.url) { mutableStateOf(false) }
+    var progress by remember { mutableFloatStateOf(0f) }
+    var started by remember(m.url) { mutableStateOf(false) }
+    val ratio = if (m.width > 0 && m.height > 0) m.width.toFloat() / m.height else 9f / 16f
+    Box(modifier, contentAlignment = Alignment.Center) {
+        Box(Modifier.then(sized(ratio, fitHeight)).background(Color.Black)
+            .pointerInput(m.url) { detectTapGestures { paused = !paused } }) {
+            AndroidView(
+                factory = { ctx ->
+                    VideoView(ctx).apply {
+                        val headers = api.token?.let { mapOf("Authorization" to "Bearer $it") } ?: emptyMap()
+                        setVideoURI(Uri.parse(api.url(m.url)), headers)
+                        setOnPreparedListener { mp -> mp.isLooping = true; prepared = true }
+                        view = this
+                    }
+                },
+                modifier = Modifier.fillMaxSize(),
+                onRelease = { it.stopPlayback() },
+            )
+            // the still until the first frames are there
+            if (!started && m.thumb.isNotBlank()) {
+                AsyncImage(api.url(m.thumb), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+            }
+            if (paused || !prepared) {
+                Box(Modifier.align(Alignment.Center).background(Color(0x99000000)).padding(horizontal = 18.dp, vertical = 10.dp)) {
+                    Text(if (!prepared) "…" else "▶", style = T.block.copy(fontSize = 22.sp))
+                }
+            }
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(22.dp)
+                .pointerInput(m.url) {
+                    detectTapGestures { o ->
+                        val v = view ?: return@detectTapGestures
+                        if (prepared && v.duration > 0) v.seekTo((o.x / size.width * v.duration).toInt())
+                    }
+                }, contentAlignment = Alignment.BottomStart) {
+                Box(Modifier.fillMaxWidth().height(4.dp).background(Color(0x55FFFFFF)))
+                Box(Modifier.fillMaxWidth(progress).height(4.dp).background(Px.Yellow))
+            }
+        }
+    }
+    LaunchedEffect(active, prepared, paused) {
+        val v = view ?: return@LaunchedEffect
+        if (active && prepared && !paused) {
+            v.start()
+            started = true
+            while (true) {
+                if (v.duration > 0) progress = v.currentPosition.toFloat() / v.duration
+                delay(200)
+            }
+        } else if (prepared) {
+            v.pause()
+        }
+    }
+}
+
+// ---------------------------------------------------------------- actions (detail screen and "go through")
+
+@Composable
+fun PromoActions(api: Api, p: PromoPost, onChanged: (PromoPost) -> Unit, modifier: Modifier = Modifier) {
+    var busy by remember(p.id) { mutableStateOf(false) }
+    var error by remember(p.id) { mutableStateOf<String?>(null) }
+    var feedback by remember(p.id) { mutableStateOf("") }
+    var revising by remember(p.id) { mutableStateOf(false) }
+    var confirmNow by remember(p.id) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val ctx = LocalContext.current
+    fun act(block: suspend () -> PromoPost) {
+        busy = true
+        error = null
+        scope.launch {
+            try {
+                onChanged(block())
+                PromoBus.version++
+                revising = false
+                feedback = ""
+            } catch (e: ApiException) {
+                error = e.message
+            } finally {
+                busy = false
+                confirmNow = false
+            }
+        }
+    }
+    LaunchedEffect(confirmNow) { if (confirmNow) { delay(3500); confirmNow = false } }
+    val ready = p.current != null
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        when {
+            p.status in listOf("review", "failed") && ready -> {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PixelButton(S.t("FREIGEBEN", "APPROVE"), Modifier.weight(1f), color = Px.Lime, filled = true, enabled = !busy) {
+                        act { api.approvePromo(p.id, now = false) }
+                    }
+                    NowButton(confirmNow, busy, Modifier.weight(1f)) {
+                        if (confirmNow) act { api.approvePromo(p.id, now = true) } else confirmNow = true
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PixelButton(S.t("REVISION", "REVISE"), Modifier.weight(1f), color = Px.Cyan, enabled = !busy) { revising = !revising }
+                    PixelButton(S.t("ÜBERSPRINGEN", "SKIP"), Modifier.weight(1f), color = Px.Muted, enabled = !busy) {
+                        act { api.skipPromo(p.id) }
+                    }
+                }
+            }
+            p.status == "approved" -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                NowButton(confirmNow, busy, Modifier.weight(1f)) {
+                    if (confirmNow) act { api.approvePromo(p.id, now = true) } else confirmNow = true
+                }
+                PixelButton(S.t("ZURÜCKNEHMEN", "UNAPPROVE"), Modifier.weight(1f), color = Px.Muted, enabled = !busy) {
+                    act { api.unapprovePromo(p.id) }
+                }
+            }
+            p.status == "manual" -> {
+                Text(S.t("Kein Kanal verbunden: Teilen öffnet Instagram / TikTok mit den Dateien, die Caption liegt in der Zwischenablage.",
+                    "No channel connected: share opens Instagram / TikTok with the files, the caption is on the clipboard."), style = T.small)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PixelButton(S.t("TEILEN", "SHARE"), Modifier.weight(1f), color = Px.Yellow, filled = true, enabled = !busy) {
+                        busy = true
+                        scope.launch {
+                            try { sharePromo(ctx, api, p) } catch (e: ApiException) { error = e.message } finally { busy = false }
+                        }
+                    }
+                    PixelButton(S.t("GEPOSTET", "POSTED"), Modifier.weight(1f), color = Px.Lime, enabled = !busy) {
+                        act { api.postedPromo(p.id) }
+                    }
+                }
+            }
+            p.status == "failed" && !ready && p.working == null ->
+                PixelButton(S.t("NOCHMAL VERSUCHEN", "TRY AGAIN"), Modifier.fillMaxWidth(), color = Px.Cyan, enabled = !busy) {
+                    act { api.revisePromo(p.id, "The last try failed. Try again.") }
+                }
+            p.status == "making" -> PixelButton(S.t("ÜBERSPRINGEN", "SKIP"), Modifier.fillMaxWidth(), color = Px.Muted, enabled = !busy) {
+                act { api.skipPromo(p.id) }
+            }
+        }
+        if (revising) {
+            PixelField(feedback, { feedback = it }, S.t("Was soll anders werden?", "What should change?"), singleLine = false, minLines = 3)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PixelButton(S.t("ÄNDERN LASSEN", "SEND"), Modifier.weight(1f), color = Px.Cyan, filled = true,
+                    enabled = !busy && feedback.isNotBlank()) { act { api.revisePromo(p.id, feedback.trim()) } }
+                PixelButton(S.t("GANZ NEU", "ALL NEW"), Modifier.weight(1f), color = Px.Orange, enabled = !busy) {
+                    act { api.revisePromo(p.id, feedback.trim(), fresh = true) }
+                }
+            }
+            Text(S.t("„Ganz neu“ = anderes Thema und anderer Look. Die bisherige Version bleibt ansehbar.",
+                "\"All new\" = another topic and look. The current version stays viewable."), style = T.small)
+        }
+        error?.let { Text(it, style = T.body.copy(color = Px.Orange)) }
+    }
+}
+
+@Composable
+private fun NowButton(confirm: Boolean, busy: Boolean, modifier: Modifier, onClick: () -> Unit) =
+    PixelButton(if (confirm) S.t("SICHER? JETZT", "SURE? NOW") else S.t("JETZT POSTEN", "POST NOW"), modifier,
+        color = Px.Yellow, filled = confirm, enabled = !busy, onClick = onClick)
+
+/** Downloads the current files and opens the share sheet (Instagram / TikTok); the caption goes to the clipboard. */
+private suspend fun sharePromo(ctx: Context, api: Api, p: PromoPost) {
+    val rev = p.current ?: return
+    val dir = File(ctx.cacheDir, "promo").apply { deleteRecursively(); mkdirs() }
+    val files = rev.media.mapIndexed { i, m ->
+        File(dir, "momentum_${p.id}_$i." + if (m.kind == "video") "mp4" else "jpg").also { api.download(m.url, it) }
+    }
+    val caption = listOf(rev.caption, rev.hashtags).filter { it.isNotBlank() }.joinToString("\n\n")
+    (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("caption", caption))
+    val uris = files.map { FileProvider.getUriForFile(ctx, ctx.packageName + ".files", it) }
+    val intent = if (uris.size == 1) Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, uris[0])
+    else Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
+    intent.type = if (p.kind == "video") "video/mp4" else "image/*"
+    intent.putExtra(Intent.EXTRA_TEXT, caption)
+    intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    ctx.startActivity(Intent.createChooser(intent, null))
+}
+
+// ---------------------------------------------------------------- one post
+
+@Composable
+fun PromoPostScreen(api: Api, id: Int, onBack: () -> Unit) {
+    var post by remember { mutableStateOf<PromoPost?>(null) }
+    var shownNumber by remember { mutableStateOf<Int?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var caption by remember { mutableStateOf("") }
+    var hashtags by remember { mutableStateOf("") }
+    var saving by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val ctx = LocalContext.current
+
+    fun take(p: PromoPost) {
+        post = p
+        caption = p.current?.caption ?: ""
+        hashtags = p.current?.hashtags ?: ""
+        shownNumber = null
+    }
+    LaunchedEffect(id, PromoBus.version) {
+        try { take(api.promoPost(id)) } catch (e: ApiException) { error = e.message }
+    }
+    // while it's being made: the worker's progress
+    LaunchedEffect(id, post?.working?.id) {
+        while (post?.working != null) {
+            delay(8_000)
+            runCatching { api.promoPost(id) }.getOrNull()?.let { fresh ->
+                val p = post
+                if (p == null || fresh.current?.id != p.current?.id || fresh.working?.id != p.working?.id) take(fresh) else post = fresh
+            }
+        }
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        val p = post
+        Header(if (p == null) "PROMO #$id" else (if (p.kind == "video") "VIDEO" else "POST") + " · " + slot(p.slot_at), onBack = onBack)
+        if (p == null) {
+            Message(error ?: "…", if (error != null) Px.Orange else Px.Muted)
+            return@Column
+        }
+        val ready = p.revisions.filter { it.status == "ready" }
+        val shown = ready.firstOrNull { it.number == shownNumber } ?: p.current ?: ready.firstOrNull()
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 32.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PromoKind(p.kind)
+                Badge(promoStatus(p.status), promoColor(p.status))
+                if (shown != null && shown.number != p.current?.number) Badge(S.t("ALTE VERSION", "OLD VERSION") + " ${shown.number}", Px.Orange)
+            }
+            Spacer(Modifier.height(10.dp))
+            if (shown != null) {
+                androidx.compose.runtime.key(shown.id) { PromoMediaView(api, shown.media, active = true) }
+            } else {
+                PromoMediaView(api, emptyList(), active = false)
+            }
+            p.working?.let { w ->
+                PixelCard(Modifier.padding(top = 10.dp), border = Px.Cyan) {
+                    Column {
+                        Text(if (w.status == "queued") S.t("Rev ${w.number} in der Warteschlange", "Rev ${w.number} queued")
+                        else S.t("Claude macht Rev ${w.number}", "Claude is making rev ${w.number}"), style = T.bodyStrong.copy(color = Px.Cyan))
+                        if (w.progress.isNotBlank()) Text(w.progress, style = T.small)
+                        if (w.feedback.isNotBlank()) Text("„${w.feedback}“", style = T.small)
+                    }
+                }
+            }
+            if (p.failed.isNotBlank() && p.working == null) Text(p.failed, style = T.small.copy(color = Px.Orange), modifier = Modifier.padding(top = 8.dp))
+
+            SectionTitle(S.t("Aktionen", "Actions"))
+            PromoActions(api, p, onChanged = ::take)
+
+            SectionTitle(S.t("Thema & Look", "Topic & look"))
+            Text(shown?.topic?.ifBlank { null } ?: p.topic.ifBlank { "–" }, style = T.body)
+            Text(shown?.look?.ifBlank { null } ?: p.look.ifBlank { "–" }, style = T.small)
+
+            val editable = p.current != null && p.status !in listOf("posted", "publishing", "skipped")
+            SectionTitle("Caption")
+            if (editable) {
+                PixelField(caption, { caption = it }, "Caption", singleLine = false, minLines = 4)
+                Spacer(Modifier.height(8.dp))
+                PixelField(hashtags, { hashtags = it }, "#momentum #habittracker")
+                Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    PixelButton(S.t("SPEICHERN", "SAVE"), color = Px.Yellow,
+                        enabled = !saving && (caption != p.current?.caption || hashtags != p.current?.hashtags)) {
+                        saving = true
+                        scope.launch {
+                            try { take(api.editPromo(p.id, caption = caption, hashtags = hashtags)); PromoBus.version++ }
+                            catch (e: ApiException) { error = e.message } finally { saving = false }
+                        }
+                    }
+                }
+            } else {
+                PixelCard { SelectionContainer { Text(listOf(shown?.caption ?: "", shown?.hashtags ?: "").filter { it.isNotBlank() }.joinToString("\n\n").ifBlank { "–" }, style = T.body) } }
+            }
+
+            SectionTitle(S.t("Termin & Plattformen", "Slot & platforms"))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(slot(p.slot_at), style = T.body, modifier = Modifier.weight(1f))
+                if (p.status !in listOf("posted", "publishing")) PixelButton(S.t("ÄNDERN", "CHANGE"), color = Px.Yellow) {
+                    pickSlot(ctx, p.slot_at) { iso ->
+                        scope.launch {
+                            try { take(api.editPromo(p.id, slotAt = iso)); PromoBus.version++ } catch (e: ApiException) { error = e.message }
+                        }
+                    }
+                }
+            }
+            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (name in listOf("instagram", "tiktok")) {
+                    val on = name in p.platforms
+                    PixelButton((if (on) "✓ " else "") + if (name == "instagram") "INSTAGRAM" else "TIKTOK", Modifier.weight(1f),
+                        color = if (on) Px.Lime else Px.Muted, enabled = p.status !in listOf("posted", "publishing")) {
+                        val next = if (on) p.platforms - name else p.platforms + name
+                        if (next.isNotEmpty()) scope.launch {
+                            try { take(api.editPromo(p.id, platforms = next)); PromoBus.version++ } catch (e: ApiException) { error = e.message }
+                        }
+                    }
+                }
+            }
+            if (p.result != null && p.result.isNotEmpty()) {
+                SectionTitle(S.t("Ergebnis", "Result"))
+                PixelCard { SelectionContainer { Text(p.result.entries.joinToString("\n") { (k, v) -> "$k: $v" }, style = T.small) } }
+            }
+            error?.let { Text(it, style = T.body.copy(color = Px.Orange), modifier = Modifier.padding(top = 8.dp)) }
+
+            SectionTitle(S.t("Revisionen", "Revisions") + " (${p.revisions.size})")
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (r in p.revisions) RevisionRow(r, current = r.number == p.current?.number, shown = r.number == shown?.number) {
+                    if (r.status == "ready") shownNumber = r.number
+                }
+            }
+            if (shown?.notes?.isNotBlank() == true) {
+                SectionTitle(S.t("Notiz von Claude", "Claude's note"))
+                Text(shown.notes, style = T.small)
+            }
+        }
+    }
+}
+
+@Composable
+private fun RevisionRow(r: PromoRevision, current: Boolean, shown: Boolean, onClick: () -> Unit) {
+    PixelCard(border = if (shown) Px.Yellow else Px.Line, onClick = onClick) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("REV ${r.number}", style = T.label.copy(color = Px.Text))
+                Badge(when (r.status) {
+                    "ready" -> S.t("FERTIG", "READY"); "queued" -> S.t("WARTET", "QUEUED")
+                    "making" -> S.t("IN ARBEIT", "MAKING"); else -> S.t("FEHLER", "FAILED")
+                }, when (r.status) { "ready" -> Px.Lime; "failed" -> Px.Red; else -> Px.Cyan })
+                if (current) Badge(S.t("AKTUELL", "CURRENT"), Px.Yellow)
+                Spacer(Modifier.weight(1f))
+                Text(date(r.finished_at ?: r.created_at), style = T.label)
+            }
+            if (r.feedback.isNotBlank()) Text("„${r.feedback}“", style = T.small.copy(color = Px.Text))
+            if (r.topic.isNotBlank()) Text(r.topic, style = T.small)
+            if (r.error.isNotBlank()) Text(r.error, style = T.small.copy(color = Px.Orange), maxLines = 3)
+        }
+    }
+}
+
+/** Date, then time (the phone's zone) -> ISO UTC. */
+private fun pickSlot(ctx: Context, current: String?, onPicked: (String) -> Unit) {
+    val zone = ZoneId.systemDefault()
+    val now = current?.let { runCatching { Instant.parse(it).atZone(zone).toLocalDateTime() }.getOrNull() } ?: LocalDateTime.now()
+    DatePickerDialog(ctx, { _, y, mo, d ->
+        TimePickerDialog(ctx, { _, h, mi ->
+            onPicked(LocalDateTime.of(y, mo + 1, d, h, mi).atZone(zone).toInstant().toString())
+        }, now.hour, now.minute, true).show()
+    }, now.year, now.monthValue - 1, now.dayOfMonth).show()
+}
+
+// ---------------------------------------------------------------- go through: one post after the other
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun PromoReviewScreen(api: Api, onBack: () -> Unit) {
+    val posts = remember { mutableStateListOf<PromoPost>() }
+    var loaded by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) {
+        try { posts += api.promo("review", 0, 100).posts } catch (e: ApiException) { error = e.message }
+        loaded = true
+    }
+    Column(Modifier.fillMaxSize()) {
+        Header(S.t("DURCHWINKEN", "GO THROUGH") + if (posts.isNotEmpty()) " · ${posts.size}" else "", onBack = onBack)
+        if (posts.isEmpty()) {
+            Message(error ?: if (loaded) S.t("Alles erledigt", "All done") else "…", if (error != null) Px.Orange else Px.Muted)
+            return@Column
+        }
+        val pager = rememberPagerState { posts.size }
+        VerticalPager(pager, Modifier.fillMaxSize(), key = { posts.getOrNull(it)?.id ?: it }) { i ->
+            val p = posts.getOrNull(i) ?: return@VerticalPager
+            ReviewPage(api, p, active = pager.currentPage == i, index = i, total = posts.size) { changed ->
+                if (changed.status == "review") posts[i] = changed else posts.removeAt(i)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReviewPage(api: Api, p: PromoPost, active: Boolean, index: Int, total: Int, onChanged: (PromoPost) -> Unit) {
+    var expanded by remember(p.id) { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp).padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PromoKind(p.kind)
+            Text(slot(p.slot_at), style = T.label.copy(color = Px.Text))
+            Spacer(Modifier.weight(1f))
+            Text("${index + 1}/$total", style = T.label)
+        }
+        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            androidx.compose.runtime.key(p.current?.id) {
+                PromoMediaView(api, p.current?.media ?: emptyList(), active = active, modifier = Modifier.fillMaxSize(), fitHeight = true)
+            }
+        }
+        Text(p.topic, style = T.bodyStrong, maxLines = 1)
+        p.current?.let { c ->
+            Text(listOf(c.caption, c.hashtags).filter { it.isNotBlank() }.joinToString("  "), style = T.small,
+                maxLines = if (expanded) 12 else 2, modifier = Modifier.clickable { expanded = !expanded })
+        }
+        PromoActions(api, p, onChanged)
+        if (index < total - 1) Text(S.t("↑ wischen: nächster Post", "↑ swipe: next post"), style = T.label,
+            modifier = Modifier.align(Alignment.CenterHorizontally))
+    }
+}
+
+// ---------------------------------------------------------------- settings
+
+@Composable
+fun PromoSettingsScreen(api: Api, onBack: () -> Unit) {
+    var cfg by remember { mutableStateOf<PromoConfig?>(null) }
+    var on by remember { mutableStateOf(false) }
+    var lang by remember { mutableStateOf("en") }
+    var batchDay by remember { mutableIntStateOf(6) }
+    var batchTime by remember { mutableStateOf("01:00") }
+    val slots = remember { mutableStateListOf<PromoSlot>() }
+    var error by remember { mutableStateOf<String?>(null) }
+    var info by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    fun take(c: PromoConfig) {
+        cfg = c
+        on = c.settings.on; lang = c.settings.lang
+        batchDay = c.settings.batch.day; batchTime = c.settings.batch.time
+        slots.clear(); slots += c.settings.slots
+    }
+    LaunchedEffect(Unit) { try { take(api.promoConfig()) } catch (e: ApiException) { error = e.message } }
+    fun run(block: suspend () -> Unit) {
+        busy = true; error = null; info = null
+        scope.launch {
+            try { block() } catch (e: ApiException) { error = e.message } finally { busy = false }
+        }
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        Header(S.t("PROMO-EINSTELLUNGEN", "PROMO SETTINGS"), onBack = onBack)
+        val c = cfg
+        if (c == null) {
+            Message(error ?: "…", if (error != null) Px.Orange else Px.Muted)
+            return@Column
+        }
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 32.dp)) {
+            PixelCard {
+                Column {
+                    KeyValue("Worker", if (c.worker.online) S.t("online", "online") else S.t("offline", "offline") +
+                        (c.worker.seen?.let { " · " + date(it) } ?: ""))
+                    KeyValue("Claude", if (c.worker.claude) S.t("verbunden", "connected") else S.t("nicht verbunden", "not connected"))
+                    for ((name, ch) in c.channels) KeyValue(if (name == "instagram") "Instagram" else "TikTok",
+                        if (ch.connected) S.t("verbunden", "connected") else S.t("nicht verbunden (von Hand posten)", "not connected (post by hand)"))
+                }
+            }
+            SectionTitle(S.t("Automatik", "Automatic"))
+            Segments(listOf("on" to S.t("AN", "ON"), "off" to S.t("AUS", "OFF")), if (on) "on" else "off",
+                mapOf("on" to Px.Lime, "off" to Px.Orange)) { on = it == "on" }
+            Text(S.t("An: jede Woche zum Wochenlauf macht Claude die Posts der nächsten Woche.",
+                "On: every week at the batch time Claude makes the next week's posts."), style = T.small, modifier = Modifier.padding(top = 6.dp))
+            SectionTitle(S.t("Sprache der Posts", "Language of the posts"))
+            Segments(listOf("en" to "ENGLISH", "de" to "DEUTSCH"), lang) { lang = it }
+            SectionTitle(S.t("Wochenlauf (nachts)", "Weekly batch (at night)"))
+            DayPicker(batchDay) { batchDay = it }
+            Spacer(Modifier.height(8.dp))
+            PixelField(batchTime, { batchTime = it.take(5) }, "01:00", Modifier.width(110.dp))
+
+            SectionTitle(S.t("Termine pro Woche", "Slots a week") + " (${slots.count { it.kind == "video" }} Videos, " +
+                "${slots.count { it.kind != "video" }} Posts)")
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                slots.forEachIndexed { i, s ->
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PixelButton(dayName(s.day), Modifier.width(76.dp), color = Px.Text) { slots[i] = s.copy(day = (s.day + 1) % 7) }
+                        PixelField(s.time, { slots[i] = s.copy(time = it.take(5)) }, "18:00", Modifier.width(96.dp))
+                        PixelButton(if (s.kind == "video") "VIDEO" else "POST", Modifier.weight(1f),
+                            color = if (s.kind == "video") Px.Cyan else Px.Yellow) {
+                            slots[i] = s.copy(kind = if (s.kind == "video") "carousel" else "video")
+                        }
+                        PixelButton("✕", color = Px.Muted) { slots.removeAt(i) }
+                    }
+                }
+                PixelButton(S.t("+ TERMIN", "+ SLOT"), Modifier.fillMaxWidth(), color = Px.Muted) { slots += PromoSlot(0, "18:00", "carousel") }
+                Text(S.t("Tag antippen = nächster Tag. Zeiten in Berliner Zeit.", "Tap the day = next day. Times in Berlin time."), style = T.small)
+            }
+            Spacer(Modifier.height(12.dp))
+            PixelButton(if (busy) "…" else S.t("SPEICHERN", "SAVE"), Modifier.fillMaxWidth(), color = Px.Yellow, filled = true, enabled = !busy) {
+                run {
+                    take(api.savePromoConfig(on, lang, PromoBatch(batchDay, batchTime), slots.toList()))
+                    info = S.t("Gespeichert", "Saved")
+                    PromoBus.version++
+                }
+            }
+            SectionTitle(S.t("Sofort erstellen", "Make now"))
+            Text(S.t("Legt die Posts der Woche für alle noch kommenden Termine an und gibt sie Claude.",
+                "Creates the week's posts for all slots still ahead and hands them to Claude."), style = T.small)
+            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PixelButton(S.t("DIESE WOCHE", "THIS WEEK"), Modifier.weight(1f), color = Px.Cyan, enabled = !busy) {
+                    run { val n = api.promoBatch("current"); info = S.t("$n Posts angelegt", "$n posts created"); PromoBus.version++ }
+                }
+                PixelButton(S.t("NÄCHSTE WOCHE", "NEXT WEEK"), Modifier.weight(1f), color = Px.Cyan, enabled = !busy) {
+                    run { val n = api.promoBatch("next"); info = S.t("$n Posts angelegt", "$n posts created"); PromoBus.version++ }
+                }
+            }
+            info?.let { Text(it, style = T.body.copy(color = Px.Lime), modifier = Modifier.padding(top = 8.dp)) }
+            error?.let { Text(it, style = T.body.copy(color = Px.Orange), modifier = Modifier.padding(top = 8.dp)) }
+        }
+    }
+}
+
+@Composable
+private fun ColumnScope.DayPicker(day: Int, onPick: (Int) -> Unit) {
+    Segments((0..6).map { it.toString() to dayName(it).uppercase() }, day.toString()) { onPick(it.toInt()) }
+}

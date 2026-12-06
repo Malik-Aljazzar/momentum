@@ -47,6 +47,8 @@ tar xzf /tmp/momentum-deploy.tgz && rm /tmp/momentum-deploy.tgz
 grep -q '^TURN_SECRET=' .env || printf 'TURN_SECRET=%s\n' "\$(openssl rand -hex 32)" >> .env
 grep -q '^TURN_IP=' .env || printf 'TURN_IP=%s\n' "\$(ip -4 route get 1.1.1.1 | awk '{for (i = 1; i < NF; i++) if (\$i == "src") print \$(i + 1)}')" >> .env
 grep -q '^TURN_HOST=' .env || printf 'TURN_HOST=momentum.mal-zeta.de\n' >> .env
+# the promo worker's key (server/promo.py): the worker next to the app reads the same line
+grep -q '^PROMO_WORKER_TOKEN=' .env || printf 'PROMO_WORKER_TOKEN=%s\n' "\$(openssl rand -hex 32)" >> .env
 chmod 600 .env
 docker compose up -d --build
 docker compose ps
