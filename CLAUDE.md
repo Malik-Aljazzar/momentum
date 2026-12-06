@@ -320,7 +320,9 @@ notes from the newest CHANGELOG section); secrets and the Play service account: 
   volume `momentum_app-data` (/data/momentum.db), MinIO internal. Ports registry: /opt/USED_PORTS.md.
 - The host's disk (38 GB, shared with other projects) ran full on 2026-11-15 from old untagged images (antami CI
   pulls + our `--build`s): `/etc/cron.d/docker-prune` now prunes untagged images + week-old build cache at 04:30
-  (journal tag `docker-prune`). `/etc/docker/daemon.json` sets log limits (50m × 3) but dockerd hasn't been
+  (journal tag `docker-prune`). Several rebuilds in one day (app + the promo worker's 2.5 GB image) outrun it: on
+  2026-12-06 the build cache filled the disk and every upload got 507 for ~10 min - after a row of deploys run
+  `docker builder prune -f` (the promo worker's deploy does it itself). `/etc/docker/daemon.json` sets log limits (50m × 3) but dockerd hasn't been
   restarted since (May 2026), so container logs are still unlimited (antami / kortex backends: GBs).
 - Data migrations: add a config-flag step to `db._migrate_data`; test it on a copy of the
   production DB when it rewrites data.
