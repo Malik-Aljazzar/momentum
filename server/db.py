@@ -556,7 +556,9 @@ class PromoPost(Base):
     status: Mapped[str] = mapped_column(String(12), default="making", index=True)
     topic: Mapped[str] = mapped_column(String(160), default="")   # of the current revision
     look: Mapped[str] = mapped_column(String(160), default="")
+    hook: Mapped[str] = mapped_column(String(200), default="")    # its opening: text + structure ("POV: ...")
     revision: Mapped[int] = mapped_column(Integer, default=0)     # number of the current (shown / approved) revision
+    winner: Mapped[bool] = mapped_column(Boolean, default=False)  # marked by the admin: it did well, vary its hook
     platforms: Mapped[str] = mapped_column(String(40), default="instagram,tiktok")
     approved_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     approved_by: Mapped[str] = mapped_column(String(40), default="")
@@ -581,11 +583,23 @@ class PromoRevision(Base):
     hashtags: Mapped[str] = mapped_column(String(400), default="")  # space separated, with "#"
     topic: Mapped[str] = mapped_column(String(160), default="")
     look: Mapped[str] = mapped_column(String(160), default="")
+    hook: Mapped[str] = mapped_column(String(200), default="")
     notes: Mapped[str] = mapped_column(Text, default="")          # the worker's own words: what it made / changed
     media: Mapped[str] = mapped_column(Text, default="[]")
     error: Mapped[str] = mapped_column(Text, default="")
     claimed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class PromoIdea(Base):
+    """An idea for a promo post, added by the admin (server/promo.py); the worker picks one that fits a post's pillar
+    and marks it used (used_post_id)."""
+    __tablename__ = "promo_ideas"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    text: Mapped[str] = mapped_column(String(300))
+    used_post_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 

@@ -317,3 +317,42 @@ def test_failed_posts_get_one_more_try_dead_jobs_fail_old_files_go(tmp_path, mon
         assert not any([await app.blobs.stat(k) for k in keys])
 
     run(tmp_path, scenario)
+
+
+def test_ideas_are_used_once_and_winners_show_their_hook(tmp_path, monkeypatch):
+    monkeypatch.setenv("PROMO_WORKER_TOKEN", TOKEN)
+
+    async def scenario(app, c):
+        boss = await admin(app, c)
+        ids = await plan_week(app)
+        await boss.req("post", "/api/admin/promo/ideas", json={"text": "  \n "}, status=400)
+        ideas = (await boss.req("post", "/api/admin/promo/ideas",
+                                json={"text": "LIFE: snooze three times\n\nCRAFT: vehicle 4/13 reveal\nGAME: boss fight"}))["ideas"]
+        assert [i["text"] for i in ideas] == ["LIFE: snooze three times", "CRAFT: vehicle 4/13 reveal", "GAME: boss fight"]
+        ideas = (await boss.req("delete", f"/api/admin/promo/ideas/{ideas[2]['id']}"))["ideas"]
+        assert len(ideas) == 2
+
+        # the worker gets the open ideas, says which one it used, and its hook
+        job = await next_job(c)
+        assert [i["text"] for i in job["ideas"]] == ["LIFE: snooze three times", "CRAFT: vehicle 4/13 reveal"]
+        await deliver(c, job, meta={"caption": "Snooze. Snooze. Snooze.", "hashtags": [], "topic": "LIFE: snooze button",
+                                    "look": "night banner", "hook": "POV: your alarm, third time", "idea": ideas[0]["id"],
+                                    "media": []})
+        ideas = (await boss.req("get", "/api/admin/promo/ideas"))["ideas"]
+        assert [(i["text"], i["used_post_id"]) for i in ideas] == [("CRAFT: vehicle 4/13 reveal", None),
+                                                                   ("LIFE: snooze three times", ids[0])]
+        p = (await boss.req("get", f"/api/admin/promo/{ids[0]}"))["post"]
+        assert p["hook"] == "POV: your alarm, third time" and p["current"]["hook"] == p["hook"] and p["winner"] is False
+
+        # a star only for posted posts; the next jobs see it with the hook
+        await boss.req("post", f"/api/admin/promo/{ids[0]}/winner", json={"winner": True}, status=409)
+        await boss.req("post", f"/api/admin/promo/{ids[0]}/posted")
+        assert (await boss.req("post", f"/api/admin/promo/{ids[0]}/winner", json={"winner": True}))["post"]["winner"] is True
+        job = await next_job(c)
+        assert [i["text"] for i in job["ideas"]] == ["CRAFT: vehicle 4/13 reveal"]
+        assert job["history"] == [{"kind": "carousel", "slot_at": "2030-01-07T17:00:00Z", "status": "posted",
+                                   "topic": "LIFE: snooze button", "look": "night banner",
+                                   "hook": "POV: your alarm, third time", "winner": True}]
+        assert (await boss.req("post", f"/api/admin/promo/{ids[0]}/winner", json={"winner": False}))["post"]["winner"] is False
+
+    run(tmp_path, scenario)

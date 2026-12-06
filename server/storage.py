@@ -41,7 +41,7 @@ DB_TABLES = {
     "db_messages": ["messages", "message_reactions", "conversations", "conversation_members"],
     "db_challenges": ["challenges", "challenge_participants", "challenge_rules"],
     "db_notifications": ["notifications"],
-    "db_other": ["reports", "content_reports", "config", "promo_posts", "promo_revisions"],
+    "db_other": ["reports", "content_reports", "config", "promo_posts", "promo_revisions", "promo_ideas"],
 }
 TABLE_CATEGORY = {t: c for c, tables in DB_TABLES.items() for t in tables}
 

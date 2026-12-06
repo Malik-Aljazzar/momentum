@@ -239,6 +239,7 @@ private fun PromoRow(api: Api, p: PromoPost, onClick: () -> Unit) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     PromoKind(p.kind)
                     Badge(promoStatus(p.status), promoColor(p.status))
+                    if (p.winner) Badge("★", Px.Yellow)
                 }
                 Text(slot(p.slot_at), style = T.label.copy(color = Px.Text))
                 Text(p.topic.ifBlank { S.t("Thema kommt vom Worker", "Topic comes from the worker") }, style = T.body, maxLines = 2)
@@ -426,6 +427,14 @@ fun PromoActions(api: Api, p: PromoPost, onChanged: (PromoPost) -> Unit, modifie
             p.status == "making" -> PixelButton(S.t("ÜBERSPRINGEN", "SKIP"), Modifier.fillMaxWidth(), color = Px.Muted, enabled = !busy) {
                 act { api.skipPromo(p.id) }
             }
+            p.status == "posted" -> {
+                PixelButton(if (p.winner) S.t("★ GEWINNER", "★ WINNER") else S.t("☆ ALS GEWINNER MARKIEREN", "☆ MARK AS WINNER"),
+                    Modifier.fillMaxWidth(), color = Px.Yellow, filled = p.winner, enabled = !busy) {
+                    act { api.winnerPromo(p.id, !p.winner) }
+                }
+                Text(S.t("Gewinner = lief deutlich besser als die anderen (z. B. 3× die übliche Reichweite). Claude baut höchstens einmal pro Woche eine neue Variante seines Hooks.",
+                    "Winner = did clearly better than the others (e.g. 3x the usual reach). Claude makes a new variant of its hook at most once a week."), style = T.small)
+            }
         }
         if (revising) {
             PixelField(feedback, { feedback = it }, S.t("Was soll anders werden?", "What should change?"), singleLine = false, minLines = 3)
@@ -535,8 +544,9 @@ fun PromoPostScreen(api: Api, id: Int, onBack: () -> Unit) {
             SectionTitle(S.t("Aktionen", "Actions"))
             PromoActions(api, p, onChanged = ::take)
 
-            SectionTitle(S.t("Thema & Look", "Topic & look"))
+            SectionTitle(S.t("Thema, Hook & Look", "Topic, hook & look"))
             Text(shown?.topic?.ifBlank { null } ?: p.topic.ifBlank { "–" }, style = T.body)
+            (shown?.hook?.ifBlank { null } ?: p.hook.ifBlank { null })?.let { Text("Hook: $it", style = T.small.copy(color = Px.Text)) }
             Text(shown?.look?.ifBlank { null } ?: p.look.ifBlank { "–" }, style = T.small)
 
             val editable = p.current != null && p.status !in listOf("posted", "publishing", "skipped")
@@ -784,6 +794,48 @@ fun PromoSettingsScreen(api: Api, onBack: () -> Unit) {
             }
             info?.let { Text(it, style = T.body.copy(color = Px.Lime), modifier = Modifier.padding(top = 8.dp)) }
             error?.let { Text(it, style = T.body.copy(color = Px.Orange), modifier = Modifier.padding(top = 8.dp)) }
+            PromoIdeasSection(api)
+        }
+    }
+}
+
+/** The ideas Claude picks from (one per line, best with the pillar first: "LIFE: ..."); used ones stay listed dimmed. */
+@Composable
+private fun PromoIdeasSection(api: Api) {
+    val ideas = remember { mutableStateListOf<PromoIdea>() }
+    var text by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    fun run(block: suspend () -> List<PromoIdea>) {
+        busy = true; error = null
+        scope.launch {
+            try { val list = block(); ideas.clear(); ideas += list } catch (e: ApiException) { error = e.message } finally { busy = false }
+        }
+    }
+    LaunchedEffect(Unit) { run { api.promoIdeas() } }
+    val open = ideas.filter { it.used_post_id == null }
+    val used = ideas.filter { it.used_post_id != null }
+    SectionTitle(S.t("Ideen", "Ideas") + " (${open.size} " + S.t("offen", "open") + ")")
+    Text(S.t("Claude nimmt eine Idee, die zur Säule des Tages passt, und hakt sie ab. Eine Idee pro Zeile, am besten mit Säule vorne: LIFE, FEATURE, IDEAS, GAME, FRIENDS, REAL LIFE, CRAFT.",
+        "Claude takes an idea that fits the day's pillar and ticks it off. One idea per line, best with the pillar first: LIFE, FEATURE, IDEAS, GAME, FRIENDS, REAL LIFE, CRAFT."), style = T.small)
+    Spacer(Modifier.height(8.dp))
+    PixelField(text, { text = it }, "LIFE: …", singleLine = false, minLines = 2)
+    PixelButton(S.t("HINZUFÜGEN", "ADD"), Modifier.fillMaxWidth().padding(top = 8.dp), color = Px.Cyan, enabled = !busy && text.isNotBlank()) {
+        run { api.addPromoIdeas(text).also { text = "" } }
+    }
+    error?.let { Text(it, style = T.body.copy(color = Px.Orange), modifier = Modifier.padding(top = 8.dp)) }
+    Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        for (idea in open) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(idea.text, style = T.body.copy(fontSize = 14.sp), modifier = Modifier.weight(1f))
+                Text("✕", style = T.button.copy(color = Px.Muted), modifier = Modifier.clickable(enabled = !busy) {
+                    run { api.deletePromoIdea(idea.id) }
+                }.padding(8.dp))
+            }
+        }
+        for (idea in used) {
+            Text("✓ ${idea.text}  → #${idea.used_post_id}", style = T.small)
         }
     }
 }

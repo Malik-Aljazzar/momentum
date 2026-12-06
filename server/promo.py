@@ -6,6 +6,8 @@
   polls `/api/promo-worker/next` with the shared `PROMO_WORKER_TOKEN`, gets one queued revision with the history of
   earlier posts (it picks a topic / look that differs from them), renders, and uploads the files + caption. Only from
   inside the server (requests through nginx carry X-Real-IP and are refused).
+- Ideas and winners: the admin keeps a list of ideas (the worker picks one that fits and marks it used) and stars
+  posted posts that did well (`winner`); the worker sees the stars with each post's hook and varies a winner's hook.
 - Review: the admin app plays the video / slides the carousel, then approves (goes out at the slot), approves "now"
   (goes out at once), asks for a revision with feedback (a new revision, the old ones stay) or skips it. A post with
   nothing ready `RETRY_BEFORE` its slot (its making failed) is queued once more by itself.
@@ -28,7 +30,7 @@ from quart import Response, g, jsonify, request
 from sqlalchemy import func, select
 
 from .blobs import BlobUnavailable
-from .db import Config, PromoPost, PromoRevision, utcnow
+from .db import Config, PromoIdea, PromoPost, PromoRevision, utcnow
 from .limits import SERVER_TZ
 
 log = logging.getLogger(__name__)
@@ -42,6 +44,8 @@ MAX_HASHTAGS = 5                    # Instagram allows at most 5 since 2025-12
 MAX_VIDEO = 150 * 1024 * 1024
 MAX_IMAGE = 15 * 1024 * 1024
 HISTORY = 40                        # earlier posts the worker sees to make something different
+MAX_IDEA = 300
+IDEAS_SHOWN = 40                    # open ideas handed to the worker with a job
 STALE_HOURS = 3                     # a revision "making" this long: the worker died - failed
 RETRY_BEFORE = timedelta(hours=12)
 WORKER_SEEN = 120                   # seconds: the worker counts as online
@@ -361,7 +365,7 @@ def media_json(rev, base):
 
 def revision_json(rev, base="/api/admin/promo/media"):
     return dict(id=rev.id, number=rev.number, status=rev.status, feedback=rev.feedback, progress=rev.progress,
-                caption=rev.caption, hashtags=rev.hashtags, topic=rev.topic, look=rev.look, notes=rev.notes,
+                caption=rev.caption, hashtags=rev.hashtags, topic=rev.topic, look=rev.look, hook=rev.hook, notes=rev.notes,
                 error=rev.error, media=media_json(rev, base), created_at=iso(rev.created_at),
                 finished_at=iso(rev.finished_at))
 
@@ -372,7 +376,8 @@ async def post_json(s, post, revisions=False):
     current = next((r for r in revs if r.number == post.revision and r.status == "ready"), None)
     working = next((r for r in revs if r.status in ("queued", "making")), None)
     out = dict(id=post.id, kind=post.kind, slot_at=iso(post.slot_at), week=post.week, status=post.status,
-               topic=post.topic, look=post.look, platforms=[p for p in post.platforms.split(",") if p],
+               topic=post.topic, look=post.look, hook=post.hook, winner=post.winner,
+               platforms=[p for p in post.platforms.split(",") if p],
                approved_at=iso(post.approved_at), approved_by=post.approved_by, posted_at=iso(post.posted_at),
                result=json.loads(post.result or "{}"), revisions_count=len(revs),
                current=revision_json(current) if current else None,
@@ -575,6 +580,53 @@ def register(app, db, admin_only, api_error):
             rev.status, rev.error = "failed", "skipped"
         return jsonify(post=await post_json(g.s, post, revisions=True))
 
+    @app.post("/api/admin/promo/<int:post_id>/winner")
+    @admin_only
+    async def admin_promo_winner(post_id):
+        """{"winner": bool}: a posted post that did well - the worker varies its hook (at most once a week)."""
+        post = await get_post(post_id)
+        if post.status != "posted":
+            raise api_error("Nur gepostete Posts", "Only posted posts", 409)
+        post.winner = bool((await request.get_json(force=True, silent=True) or {}).get("winner"))
+        return jsonify(post=await post_json(g.s, post, revisions=True))
+
+    async def ideas_json():
+        open_ = list(await g.s.scalars(select(PromoIdea).where(PromoIdea.used_post_id.is_(None)).order_by(PromoIdea.id)))
+        used = list(await g.s.scalars(select(PromoIdea).where(PromoIdea.used_post_id.is_not(None))
+                                      .order_by(PromoIdea.used_at.desc()).limit(30)))
+        return [dict(id=i.id, text=i.text, used_post_id=i.used_post_id, used_at=iso(i.used_at),
+                     created_at=iso(i.created_at)) for i in open_ + used]
+
+    @app.get("/api/admin/promo/ideas")
+    @admin_only
+    async def admin_promo_ideas():
+        """Open ideas (oldest first), then the last used ones."""
+        return jsonify(ideas=await ideas_json())
+
+    @app.post("/api/admin/promo/ideas")
+    @admin_only
+    async def admin_promo_add_ideas():
+        """{"text": "..."}: every non-empty line is one idea (e.g. "LIFE: snooze three times")."""
+        text = str((await request.get_json(force=True, silent=True) or {}).get("text") or "")
+        lines = [l.strip()[:MAX_IDEA] for l in text.splitlines() if l.strip()]
+        if not lines:
+            raise api_error("Idee fehlt", "Idea missing")
+        if len(lines) > 100:
+            raise api_error("Höchstens 100 auf einmal", "At most 100 at once")
+        for line in lines:
+            g.s.add(PromoIdea(text=line))
+        await g.s.flush()
+        return jsonify(ideas=await ideas_json())
+
+    @app.delete("/api/admin/promo/ideas/<int:idea_id>")
+    @admin_only
+    async def admin_promo_delete_idea(idea_id):
+        idea = await g.s.get(PromoIdea, idea_id)
+        if idea is not None:
+            await g.s.delete(idea)
+            await g.s.flush()
+        return jsonify(ideas=await ideas_json())
+
     @app.get("/api/admin/promo/media/<int:rev_id>/<int:index>")
     @admin_only
     async def admin_promo_media(rev_id, index):
@@ -656,13 +708,17 @@ def register(app, db, admin_only, api_error):
         history = list(await g.s.scalars(select(PromoPost).where(PromoPost.id != post.id, PromoPost.topic != "")
                                          .order_by(PromoPost.slot_at.desc()).limit(HISTORY)))
         cfg = await settings(g.s)
+        ideas = list(await g.s.scalars(select(PromoIdea).where(PromoIdea.used_post_id.is_(None))
+                                       .order_by(PromoIdea.id).limit(IDEAS_SHOWN)))
         return jsonify(job=dict(
             revision_id=rev.id, number=rev.number, feedback=rev.feedback, lang=cfg["lang"],
+            ideas=[dict(id=i.id, text=i.text) for i in ideas],
             post=dict(id=post.id, kind=post.kind, slot_at=iso(post.slot_at), slides=SLIDES if post.kind == "carousel" else 0),
             previous=dict(number=previous.number, caption=previous.caption, hashtags=previous.hashtags,
-                          topic=previous.topic, look=previous.look, notes=previous.notes) if previous else None,
-            history=[dict(kind=p.kind, slot_at=iso(p.slot_at), status=p.status, topic=p.topic, look=p.look)
-                     for p in history]))
+                          topic=previous.topic, look=previous.look, hook=previous.hook,
+                          notes=previous.notes) if previous else None,
+            history=[dict(kind=p.kind, slot_at=iso(p.slot_at), status=p.status, topic=p.topic, look=p.look,
+                          hook=p.hook, winner=p.winner) for p in history]))
 
     @app.post("/api/promo-worker/revisions/<int:rev_id>/progress")
     @worker_only
@@ -707,8 +763,9 @@ def register(app, db, admin_only, api_error):
     @app.post("/api/promo-worker/revisions/<int:rev_id>/done")
     @worker_only
     async def worker_done(rev_id):
-        """multipart: "meta" = JSON {"caption", "hashtags": [...], "topic", "look", "notes", "media": [{"width",
-        "height", "duration"}]}, files "file0".."fileN" (+ "thumb0".. for a video's still)."""
+        """multipart: "meta" = JSON {"caption", "hashtags": [...], "topic", "look", "hook", "notes", "idea" (the id
+        of the idea it used, optional), "media": [{"width", "height", "duration"}]}, files "file0".."fileN" (+ "thumb0"..
+        for a video's still)."""
         rev = await get_revision(rev_id)
         post = await g.s.get(PromoPost, rev.post_id)
         form, files = await request.form, await request.files
@@ -752,10 +809,17 @@ def register(app, db, admin_only, api_error):
         rev.media = json.dumps(stored)
         rev.caption, rev.hashtags = caption, hashtags
         rev.topic, rev.look = str(meta.get("topic") or "")[:160], str(meta.get("look") or "")[:160]
+        rev.hook = str(meta.get("hook") or "")[:200]
         rev.notes = str(meta.get("notes") or "")[:2000]
+        try:
+            idea = await g.s.get(PromoIdea, int(meta["idea"])) if meta.get("idea") is not None else None
+        except (TypeError, ValueError):
+            idea = None
+        if idea is not None and idea.used_post_id is None:
+            idea.used_post_id, idea.used_at = post.id, utcnow()
         rev.status, rev.finished_at, rev.progress = "ready", utcnow(), ""
         if post.status in ("making", "review", "failed"):          # skipped meanwhile: stays skipped
-            post.revision, post.topic, post.look = rev.number, rev.topic, rev.look
+            post.revision, post.topic, post.look, post.hook = rev.number, rev.topic, rev.look, rev.hook
             post.status = "review"
         app.promo_worker["busy"] = None
         return jsonify(ok=True)

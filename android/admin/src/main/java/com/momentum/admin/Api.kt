@@ -114,7 +114,7 @@ data class PromoMedia(
 data class PromoRevision(
     val id: Int, val number: Int, val status: String, val feedback: String = "", val progress: String = "",
     val caption: String = "", val hashtags: String = "", val topic: String = "", val look: String = "",
-    val notes: String = "", val error: String = "", val media: List<PromoMedia> = emptyList(),
+    val hook: String = "", val notes: String = "", val error: String = "", val media: List<PromoMedia> = emptyList(),
     val created_at: String? = null, val finished_at: String? = null,
 )
 
@@ -122,7 +122,9 @@ data class PromoRevision(
 @Serializable
 data class PromoPost(
     val id: Int, val kind: String, val slot_at: String? = null, val week: String = "", val status: String,
-    val topic: String = "", val look: String = "", val platforms: List<String> = emptyList(),
+    val topic: String = "", val look: String = "", val hook: String = "",
+    /** starred by the admin: it did well, the worker varies its hook */
+    val winner: Boolean = false, val platforms: List<String> = emptyList(),
     val approved_at: String? = null, val approved_by: String = "", val posted_at: String? = null,
     val result: JsonObject? = null, val revisions_count: Int = 0,
     /** the ready revision shown / approved */
@@ -131,6 +133,13 @@ data class PromoPost(
     val working: PromoRevision? = null,
     val failed: String = "", val revisions: List<PromoRevision> = emptyList(),
 )
+
+/** An idea for a promo post ("LIFE: snooze three times"); [used_post_id] = the post the worker made from it. */
+@Serializable
+data class PromoIdea(val id: Int, val text: String, val used_post_id: Int? = null, val used_at: String? = null)
+
+@Serializable
+data class PromoIdeas(val ideas: List<PromoIdea>)
 
 @Serializable
 data class PromoSlot(val day: Int, val time: String, val kind: String)
@@ -295,6 +304,18 @@ class Api(var baseUrl: String, var token: String?) {
     }
 
     suspend fun postedPromo(id: Int): PromoPost = promoPostOf(call("POST", "/admin/promo/$id/posted"))
+
+    suspend fun winnerPromo(id: Int, winner: Boolean): PromoPost =
+        promoPostOf(call("POST", "/admin/promo/$id/winner", buildJsonObject { put("winner", winner) }))
+
+    suspend fun promoIdeas(): List<PromoIdea> = json.decodeFromString<PromoIdeas>(call("GET", "/admin/promo/ideas")).ideas
+
+    /** every non-empty line is one idea */
+    suspend fun addPromoIdeas(text: String): List<PromoIdea> =
+        json.decodeFromString<PromoIdeas>(call("POST", "/admin/promo/ideas", buildJsonObject { put("text", text) })).ideas
+
+    suspend fun deletePromoIdea(id: Int): List<PromoIdea> =
+        json.decodeFromString<PromoIdeas>(call("DELETE", "/admin/promo/ideas/$id")).ideas
 
     suspend fun skipPromo(id: Int): PromoPost = promoPostOf(call("POST", "/admin/promo/$id/skip"))
 
