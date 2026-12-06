@@ -266,7 +266,23 @@ def test_failed_posts_get_one_more_try_dead_jobs_fail_old_files_go(tmp_path, mon
         await tick(app, slot - timedelta(hours=5))                      # only once
         assert (await boss.req("get", f"/api/admin/promo/{ids[0]}"))["post"]["status"] == "failed"
 
+        # the server ran short of memory: the worker stops the job and puts it back - nothing failed
+        job = await next_job(c)
+        r = await c.post(f"/api/promo-worker/revisions/{job['revision_id']}/requeue", headers=WORKER,
+                         json={"reason": "server busy"})
+        assert r.status_code == 200
+        p = (await boss.req("get", f"/api/admin/promo/{job['post']['id']}"))["post"]
+        assert p["status"] == "making" and p["working"]["status"] == "queued" and p["working"]["progress"] == "server busy"
+        again = await next_job(c)
+        assert again["revision_id"] == job["revision_id"]
+        # the worker restarted: what it had claimed goes back into the queue
+        r = await c.post("/api/promo-worker/reset", headers=WORKER, json={})
+        assert (await r.get_json())["requeued"] == 1
+        assert (await next_job(c))["revision_id"] == job["revision_id"]
+        assert (await c.post("/api/promo-worker/reset", json={})).status_code == 404
+
         # the worker died in the middle of a job
+        r = await c.post("/api/promo-worker/reset", headers=WORKER, json={})
         job = await next_job(c)
         async with app.db.session() as s:
             rev = await s.get(PromoRevision, job["revision_id"])

@@ -672,6 +672,28 @@ def register(app, db, admin_only, api_error):
         app.promo_worker["seen"] = utcnow()
         return jsonify(ok=True)
 
+    @app.post("/api/promo-worker/revisions/<int:rev_id>/requeue")
+    @worker_only
+    async def worker_requeue(rev_id):
+        """{"reason"}: the worker stopped this job without it being anyone's fault (the server ran short of memory /
+        CPU): back into the queue, nothing failed."""
+        rev = await get_revision(rev_id)
+        reason = str((await request.get_json(force=True, silent=True) or {}).get("reason", ""))[:200]
+        rev.status, rev.claimed_at, rev.progress = "queued", None, reason
+        app.promo_worker["busy"] = None
+        return jsonify(ok=True)
+
+    @app.post("/api/promo-worker/reset")
+    @worker_only
+    async def worker_reset():
+        """The worker (re)started: a job it had claimed died with it - back into the queue (there is one worker)."""
+        n = 0
+        for rev in await g.s.scalars(select(PromoRevision).where(PromoRevision.status == "making")):
+            rev.status, rev.claimed_at, rev.progress = "queued", None, "the worker restarted"
+            n += 1
+        app.promo_worker["busy"] = None
+        return jsonify(requeued=n)
+
     @app.post("/api/promo-worker/revisions/<int:rev_id>/fail")
     @worker_only
     async def worker_fail(rev_id):
