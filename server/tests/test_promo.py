@@ -335,6 +335,30 @@ def test_failed_posts_get_one_more_try_dead_jobs_fail_old_files_go(tmp_path, mon
     run(tmp_path, scenario)
 
 
+def test_a_worker_makes_up_to_max_posts_at_once(tmp_path, monkeypatch):
+    monkeypatch.setenv("PROMO_WORKER_TOKEN", TOKEN)
+
+    async def scenario(app, c):
+        boss = await admin(app, c)
+        await plan_week(app)
+
+        async def ask(**kw):
+            r = await c.post("/api/promo-worker/next", headers=WORKER, json={"claude": True, "version": "2", **kw})
+            return (await r.get_json())["job"]
+        a = await ask(take=True, max=2)
+        b = await ask(take=True, max=2, running=[a["revision_id"]])
+        assert a and b and a["revision_id"] != b["revision_id"]
+        assert await ask(take=True, max=2) is None                     # both places taken
+        assert await ask() is None                                      # an old worker (max 1): no second job
+        assert await ask(take=False, max=3) is None                     # a heartbeat never takes one
+        w = (await boss.req("get", "/api/admin/promo"))["worker"]
+        assert sorted(w["making"]) == sorted([a["revision_id"], b["revision_id"]]) and w["busy"] == min(w["making"])
+        await deliver(c, a)
+        assert (await ask(take=True, max=2))["revision_id"] not in (a["revision_id"], b["revision_id"])
+
+    run(tmp_path, scenario)
+
+
 def test_claudes_plan_limit_pauses_the_worker(tmp_path, monkeypatch):
     monkeypatch.setenv("PROMO_WORKER_TOKEN", TOKEN)
 

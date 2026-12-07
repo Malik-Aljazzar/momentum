@@ -406,6 +406,7 @@ def worker_json(app):
     seen = w.get("seen")
     online = seen is not None and (utcnow() - seen).total_seconds() < WORKER_SEEN
     return dict(online=online, seen=iso(seen), claude=bool(w.get("claude")) and online, busy=w.get("busy"),
+                making=w.get("making") or [],
                 version=w.get("version", ""), usage=w.get("usage"), paused=w.get("paused") if online else None,
                 paused_until=w.get("paused_until"))
 
@@ -732,17 +733,23 @@ def register(app, db, admin_only, api_error):
     @worker_only
     async def worker_next():
         """{"claude": bool, "version"}: the worker is alive; answers the next job ({"job": null} = nothing to do).
-        Revisions with the admin's feedback first, then by slot."""
+        Revisions with the admin's feedback first, then by slot. "take" (default: "claude") = it wants a job now,
+        "max" (default 1) = how many it makes at once (worker 2 makes two posts at the same time)."""
         data = await request.get_json(force=True, silent=True) or {}
         app.promo_worker.update(seen=utcnow(), claude=bool(data.get("claude")), version=str(data.get("version", ""))[:40])
         if "usage" in data:
             app.promo_worker["usage"] = clean_usage(data.get("usage"))
         app.promo_worker["paused_until"] = str(data.get("paused_until") or "")[:40] or None
-        busy_rev = await g.s.scalar(select(PromoRevision).where(PromoRevision.status == "making").limit(1))
-        busy = busy_rev.id if busy_rev else None
-        app.promo_worker["busy"] = busy
-        if busy_rev is not None:
-            busy_rev.claimed_at = utcnow()     # the (only) worker is alive and on it: not a dead job
+        making = list(await g.s.scalars(select(PromoRevision).where(PromoRevision.status == "making")
+                                        .order_by(PromoRevision.id)))
+        app.promo_worker["busy"] = making[0].id if making else None
+        app.promo_worker["making"] = [r.id for r in making]
+        for r in making:
+            r.claimed_at = utcnow()            # the (only) worker is alive and on them: not dead jobs
+        try:
+            most = min(max(int(data.get("max") or 1), 1), 4)
+        except (TypeError, ValueError):
+            most = 1
         cfg = await settings(g.s)
         usage = app.promo_worker.get("usage")
         if app.promo_worker["paused_until"]:
@@ -751,7 +758,7 @@ def register(app, db, admin_only, api_error):
             app.promo_worker["paused"] = "limit"              # at the admin's limit: no new job
         else:
             app.promo_worker["paused"] = None
-        if busy or not data.get("claude") or app.promo_worker["paused"]:
+        if len(making) >= most or not data.get("take", data.get("claude")) or app.promo_worker["paused"]:
             return jsonify(job=None)
         row = (await g.s.execute(
             select(PromoRevision, PromoPost).join(PromoPost, PromoPost.id == PromoRevision.post_id)

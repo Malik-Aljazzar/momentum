@@ -212,6 +212,7 @@ fun PromoStatusLine(worker: PromoWorker, channels: Map<String, PromoChannel>, on
         Text(when {
             !worker.online -> S.t("Worker offline", "Worker offline")
             !worker.claude -> S.t("Claude nicht verbunden", "Claude not connected")
+            worker.making.size > 1 -> S.t("Claude arbeitet an ${worker.making.size} Posts", "Claude is making ${worker.making.size} posts")
             worker.busy != null -> S.t("Claude arbeitet", "Claude is working")
             worker.paused != null -> S.t("Claude pausiert", "Claude paused")
             else -> S.t("Claude bereit", "Claude ready")

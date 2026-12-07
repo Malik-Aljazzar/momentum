@@ -163,6 +163,8 @@ data class PromoUsage(val session: PromoLimit? = null, val weekly: PromoLimit? =
 data class PromoWorker(
     val online: Boolean = false, val seen: String? = null, val claude: Boolean = false, val busy: Int? = null,
     val usage: PromoUsage? = null, val paused: String? = null, val paused_until: String? = null,
+    /** the revisions being made right now (the worker makes up to two posts at once) */
+    val making: List<Int> = emptyList(),
 )
 
 @Serializable
