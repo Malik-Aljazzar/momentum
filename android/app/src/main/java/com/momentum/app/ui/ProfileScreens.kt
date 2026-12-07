@@ -65,7 +65,7 @@ suspend fun AppViewModel.toggleFollow(u: UserCard): UserCard? =
     req<ProfileResponse>(if (u.following) "DELETE" else "POST", "/users/${u.username}/follow")?.profile?.card()
 
 /** Profile tabs (like Instagram); the first one is the momentum card with the banner. */
-enum class ProfileSection(val icon: String) { Momentum("ui_gauge"), Posts("ui_grid"), Rules("ui_rules"), History("ui_clock") }
+enum class ProfileSection(val icon: String) { Momentum("ui_gauge"), Posts("ui_grid"), Tagged("tab_tag"), Rules("ui_rules"), History("ui_clock") }
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
@@ -90,6 +90,18 @@ fun ProfileScreen(vm: AppViewModel, username: String, isTab: Boolean, list: Lazy
         val first = vm.req<PostsResponse>("GET", "/users/$username/posts?limit=30")?.posts.orEmpty()
         posts = first
         morePosts = first.size >= 30
+    }
+    // posts this person is tagged in: loaded when their tab is opened; the "before" of the next page
+    var tagged by remember(username, reload) { mutableStateOf<List<Post>?>(null) }
+    var taggedMore by remember(username, reload) { mutableStateOf<Int?>(null) }
+    suspend fun loadTagged(before: Int?) {
+        val r = vm.req<PostsResponse>("GET", "/users/$username/tagged?limit=30" + (before?.let { "&before=$it" } ?: "")) ?: return
+        tagged = ((if (before != null) tagged.orEmpty() else emptyList()) + r.posts).distinctBy { it.id }
+        taggedMore = if (r.more) r.last else null
+    }
+    LaunchedEffect(section, tagged) { if (section == ProfileSection.Tagged && tagged == null) loadTagged(null) }
+    LoadMoreEffect(list, tagged.orEmpty().size / 3, taggedMore != null && section == ProfileSection.Tagged, threshold = 4) {
+        loadTagged(taggedMore)
     }
     // older posts as the grid is scrolled (3 per row)
     LoadMoreEffect(list, posts.size / 3, morePosts && section == ProfileSection.Posts, threshold = 4) {
@@ -231,6 +243,16 @@ fun ProfileScreen(vm: AppViewModel, username: String, isTab: Boolean, list: Lazy
                 ProfileSection.Posts -> {
                     if (posts.isEmpty()) item { EmptyHint(S.noPosts, icon = "ui_image") }
                     items(posts.chunked(3)) { row ->
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 1.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                            row.forEach { post -> Box(Modifier.weight(1f)) { PostTile(vm, post) { nav.push(Route.PostDetail(post.id)) } } }
+                            repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                        }
+                        Spacer(Modifier.height(2.dp))
+                    }
+                }
+                ProfileSection.Tagged -> tagged?.let { t ->
+                    if (t.isEmpty()) item { EmptyHint(S.noTaggedPosts, icon = "tab_tag") }
+                    items(t.chunked(3)) { row ->
                         Row(Modifier.fillMaxWidth().padding(horizontal = 1.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                             row.forEach { post -> Box(Modifier.weight(1f)) { PostTile(vm, post) { nav.push(Route.PostDetail(post.id)) } } }
                             repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
@@ -455,6 +477,8 @@ fun PostTile(vm: AppViewModel, post: Post, onClick: () -> Unit) {
             else -> Text(post.text, style = T.small.copy(color = Px.Text), maxLines = 5, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(10.dp))
         }
+        // pinned to the top of the profile
+        if (post.pinned) PixelIcon("tab_pin", 16.dp, Modifier.align(Alignment.BottomEnd).padding(6.dp))
     }
 }
 

@@ -216,7 +216,7 @@ function RouteLayer({ route }: { route: Route }) {
       if (x0 < 0) return
       x0 = -1
       if (dx > el.clientWidth * .3) nav.pop()
-      else el.style.transform = ""
+      el.style.transform = ""               // still here: the screen asked first (unsaved work) or the swipe was short
     }
     el.addEventListener("touchstart", down, { passive: true })
     el.addEventListener("touchmove", move, { passive: true })

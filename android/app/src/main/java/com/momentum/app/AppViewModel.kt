@@ -666,11 +666,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // hyperspace is exclusive to the competition
         if (ranked && st.momentum < st.vehicle.hyperspaceAt && newMomentum >= st.vehicle.hyperspaceAt) hyperspace = true
         val eventId = tempId()
-        val vehicle = vehicleFor(newMomentum, st.vehicle)
+        var vehicle = vehicleFor(newMomentum, st.vehicle)
         var events = listOf(Event(eventId, rule.kind, rule.name, rule.icon, actual, at, undoable = true)) + st.events
-        if (vehicle.index > st.vehicle.index) {
+        // only a vehicle never reached before (back above a line the decay pulled me under is none - report #74)
+        if (vehicle.index > maxOf(st.vehicle.index, st.vehicle.best)) {
             val key = meta?.vehicles?.getOrNull(vehicle.index)?.key.orEmpty()
             events = listOf(Event(tempId(), "milestone", key, "", 0.0, at)) + events
+            vehicle = vehicle.copy(best = vehicle.index)
             milestone = true
         }
         val next = nextValue(rule.mode, rule.value, rule.param, rule.minValue)
@@ -726,9 +728,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val vehicle = vehicleFor(momentum, st.vehicle)
         val reached = meta?.vehicles?.take(vehicle.index + 1)?.map { it.key }?.toSet().orEmpty()
         val acc = e.kind == "acc"
+        // a milestone this tap brought goes again: the best vehicle is the one I'm at now (the server confirms later)
+        val lost = st.events.any { it.kind == "milestone" && it.label !in reached }
         putState(st.copy(
             momentum = momentum,
-            vehicle = vehicle,
+            vehicle = if (lost) vehicle.copy(best = vehicle.index) else vehicle,
             events = st.events.filter { it.id != e.id && (it.kind != "milestone" || it.label in reached) },
             limit = st.limit.counted(st.limit.gained - e.delta),
             decay = if (acc) st.decay.copy(todayGain = st.decay.todayGain - e.delta) else st.decay,
@@ -875,7 +879,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** [progress]: where the upload is (for a progress bar): a big video shrunk here, the bytes sent, the server's turn. */
-    suspend fun uploadMedia(uri: Uri, mime: String? = null, progress: (com.momentum.app.data.UploadProgress) -> Unit = {}): MediaItem? {
+    suspend fun uploadMedia(uri: Uri, mime: String? = null, asIs: Boolean = false,
+                            progress: (com.momentum.app.data.UploadProgress) -> Unit = {}): MediaItem? {
         if (!online) {
             showToast(strings.needsInternet, error = true)
             return null
@@ -889,7 +894,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val bytes = withContext(Dispatchers.IO) {
             // photos (camera pictures are several MB) are scaled down first: fast to send, the server
             // shrinks them anyway
-            val shrunk = if (type.startsWith("image/") && type != "image/gif") {
+            val shrunk = if (!asIs && type.startsWith("image/") && type != "image/gif") {          // pixel art goes as it is
                 com.momentum.app.data.shrinkImage(ctx, uri)?.also { type = "image/jpeg" }
             } else null
             shrunk ?: ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() }

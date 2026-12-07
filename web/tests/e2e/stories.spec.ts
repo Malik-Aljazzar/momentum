@@ -97,6 +97,41 @@ test("stories: at the top of the feed with a ring, seen after viewing; new from 
   expect(hls[0].stories).toHaveLength(1)
 })
 
+test("several stories at once: each its own story, in order; deleting one asks again; pulling down closes", async ({ page, request }) => {
+  const { ann } = await friends(request)
+  await openApp(page, ann.token)
+  await tab(page, "feed").click()
+  await page.locator("button[aria-label='new post']").click()
+  await page.locator("button[aria-label='create story']").click()
+  const chooser = page.waitForEvent("filechooser")
+  await page.getByText("Galerie").click()
+  await (await chooser).setFiles([1, 2, 3].map((n) => ({ name: `s${n}.png`, mimeType: "image/png", buffer: PNG })))
+  await expect(page.locator(".slide-tile")).toHaveCount(3)
+  await page.getByRole("button", { name: "10 s" }).click()
+  await expect(page.getByRole("button", { name: "Teilen" })).toBeEnabled({ timeout: 15_000 })
+  await page.getByRole("button", { name: "Teilen" }).click()
+  await expect(page.locator(".route")).toHaveCount(0)
+  const mine = (await api(request, ann.token, "GET", `/users/${ann.name}/stories`)).stories
+  expect(mine).toHaveLength(3)
+  expect(mine.every((s: any) => s.duration === 10)).toBe(true)
+  // the viewer: one bar per story; "delete" asks once more
+  await page.locator(".stories-row .story-ring").first().click()
+  const viewer = page.getByRole("dialog", { name: "story" })
+  await viewer.locator(".story-delete").click()
+  await expect(viewer.locator(".story-delete")).toHaveText("Sicher? Nochmal tippen")
+  expect((await api(request, ann.token, "GET", `/users/${ann.name}/stories`)).stories).toHaveLength(3)
+  await viewer.locator(".story-delete").click()
+  await expect.poll(async () => (await api(request, ann.token, "GET", `/users/${ann.name}/stories`)).stories.length).toBe(2)
+  // pulled down, the viewer closes
+  const box = (await viewer.locator(".story-touch").boundingBox())!
+  await page.mouse.move(box.x + box.width / 2, box.y + 200)
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width / 2, box.y + 280, { steps: 4 })
+  await page.mouse.move(box.x + box.width / 2, box.y + 400, { steps: 4 })
+  await page.mouse.up()
+  await expect(viewer).toHaveCount(0)
+})
+
 test("the poster sees who saw a story", async ({ page, request }) => {
   const { ann, ben } = await friends(request)
   const media = await upload(request, ann.token)

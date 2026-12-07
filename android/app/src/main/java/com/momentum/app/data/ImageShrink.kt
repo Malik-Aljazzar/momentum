@@ -10,8 +10,30 @@ import android.net.Uri
 import android.os.Build
 import java.io.ByteArrayOutputStream
 import kotlin.math.max
+import kotlin.math.roundToInt
 
 private const val MAX_SIDE = 2048
+
+/** The pixel filter's levels: art pixels on the long side (0 = off; = PIXEL_LEVELS in web/src/ui/media.tsx). */
+val PIXEL_LEVELS = listOf(0, 160, 80)
+
+/** A photo as pixel art: shrunk to [cells] art pixels on its long side (averaged, halving step by step - one big step
+ *  skips pixels), blown up again with hard edges to about 1080 px, as a PNG in the cache (crisp blocks). Null: not
+ *  decodable. */
+fun pixelate(ctx: Context, uri: Uri, cells: Int): Uri? = runCatching {
+    val upright = shrinkImage(ctx, uri) ?: return null
+    var cur = BitmapFactory.decodeByteArray(upright, 0, upright.size) ?: return null
+    val k = cells.toFloat() / max(cur.width, cur.height)
+    val w = (cur.width * k).roundToInt().coerceAtLeast(1)
+    val h = (cur.height * k).roundToInt().coerceAtLeast(1)
+    while (cur.width / 2 >= w && cur.height / 2 >= h) cur = Bitmap.createScaledBitmap(cur, cur.width / 2, cur.height / 2, true)
+    val small = Bitmap.createScaledBitmap(cur, w, h, true)
+    val scale = max(1, 1080 / max(w, h))
+    val big = Bitmap.createScaledBitmap(small, w * scale, h * scale, false)
+    val file = java.io.File(java.io.File(ctx.cacheDir, "pixel").apply { mkdirs() }, "pixel_${System.nanoTime()}.png")
+    file.outputStream().use { big.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    Uri.fromFile(file)
+}.getOrNull()
 
 /** A photo for an encrypted chat (the server can't shrink it): JPEG with 1600 px and a 480 px copy for the chat. */
 class SecurePhoto(val full: ByteArray, val thumb: ByteArray, val width: Int, val height: Int)

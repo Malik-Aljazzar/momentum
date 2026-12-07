@@ -552,6 +552,23 @@ def register(app, db, admin_only, api_error):
         wake()
         return jsonify(post=await post_json(g.s, post, revisions=True))
 
+    @app.post("/api/admin/promo/<int:post_id>/retry")
+    @admin_only
+    async def admin_promo_retry(post_id):
+        """The latest revision failed (an outage, Claude's limit, a crash): the same job again, with its feedback."""
+        post = await get_post(post_id)
+        if post.status in ("publishing", "posted", "skipped"):
+            raise api_error("Nicht mehr möglich", "Not possible any more", 409)
+        if await _queued_or_making(g.s, post.id):
+            raise api_error("Wird gerade gemacht", "Being made right now", 409)
+        last = await g.s.scalar(select(PromoRevision).where(PromoRevision.post_id == post.id)
+                                .order_by(PromoRevision.number.desc()).limit(1))
+        if last is None or last.status != "failed":
+            raise api_error("Nichts zu wiederholen", "Nothing to try again", 409)
+        await new_revision(g.s, post, last.feedback)
+        wake()
+        return jsonify(post=await post_json(g.s, post, revisions=True))
+
     @app.put("/api/admin/promo/<int:post_id>")
     @admin_only
     async def admin_promo_edit(post_id):

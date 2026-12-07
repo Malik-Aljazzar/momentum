@@ -329,14 +329,29 @@ async def trigger(s, user, rule, at=None, auto_from=None):
     rule.current = m.next_value(rule.mode, rule.base, value, rule.param, rule.min_value)
     rule.last_triggered_at = max(rule.last_triggered_at or at, at)
     new_idx = m.vehicle_index(score(user), step, len(VEHICLES))
-    # only a new vehicle counts (on the last stage more points are no new milestone)
-    milestone = new_idx > old_idx
-    if milestone:
-        s.add(Event(user_id=user.id, kind="milestone", label=VEHICLES[new_idx][0], icon="",
-                    delta=0.0, free_delta=0.0, momentum_after=user.momentum, created_at=at))
+    milestone = await record_milestone(s, user, old_idx, new_idx, at)
     return dict(delta=actual if ranked(user) else event.free_delta, free_delta=event.free_delta,
                 milestone=milestone, capped=capped,
                 hyperspace=not was_unlocked and hyperspace_unlocked(user))
+
+
+async def best_vehicle(s, user):
+    """The highest vehicle the player ever reached: its milestone stays in the history (an undo or a lowered momentum
+    takes milestones that are no longer reached out again)."""
+    keys = set(await s.scalars(select(Event.label).where(Event.user_id == user.id, Event.kind == "milestone",
+                                                         Event.undone.is_(False))))
+    return max((i for i, v in enumerate(VEHICLES) if v[0] in keys), default=0)
+
+
+async def record_milestone(s, user, old_idx, new_idx, at=None):
+    """A vehicle reached for the first time: its milestone event, True. Only a new vehicle counts (on the last stage
+    more points are no milestone), and only once: crossing its line again after the decay or a decelerator pulled the
+    player below it is none (report #74: the milestone showed twice)."""
+    if new_idx <= old_idx or new_idx <= await best_vehicle(s, user):
+        return False
+    s.add(Event(user_id=user.id, kind="milestone", label=VEHICLES[new_idx][0], icon="",
+                delta=0.0, free_delta=0.0, momentum_after=user.momentum, created_at=at or utcnow()))
+    return True
 
 
 async def undo(s, user, event):
@@ -368,10 +383,7 @@ async def grant(s, user, amount, label, at=None):
     step = user.settings.milestone_step
     old_idx = m.vehicle_index(score(user), step, len(VEHICLES))
     _apply(s, user, m.applied("acc", amount), "reward", label, "trophy", at=at, both=True)   # earned ranked
-    new_idx = m.vehicle_index(score(user), step, len(VEHICLES))
-    if new_idx > old_idx:
-        s.add(Event(user_id=user.id, kind="milestone", label=VEHICLES[new_idx][0], icon="",
-                    delta=0.0, free_delta=0.0, momentum_after=user.momentum, created_at=at or utcnow()))
+    await record_milestone(s, user, old_idx, m.vehicle_index(score(user), step, len(VEHICLES)), at)
 
 
 REPORT_BONUS = 0.01        # of today's limit, for every bug report / feature request
@@ -391,10 +403,7 @@ async def report_bonus(s, user):
     step = user.settings.milestone_step
     old_idx = m.vehicle_index(score(user), step, len(VEHICLES))
     actual, event = _apply(s, user, amount, "report", "", "bulb", free=full)
-    new_idx = m.vehicle_index(score(user), step, len(VEHICLES))
-    if new_idx > old_idx:
-        s.add(Event(user_id=user.id, kind="milestone", label=VEHICLES[new_idx][0], icon="",
-                    delta=0.0, free_delta=0.0, momentum_after=user.momentum, created_at=event.created_at))
+    await record_milestone(s, user, old_idx, m.vehicle_index(score(user), step, len(VEHICLES)), event.created_at)
     return actual if ranked(user) else event.free_delta
 
 
@@ -551,9 +560,10 @@ async def rule_origins(s, rules):
     return out
 
 
-def vehicle_info(idx, step):
-    """Where the player is on the milestone ladder (the client draws progress bars from it)."""
-    return dict(index=idx, reached_at=m.milestone(idx, step),
+def vehicle_info(idx, step, best=0):
+    """Where the player is on the milestone ladder (the client draws progress bars from it); [best] = the highest
+    vehicle ever reached - getting back up to it is no new milestone (the apps celebrate only above it)."""
+    return dict(index=idx, best=max(idx, best), reached_at=m.milestone(idx, step),
                 next_at=m.milestone(idx + 1, step) if idx + 1 < len(VEHICLES) else None,
                 milestones=m.milestones(step, len(VEHICLES)),
                 hyperspace_at=m.hyperspace_at(step, len(VEHICLES)))
@@ -617,7 +627,7 @@ async def state(s, user):
         momentum=score(user),                     # the value the player plays with
         ranked_momentum=user.momentum,
         free_score=user.free_score or 0.0,
-        vehicle=vehicle_info(idx, st.milestone_step),
+        vehicle=vehicle_info(idx, st.milestone_step, await best_vehicle(s, user)),
         settings=dict(timezone=st.timezone, milestone_step=st.milestone_step,
                       haptics=st.haptics, show_history=st.show_history, daily_limit=st.daily_limit,
                       # my tab layout (server/tablayout.py), null = the default; no extension tabs while they're off

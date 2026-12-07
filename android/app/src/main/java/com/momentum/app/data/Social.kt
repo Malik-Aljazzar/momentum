@@ -196,6 +196,9 @@ data class Post(
     val comments: Int = 0,
     val mine: Boolean = false,
     @SerialName("comment_list") val commentList: List<CommentItem> = emptyList(),
+    /** the owner turned comments off / pinned it to the top of their profile */
+    @SerialName("comments_off") val commentsOff: Boolean = false,
+    val pinned: Boolean = false,
     /** kind "rule": a rule made public (or changed since: updated) */
     val rule: FeedRule? = null,
 )
@@ -482,7 +485,9 @@ data class Challenge(
     val over get() = status == "finished" || status == "cancelled"
 }
 
-@Serializable data class PostsResponse(val posts: List<Post>, val following: Int = 0)
+@Serializable data class PostsResponse(val posts: List<Post>, val following: Int = 0,
+    /** a profile's tagged posts: there may be older ones, from before [last] */
+    val more: Boolean = false, val last: Int? = null)
 @Serializable data class PostResponse(val post: Post)
 @Serializable data class ProfileResponse(val profile: Profile)
 @Serializable data class UsersResponse(val users: List<UserCard>)

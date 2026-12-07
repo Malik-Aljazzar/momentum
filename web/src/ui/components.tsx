@@ -752,11 +752,14 @@ export function BannerPicker({ selected, allowAuto, autoKey = "dusk", hyperspace
 }
 
 /** Text with tappable @mentions and web links (cyan); usernames and links never get the hyperspace shine. */
-export function MentionText({ prefixBold, text, class: klass = "t-body", style, onMention }: {
+export function MentionText({ prefixBold, text, class: klass = "t-body", style, onMention, lines }: {
   prefixBold?: string | null; text: string; class?: string; style?: JSX.CSSProperties; onMention?: () => void
+  /** at most this many lines, cut with "…" */
+  lines?: number
 }) {
   const parts = useMemo(() => textParts(text), [text])
-  return <span class={cx(klass, "user-text", systemFont.value && "system")} style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", ...style }}>
+  const clamp: JSX.CSSProperties = lines ? { display: "-webkit-box", WebkitLineClamp: lines, WebkitBoxOrient: "vertical", overflow: "hidden" } : {}
+  return <span class={cx(klass, "user-text", systemFont.value && "system")} style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", ...clamp, ...style }}>
     {prefixBold && <><b style={{ fontWeight: 600 }}>{prefixBold}</b>{"  "}</>}
     {parts.map((p, i) => "url" in p
       ? <a key={i} class="text-link" href={p.url} target="_blank" rel="noopener noreferrer" style={{ color: "var(--cyan)", textDecoration: "underline" }}

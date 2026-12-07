@@ -32,9 +32,9 @@ const cardOf = (p: Profile): UserCard => ({
 })
 
 /** Profile tabs (like Instagram); the first one is the momentum card with the banner. */
-type Section = "momentum" | "posts" | "rules" | "history"
-const SECTIONS: Section[] = ["momentum", "posts", "rules", "history"]
-const SECTION_ICONS: Record<Section, string> = { momentum: "ui_gauge", posts: "ui_grid", rules: "ui_rules", history: "ui_clock" }
+type Section = "momentum" | "posts" | "tagged" | "rules" | "history"
+const SECTIONS: Section[] = ["momentum", "posts", "tagged", "rules", "history"]
+const SECTION_ICONS: Record<Section, string> = { momentum: "ui_gauge", posts: "ui_grid", tagged: "tab_tag", rules: "ui_rules", history: "ui_clock" }
 
 export function ProfileScreen({ username, isTab }: { username: string; isTab: boolean }) {
   const s = S.value
@@ -46,9 +46,20 @@ export function ProfileScreen({ username, isTab }: { username: string; isTab: bo
   const [openRule, setOpenRule] = useState<number | null>(null)
   const [openDecay, setOpenDecay] = useState<string | null>(null)
   const [sharing, setSharing] = useState(false)
+  // posts this person is tagged in: loaded when their tab is opened
+  const [tagged, setTagged] = useState<Post[] | null>(null)
+  const [taggedMore, setTaggedMore] = useState<number | null>(null)       // the "before" of the next page
+  const loadTagged = async (before: number | null) => {
+    const r = await req<{ posts: Post[]; more: boolean; last: number | null }>("GET", `/users/${username}/tagged?limit=30${before ? `&before=${before}` : ""}`)
+    if (!r) return
+    setTagged((old) => { const base = before ? old ?? [] : []; const seen = new Set(base.map((x) => x.id)); return [...base, ...r.posts.filter((x) => !seen.has(x.id))] })
+    setTaggedMore(r.more ? r.last : null)
+  }
+  useEffect(() => { if (section === "tagged" && tagged === null) void loadTagged(null) }, [section, tagged])
   const me = state.value?.user
   useEffect(() => {
     void (async () => {
+      setTagged(null)
       setProfile((await req<{ profile: Profile }>("GET", `/users/${username}`))?.profile ?? null)
       const first = (await req<{ posts: Post[] }>("GET", `/users/${username}/posts?limit=30`))?.posts ?? []
       setPosts(first)
@@ -163,6 +174,12 @@ export function ProfileScreen({ username, isTab }: { username: string; isTab: bo
             {posts.map((post) => <PostTile key={post.id} post={post} onClick={() => nav.push({ r: "post", id: post.id })} />)}
           </div>
           <LoadMore hasMore={more} load={loadMore} />
+        </>)}
+        {section === "tagged" && tagged && (tagged.length === 0 ? <EmptyHint title={s.noTaggedPosts} icon="tab_tag" /> : <>
+          <div class="tagged-grid" style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 2, padding: "0 1px" }}>
+            {tagged.map((post) => <PostTile key={post.id} post={post} onClick={() => nav.push({ r: "post", id: post.id })} />)}
+          </div>
+          <LoadMore hasMore={taggedMore != null} load={() => loadTagged(taggedMore)} />
         </>)}
         {section === "rules" && p.decay && <DecayRow d={p.decay} onClick={() => setOpenDecay(p.username)} />}
         {section === "rules" && (p.rules.length === 0 ? (!p.decay && <EmptyHint title={s.noPublicRules} sub={p.is_me ? s.noPublicRulesMine : undefined} icon="ui_rules" />)
@@ -330,6 +347,8 @@ export function PostTile({ post, onClick }: { post: Post; onClick: () => void })
         {first.kind === "video" && <div style={{ position: "absolute", top: 6, right: 6 }}><PixelIcon name="ui_video" size={16} /></div>}
         {post.media.length > 1 && <div style={{ position: "absolute", top: 6, left: 6 }}><PixelIcon name="ui_feed" size={16} /></div>}
       </> : <div class="t-small" style={{ color: "var(--text)", padding: 10, overflow: "hidden", display: "-webkit-box", WebkitLineClamp: 5, WebkitBoxOrient: "vertical" }}>{post.text}</div>}
+    {/* pinned to the top of the profile */}
+    {post.pinned && <div class="pinned-mark" style={{ position: "absolute", bottom: 6, right: 6 }}><PixelIcon name="tab_pin" size={16} /></div>}
   </div>
 }
 

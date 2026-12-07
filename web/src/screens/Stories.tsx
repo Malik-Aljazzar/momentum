@@ -28,6 +28,8 @@ export async function openSharedStory(id: number) {
 export const storyViewer = signal<{ rows: StoryRow[]; row: number; highlight?: Highlight; onChange?: () => void } | null>(null)
 
 const IMAGE_MS = 5000
+/** pulled down this far, the story viewer closes */
+const DRAG_CLOSE = 110
 
 /** Who has stories (the feed's row): rings on profile pictures elsewhere, in the chats (report #67). */
 export const storyRings = signal<StoryRow[]>([])
@@ -97,7 +99,10 @@ function StoryViewer({ rows, row: startRow, highlight, onClose }: { rows: StoryR
   const [menu, setMenu] = useState<"highlight" | "viewers" | "share" | "report" | null>(null)
   const [reply, setReply] = useState("")
   const [replyFocus, setReplyFocus] = useState(false)
-  const holding = !!menu || replyFocus || reply !== ""      // typing an answer holds the story
+  const [askDelete, setAskDelete] = useState(false)           // "delete" asks once more (it can't be undone)
+  const [drag, setDrag] = useState(0)                         // pulled down: closes past DRAG_CLOSE px
+  const down = useRef<{ x: number; y: number } | null>(null)
+  const holding = !!menu || replyFocus || reply !== "" || askDelete      // typing an answer holds the story
   const [stories, setStories] = useState(rows.map((r) => r.stories))
   const video = useRef<HTMLVideoElement>(null)
   const audio = useRef<HTMLAudioElement>(null)
@@ -116,9 +121,18 @@ function StoryViewer({ rows, row: startRow, highlight, onClose }: { rows: StoryR
     if (i > 0) { setI(i - 1); return }
     if (!highlight && row > 0) { setRow(row - 1); setI(Math.max(0, (stories[row - 1]?.length ?? 1) - 1)) }
   }
+  /** swiped sideways: the next / previous person's stories (their first unseen one) */
+  const otherRow = (by: number) => {
+    const r = row + by
+    if (highlight || r < 0) return
+    if (r >= rows.length) { onClose(); return }
+    setRow(r)
+    setI(Math.max(0, stories[r]?.findIndex((x) => !x.seen) ?? 0))
+  }
   // seen once shown; images run 5 s, videos as long as they are
   useEffect(() => {
     setProgress(0)
+    setAskDelete(false)
     if (!st) { onClose(); return }
     if (!st.mine && !st.seen) {
       void req("POST", `/stories/${st.id}/seen`)
@@ -174,12 +188,27 @@ function StoryViewer({ rows, row: startRow, highlight, onClose }: { rows: StoryR
     setStories((all) => all.map((l, r) => (r === row ? l.filter((x) => x.id !== st.id) : l)))
     if (list.length <= 1) onClose()
   }
-  return <div class="fill story-viewer" role="dialog" aria-label="story" style={{ position: "fixed", zIndex: 83, background: "#000" }}>
-    <div class="fill" onPointerDown={() => setPaused(true)} onPointerUp={(e) => {
-      setPaused(false)
-      const x = e.clientX / (e.currentTarget as HTMLElement).clientWidth
-      if (x < .3) prev(); else next()
-    }}>
+  return <div class="fill story-viewer" role="dialog" aria-label="story" style={{
+    position: "fixed", zIndex: 83, background: "#000",
+    ...(drag > 0 ? { transform: `translateY(${drag}px) scale(${1 - Math.min(drag, 400) / 2000})`, opacity: 1 - Math.min(drag, 400) / 800 } : {}),
+  }}>
+    {/* a tap left / right goes back / on, holding pauses, pulling down closes (like Instagram) */}
+    <div class="fill story-touch" style={{ touchAction: "none" }} onPointerDown={(e) => { down.current = { x: e.clientX, y: e.clientY }; setPaused(true) }}
+      onPointerMove={(e) => { if (down.current) setDrag(Math.max(0, e.clientY - down.current.y)) }}
+      onPointerCancel={() => { down.current = null; setDrag(0); setPaused(false) }}
+      onPointerUp={(e) => {
+        const d = down.current
+        down.current = null
+        setPaused(false)
+        setDrag(0)
+        if (!d) return
+        const dy = e.clientY - d.y, dx = e.clientX - d.x
+        if (dy > DRAG_CLOSE) { onClose(); return }
+        if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy)) { otherRow(dx < 0 ? 1 : -1); return }
+        if (Math.abs(dy) > 30 || Math.abs(dx) > 30) return
+        const x = e.clientX / (e.currentTarget as HTMLElement).clientWidth
+        if (x < .3) prev(); else next()
+      }}>
       {covered ? <SensitiveCover key={st.id} media={st.media} fit="contain" button />
         : st.media.kind === "video"
         ? <video key={st.id} ref={video} src={src} poster={st.media.thumb} playsInline muted={!!st.sound}
@@ -229,7 +258,8 @@ function StoryViewer({ rows, row: startRow, highlight, onClose }: { rows: StoryR
       </button>
       {highlight ? <PxButton text={s.removeFromHighlight} kind="ghost" class="grow" onClick={fromHighlight} />
         : <PxButton text={s.addToHighlight} kind="ghost" class="grow" onClick={() => setMenu("highlight")} />}
-      {!highlight && <PxButton text={s.delete} kind="danger" onClick={remove} />}
+      {!highlight && <PxButton text={askDelete ? s.tapAgain : s.delete} kind="danger" class={askDelete ? "story-delete armed" : "story-delete"}
+        onClick={() => { if (askDelete) { setAskDelete(false); void remove() } else setAskDelete(true) }} />}
     </div>}
     {menu === "highlight" && <HighlightPicker story={st} onClose={() => setMenu(null)} />}
     {menu === "viewers" && <ViewersSheet story={st} onClose={() => setMenu(null)} />}

@@ -1,6 +1,7 @@
 // The social flows end to end in Safari's engine: chat, posts with photos, comments, follows,
 // groups with bulk actions, challenges, settings, reports, offline taps.
 import { expect, test } from "@playwright/test"
+import { deflateSync } from "node:zlib"
 import { api, longPress, newUser, openApp, tab } from "./helpers"
 
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64")
@@ -340,8 +341,165 @@ test("the post menu sheet lies above the tab bar (not clipped by the post card)"
     return !!top && (top === el || el.contains(top))
   })
   expect(hit).toBe(true)
+  // deleting asks once more (it can't be undone)
   await del.click()
+  await expect(page.locator(".sheet .delete-ask")).toContainText("nicht rückgängig")
+  expect((await api(request, ann.token, "GET", `/users/${ann.name}/posts`)).posts.length).toBe(1)
+  await page.locator(".sheet").getByRole("button", { name: "Post löschen" }).click()
   await expect.poll(async () => (await api(request, ann.token, "GET", `/users/${ann.name}/posts`)).posts.length).toBe(0)
+})
+
+test("a long caption starts folded to two lines; 'more' shows all of it", async ({ page, request }) => {
+  const { ann } = await friends(request)
+  const long = "Heute früh zehn Kilometer gelaufen, danach kalt geduscht und Haferflocken gegessen. Morgen geht es weiter mit dem Plan für die Woche."
+  await api(request, ann.token, "POST", "/posts", { text: "Kurz und gut" })
+  await api(request, ann.token, "POST", "/posts", { text: long })
+  await openApp(page, ann.token)
+  await tab(page, "feed").click()
+  const first = page.locator("article").first()
+  await expect(first.locator(".caption-more")).toHaveText("mehr")
+  const span = first.locator(".user-text", { hasText: "zehn Kilometer" })
+  const folded = (await span.boundingBox())!.height
+  await first.locator(".caption-more").click()
+  await expect(first.locator(".caption-more")).toHaveCount(0)
+  expect((await span.boundingBox())!.height).toBeGreaterThan(folded)
+  await expect(page.locator("article").nth(1).locator(".caption-more")).toHaveCount(0)      // short: never folded
+})
+
+test("post menu: pin to the profile (first in the grid, marked) and turn comments off", async ({ page, request }) => {
+  const { ann, ben } = await friends(request)
+  const old = (await api(request, ann.token, "POST", "/posts", { text: "Alter Post" })).post
+  await api(request, ann.token, "POST", "/posts", { text: "Neuer Post" })
+  await openApp(page, ann.token)
+  await tab(page, "feed").click()
+  const card = page.locator("article", { hasText: "Alter Post" })
+  await card.locator("button[aria-label=menu]").click()
+  await page.locator(".sheet .pin-post").click()
+  await expect.poll(async () => (await api(request, ben.token, "GET", `/users/${ann.name}/posts`)).posts[0].id).toBe(old.id)
+  await card.locator("button[aria-label=menu]").click()
+  await expect(page.locator(".sheet .pin-post")).toHaveText("Nicht mehr anheften")
+  await page.locator(".sheet .comments-switch").click()
+  await expect.poll(async () => (await api(request, ben.token, "GET", `/posts/${old.id}`)).post.comments_off).toBe(true)
+  // the comment sheet has no field any more, only the note
+  await card.locator("button[aria-label=comments]").click()
+  await expect(page.locator(".comments-off")).toHaveText("Kommentare sind ausgeschaltet.")
+  await expect(page.getByPlaceholder("Kommentar hinzufügen…")).toHaveCount(0)
+  // the profile grid: pinned first, with the pin
+  await page.keyboard.press("Escape")
+  await page.goto("/app/")
+  await tab(page, "profile").click()
+  await page.locator("button[aria-label=posts]").first().click()
+  await expect(page.locator(".post-tile").first().locator(".pinned-mark")).toBeVisible()
+  await expect(page.locator(".post-tile").first()).toContainText("Alter Post")
+})
+
+test("profile: the tagged tab shows the posts someone is tagged in", async ({ page, request }) => {
+  const { ann, ben } = await friends(request)
+  await api(request, ann.token, "POST", "/posts", { text: "Mit Ben unterwegs", tags: [ben.name] })
+  await openApp(page, ann.token)
+  await tab(page, "feed").click()
+  await page.getByText("Leute finden").first().click()
+  await page.getByPlaceholder("Name oder @username").fill(ben.name)
+  await page.locator(".route").last().getByText(ben.name).last().click()
+  const route = page.locator(".route").last()
+  await route.locator("button[aria-label=tagged]").click()
+  await expect(route.locator(".tagged-grid .post-tile")).toHaveCount(1)
+  await expect(route.locator(".tagged-grid")).toContainText("Mit Ben unterwegs")
+})
+
+test("edit a post afterwards: caption, place and tagged people", async ({ page, request }) => {
+  const { ann, ben } = await friends(request)
+  await api(request, ann.token, "POST", "/posts", { text: "Morgenlauf", location: { name: "Park" } })
+  await openApp(page, ann.token)
+  await tab(page, "feed").click()
+  await page.locator("article button[aria-label=menu]").first().click()
+  await page.locator(".sheet").getByRole("button", { name: "Post bearbeiten" }).click()
+  const sheet = page.locator(".sheet")
+  await expect(sheet.locator("textarea")).toHaveValue("Morgenlauf")
+  await sheet.locator("textarea").fill("Abendlauf mit Ben")
+  await sheet.getByRole("button", { name: "✕ Park" }).click()
+  await sheet.getByText("Personen markieren").click()
+  await page.locator(".sheet").getByText(ben.name).first().click()
+  await page.locator(".sheet").getByRole("button", { name: "Fertig" }).click()
+  await page.locator(".sheet").getByRole("button", { name: "Speichern" }).click()
+  await expect(page.locator("article").first()).toContainText("Abendlauf mit Ben")
+  await expect(page.locator("article .post-place")).toHaveCount(0)
+  const post = (await api(request, ann.token, "GET", `/users/${ann.name}/posts`)).posts[0]
+  expect(post).toMatchObject({ text: "Abendlauf mit Ben", location: null })
+  expect(post.tags.map((t: any) => t.username)).toEqual([ben.name])
+})
+
+/** A w x h grey PNG (sizes tell pictures apart after the server's conversion). */
+function solidPng(w: number, h: number) {
+  const crcTable = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0 })
+  const crc = (b: Buffer) => { let c = 0xffffffff; for (const x of b) c = crcTable[(c ^ x) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0 }
+  const chunk = (type: string, data: Buffer) => {
+    const len = Buffer.alloc(4); len.writeUInt32BE(data.length)
+    const td = Buffer.concat([Buffer.from(type), data]); const c = Buffer.alloc(4); c.writeUInt32BE(crc(td))
+    return Buffer.concat([len, td, c])
+  }
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 0
+  const raw = Buffer.alloc((w + 1) * h, 0x80); for (let y = 0; y < h; y++) raw[y * (w + 1)] = 0
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", ihdr), chunk("IDAT", deflateSync(raw)), chunk("IEND", Buffer.alloc(0))])
+}
+
+test("composer: the pixel filter sends a pixel-art copy of the photo (blown up with hard edges)", async ({ page, request }) => {
+  const { ann } = await friends(request)
+  await openApp(page, ann.token)
+  await tab(page, "feed").click()
+  await page.locator("button[aria-label='new post']").click()
+  await page.locator("button[aria-label='create post']").click()
+  const chooser = page.waitForEvent("filechooser")
+  await page.getByText("Galerie").click()
+  await (await chooser).setFiles({ name: "a.png", mimeType: "image/png", buffer: solidPng(40, 20) })
+  await expect(page.getByRole("button", { name: "Posten" })).toBeEnabled({ timeout: 15_000 })
+  await page.locator(".slide-tile").first().click()
+  await page.locator(".sheet .pixel-filter").getByRole("button", { name: "Grob" }).click()
+  await page.locator(".sheet").getByRole("button", { name: "Fertig" }).click()
+  await expect(page.getByRole("button", { name: "Posten" })).toBeEnabled({ timeout: 15_000 })
+  await page.getByRole("button", { name: "Posten" }).click()
+  await expect(page.locator(".route")).toHaveCount(0)
+  const post = (await api(request, ann.token, "GET", `/users/${ann.name}/posts`)).posts[0]
+  // 40 x 20 -> 80 x 40 art pixels, 13x each: 1040 x 520 (the photo itself would stay 40 px wide)
+  expect(post.media[0].width).toBe(1040)
+  expect(post.media[0].height).toBe(520)
+})
+
+test("composer: going back with a draft asks first; a carousel's order can change", async ({ page, request }) => {
+  const { ann } = await friends(request)
+  await openApp(page, ann.token)
+  await tab(page, "feed").click()
+  await page.locator("button[aria-label='new post']").click()
+  await page.locator("button[aria-label='create post']").click()
+  const chooser = page.waitForEvent("filechooser")
+  await page.getByText("Galerie").click()
+  await (await chooser).setFiles([{ name: "a.png", mimeType: "image/png", buffer: solidPng(40, 40) }, { name: "b.png", mimeType: "image/png", buffer: solidPng(60, 30) }])
+  await expect(page.getByRole("button", { name: "Posten" })).toBeEnabled({ timeout: 15_000 })
+  // the second picture one place earlier
+  await page.locator(".slide-tile").nth(1).click()
+  await expect(page.locator(".sheet .slide-order")).toContainText("2/2")
+  await page.locator(".sheet button[aria-label=earlier]").click()
+  await expect(page.locator(".sheet .slide-order")).toContainText("1/2")
+  await page.locator(".sheet").getByRole("button", { name: "Fertig" }).click()
+  // back: asks; "keep editing" stays, "discard" leaves
+  await page.locator(".route").last().locator(".topbar button[aria-label=back]").click()
+  await expect(page.locator(".sheet").getByText("Entwurf verwerfen?")).toBeVisible()
+  await page.locator(".sheet").getByRole("button", { name: "Weiter bearbeiten" }).click()
+  await expect(page.locator(".slide-tile")).toHaveCount(2)
+  await page.getByRole("button", { name: "Posten" }).click()
+  await expect(page.locator(".route")).toHaveCount(0)
+  const post = (await api(request, ann.token, "GET", `/users/${ann.name}/posts`)).posts[0]
+  expect(post.media).toHaveLength(2)
+  // the wide picture (picked second) came first
+  expect(post.media.map((m: any) => m.width > m.height)).toEqual([true, false])
+  // a new draft, thrown away
+  await page.locator("button[aria-label='new post']").click()
+  await page.locator("button[aria-label='create post']").click()
+  await page.getByPlaceholder(/Bildunterschrift|Schreib/).fill("nur ein Test")
+  await page.locator(".route").last().locator(".topbar button[aria-label=back]").click()
+  await page.locator(".sheet").getByRole("button", { name: "Verwerfen" }).click()
+  await expect(page.locator(".route")).toHaveCount(0)
+  expect((await api(request, ann.token, "GET", `/users/${ann.name}/posts`)).posts).toHaveLength(1)
 })
 
 test("profile like Instagram: username on top, picture next to the numbers, the momentum card in the first tab", async ({ page, request }) => {

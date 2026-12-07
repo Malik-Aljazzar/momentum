@@ -940,3 +940,66 @@ def test_activity_comment_preview(tmp_path):
         mentions = [n["comment"] for n in (await cat.req("get", "/api/notifications"))["items"] if n["kind"] == "mention"]
         assert mentions == [None, "@cat schau mal"]                     # newest first
     run(tmp_path, scenario)
+
+
+def test_edit_post(tmp_path):
+    async def scenario(app, c):
+        ann, ben, cat, dan = await user(c, "ann"), await user(c, "ben"), await user(c, "cat"), await user(c, "dan")
+        for u in (ben, cat):
+            await u.req("post", "/api/users/ann/follow")
+        media = (await ann.req("post", "/api/media", data=png(), ctype="image/png"))["media"]
+        post = (await ann.req("post", "/api/posts", json={"text": "Lauf @ben", "media_ids": [media["id"]], "tags": ["ben"],
+                                                          "location": {"name": "Park"}}))["post"]
+        pid = post["id"]
+        # only the owner
+        await ben.req("put", f"/api/posts/{pid}", json={"text": "hacked"}, status=403)
+        # caption: a new mention notifies, an old one doesn't again
+        post = (await ann.req("put", f"/api/posts/{pid}", json={"text": "Lauf @ben mit @cat"}))["post"]
+        assert post["text"] == "Lauf @ben mit @cat" and post["location"]["name"] == "Park"
+        assert [t["username"] for t in post["tags"]] == ["ben"]
+        assert sorted(n["kind"] for n in (await ben.req("get", "/api/notifications"))["items"]) == ["mention", "tag"]
+        assert [n["kind"] for n in (await cat.req("get", "/api/notifications"))["items"]] == ["mention"]
+        # tags: ben out, cat in (dan has no connection: silently not tagged); location removed
+        post = (await ann.req("put", f"/api/posts/{pid}", json={"tags": ["cat", "dan"], "location": None}))["post"]
+        assert [t["username"] for t in post["tags"]] == ["cat"] and post["location"] is None
+        assert sorted(n["kind"] for n in (await cat.req("get", "/api/notifications"))["items"]) == ["mention", "tag"]
+        assert post["text"] == "Lauf @ben mit @cat"               # untouched when not sent
+        # a photo post may lose its caption, a text-only post may not
+        assert (await ann.req("put", f"/api/posts/{pid}", json={"text": "  "}))["post"]["text"] == ""
+        text_only = (await ann.req("post", "/api/posts", json={"text": "Nur Text"}))["post"]
+        await ann.req("put", f"/api/posts/{text_only['id']}", json={"text": ""}, status=400)
+        assert (await ann.req("get", f"/api/posts/{text_only['id']}"))["post"]["text"] == "Nur Text"
+
+        # comments off: nobody can comment (the owner neither); on again
+        p = (await ann.req("put", f"/api/posts/{pid}", json={"comments_off": True}))["post"]
+        assert p["comments_off"] is True and (await ben.req("get", f"/api/posts/{pid}"))["post"]["comments_off"] is True
+        await ben.req("post", f"/api/posts/{pid}/comments", json={"text": "hi"}, status=403)
+        await ann.req("post", f"/api/posts/{pid}/comments", json={"text": "hi"}, status=403)
+        await ann.req("put", f"/api/posts/{pid}", json={"comments_off": False})
+        await ben.req("post", f"/api/posts/{pid}/comments", json={"text": "hi"})
+
+        # pinned: first on the profile (latest pinned first), at most 3, not again on later pages
+        ids = [(await ann.req("post", "/api/posts", json={"text": f"p{i}"}))["post"]["id"] for i in range(4)]
+        order = lambda posts: [p["id"] for p in posts]
+        await ann.req("put", f"/api/posts/{pid}", json={"pinned": True})
+        await ann.req("put", f"/api/posts/{ids[0]}", json={"pinned": True})
+        posts = (await ben.req("get", "/api/users/ann/posts"))["posts"]
+        assert order(posts)[:2] == [ids[0], pid] and posts[0]["pinned"] and not posts[2]["pinned"]
+        assert order(posts)[2:] == [ids[3], ids[2], ids[1], text_only["id"]]
+        await ann.req("put", f"/api/posts/{ids[1]}", json={"pinned": True})
+        await ann.req("put", f"/api/posts/{ids[2]}", json={"pinned": True}, status=409)
+        page1 = (await ben.req("get", "/api/users/ann/posts?limit=2"))["posts"]
+        assert order(page1) == [ids[1], ids[0], pid, ids[3], ids[2]]
+        page2 = (await ben.req("get", f"/api/users/ann/posts?limit=2&before={ids[2]}"))["posts"]
+        assert order(page2) == [text_only["id"]]
+        await ann.req("put", f"/api/posts/{pid}", json={"pinned": False})
+        assert pid in order((await ben.req("get", "/api/users/ann/posts"))["posts"])[2:]
+
+        # the "tagged" tab: posts cat is tagged in (dan sees them only if he may see ann's posts)
+        tagged = (await ben.req("get", "/api/users/cat/tagged"))
+        assert order(tagged["posts"]) == [pid] and tagged["more"] is False
+        await ann.req("put", "/api/settings", json={"private": True})
+        assert (await dan.req("get", "/api/users/cat/tagged"))["posts"] == []
+        assert order((await ben.req("get", "/api/users/cat/tagged"))["posts"]) == [pid]      # ben follows ann
+        assert order((await cat.req("get", "/api/users/cat/tagged"))["posts"]) == [pid]      # tagged: may see it
+    run(tmp_path, scenario)

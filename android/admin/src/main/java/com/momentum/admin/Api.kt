@@ -331,6 +331,9 @@ class Api(var baseUrl: String, var token: String?) {
 
     suspend fun skipPromo(id: Int): PromoPost = promoPostOf(call("POST", "/admin/promo/$id/skip"))
 
+    /** The latest revision failed: the same job again, with its feedback. */
+    suspend fun retryPromo(id: Int): PromoPost = promoPostOf(call("POST", "/admin/promo/$id/retry"))
+
     suspend fun promoConfig(): PromoConfig = json.decodeFromString(call("GET", "/admin/promo/settings"))
 
     suspend fun savePromoConfig(on: Boolean? = null, lang: String? = null, batch: PromoBatch? = null,

@@ -6,6 +6,38 @@ points. A version heading is any unique text (the date; a second release on the 
 e.g. `2026-11-02 b`) - only the order in this file matters. Rules: keep the format, every user-facing
 change gets a line, no empty versions.
 
+## 2026-12-07
+
+### DE
+- Posts bearbeiten: Über die drei Punkte an deinem Post änderst du nachträglich den Text, den Ort und wen du markiert hast. Neu Erwähnte und Markierte bekommen eine Mitteilung.
+- Löschen fragt jetzt nach: Ein Post verschwindet erst nach einem zweiten Tippen auf „Post löschen“.
+- Neuer Post / neue Story: Wenn du mit Bildern, Text oder Sound zurückgehst, fragt die App, ob du den Entwurf wirklich verwerfen willst.
+- Ist ein Bild beim Hochladen hängen geblieben, tippst du es an und es lädt noch einmal hoch.
+- Mehrere Bilder in einem Post: Tippe ein Bild an und schiebe es mit den Pfeilen weiter nach vorn oder hinten.
+- Stories: Wähle bis zu 10 Bilder oder Videos auf einmal – jedes wird eine eigene Story, in deiner Reihenfolge.
+- Stories: Zieh nach unten zum Schließen, wische zur Seite zur nächsten oder vorigen Person. Deine eigene Story löschst du jetzt mit einem zweiten Tippen.
+- Lange Texte unter Posts sind im Feed erst auf zwei Zeilen gekürzt – „mehr“ zeigt den ganzen Text.
+- Posts im Profil anheften: Bis zu drei Posts stehen ganz vorn in deinem Profil, mit einer Nadel markiert.
+- Kommentare ausschalten: Über die drei Punkte an deinem Post schaltest du die Kommentare aus (und wieder ein).
+- Pixel-Filter: Tippe beim Posten ein Foto an und mach es mit „Fein“ oder „Grob“ zu Pixel-Art – passend zum Look der App.
+- Profile haben einen neuen Tab „Markiert“: alle Posts, in denen die Person markiert wurde.
+- Ein Meilenstein zählt nur noch beim ersten Mal: Hat der Verfall dich kurz unter ein Fahrzeug gedrückt, gibt es beim erneuten Erreichen keine zweite Meldung mehr.
+
+### EN
+- Edit posts: with the three dots on your post you can change its text, its place and who you tagged afterwards. People newly mentioned or tagged get a notification.
+- Deleting asks first: a post only goes after a second tap on “Delete post”.
+- New post / new story: going back with photos, text or a sound asks whether you really want to discard the draft.
+- If a photo got stuck while uploading, tap it and it uploads again.
+- Several photos in one post: tap a photo and move it earlier or later with the arrows.
+- Stories: pick up to 10 photos or videos at once – each becomes its own story, in your order.
+- Stories: pull down to close, swipe sideways to the next or previous person. Deleting your own story now takes a second tap.
+- Long captions start cut to two lines in the feed – “more” shows the whole text.
+- Pin posts to your profile: up to three posts stay first on your profile, marked with a pin.
+- Turn off comments: with the three dots on your post you turn its comments off (and on again).
+- Pixel filter: tap a photo while posting and turn it into pixel art with “Fine” or “Coarse” – just like the app's look.
+- Profiles have a new “Tagged” tab: every post the person was tagged in.
+- A milestone only counts the first time: if the decay pulled you just below a vehicle, reaching it again no longer shows a second milestone.
+
 ## 2026-12-05 b
 
 ### DE

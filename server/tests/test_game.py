@@ -22,6 +22,36 @@ def rule_id(st, name):
     return next(r["id"] for r in st["rules"] if r["name"] == name)
 
 
+def test_a_vehicle_is_a_milestone_only_once(tmp_path):
+    """Report #74: the decay pulled the player below the truck's line, the next tap crossed it again - the milestone
+    showed (and stood in the history) twice."""
+    async def scenario(app, c):
+        ann = await user(c, "ann")
+        await set_step(app, "ann", 100)
+        st = (await ann.req("get", "/api/state"))["state"]
+        task = rule_id(st, "Task done")                     # +100
+        r = await ann.req("post", f"/api/rules/{task}/trigger")
+        assert r["milestone"] and r["state"]["vehicle"]["index"] == 1 and r["state"]["vehicle"]["best"] == 1
+        async with app.db.session() as s:                   # the decay: just below the scooter's line
+            from sqlalchemy import select as sel
+            from ..db import User as U
+            (await s.scalar(sel(U).where(U.username == "ann"))).momentum = 95
+            await s.commit()
+        st = (await ann.req("get", "/api/state"))["state"]
+        assert st["vehicle"]["index"] == 0 and st["vehicle"]["best"] == 1
+        r = await ann.req("post", f"/api/rules/{task}/trigger")
+        assert r["milestone"] is False and r["state"]["vehicle"]["index"] == 1
+        assert [e["kind"] for e in r["state"]["events"]].count("milestone") == 1
+        r = await ann.req("post", f"/api/rules/{task}/trigger")        # 295: the next vehicle is new
+        assert r["milestone"] and r["state"]["vehicle"]["best"] == 2
+        # an undo takes the milestone back: reaching it again counts again
+        acc = next(e for e in r["state"]["events"] if e["kind"] == "acc")
+        st = (await ann.req("post", f"/api/events/{acc['id']}/undo"))["state"]
+        assert st["vehicle"]["best"] == 1
+        assert (await ann.req("post", f"/api/rules/{task}/trigger"))["milestone"] is True
+    run(tmp_path, scenario)
+
+
 def test_no_milestone_animation_on_last_stage(tmp_path):
     async def scenario(app, c):
         ann = await user(c, "ann")

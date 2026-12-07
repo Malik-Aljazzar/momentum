@@ -82,6 +82,39 @@ export async function shrinkImage(file: File, maxSide = 2048): Promise<Blob> {
   }
 }
 
+/** The pixel filter's levels: art pixels on the long side (0 = off; = PIXEL_LEVELS in data/ImageShrink.kt). */
+export const PIXEL_LEVELS = [0, 160, 80] as const
+
+/** A photo as pixel art: shrunk to [cells] art pixels on its long side (averaged, halving step by step - one big step
+ *  skips pixels), blown up again with hard edges to about 1080 px, as PNG (crisp blocks). Null: not decodable. */
+export async function pixelate(file: Blob, cells: number): Promise<Blob | null> {
+  try {
+    const img = await decode(file)
+    const k = cells / Math.max(img.width, img.height)
+    const w = Math.max(1, Math.round(img.width * k)), h = Math.max(1, Math.round(img.height * k))
+    let src: CanvasImageSource = img, sw = img.width, sh = img.height
+    while (sw / 2 >= w && sh / 2 >= h) {
+      const half = document.createElement("canvas")
+      half.width = Math.round(sw / 2); half.height = Math.round(sh / 2)
+      half.getContext("2d")!.drawImage(src, 0, 0, half.width, half.height)
+      src = half; sw = half.width; sh = half.height
+    }
+    const small = document.createElement("canvas")
+    small.width = w; small.height = h
+    small.getContext("2d")!.drawImage(src, 0, 0, w, h)
+    img.close()
+    const scale = Math.max(1, Math.floor(1080 / Math.max(w, h)))
+    const big = document.createElement("canvas")
+    big.width = w * scale; big.height = h * scale
+    const g = big.getContext("2d")!
+    g.imageSmoothingEnabled = false
+    g.drawImage(small, 0, 0, big.width, big.height)
+    return await toBlob(big, "image/png")
+  } catch {
+    return null
+  }
+}
+
 /** A photo for an encrypted chat (the server can't shrink it): JPEG with 1600 px and a 480 px copy for the chat. */
 export async function securePhoto(file: File): Promise<{ full: Blob; thumb: Blob; width: number; height: number } | null> {
   try {

@@ -430,6 +430,10 @@ fun PromoActions(api: Api, p: PromoPost, onChanged: (PromoPost) -> Unit, modifie
                         act { api.skipPromo(p.id) }
                     }
                 }
+                // the latest change failed (outage, Claude's limit): the same change once more, without typing it again
+                if (p.failed.isNotBlank() && p.working == null)
+                    PixelButton(S.t("ÄNDERUNG NOCHMAL VERSUCHEN", "TRY THE CHANGE AGAIN"), Modifier.fillMaxWidth(), color = Px.Orange,
+                        enabled = !busy) { act { api.retryPromo(p.id) } }
             }
             p.status == "approved" -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 NowButton(confirmNow, busy, Modifier.weight(1f)) {
@@ -456,7 +460,7 @@ fun PromoActions(api: Api, p: PromoPost, onChanged: (PromoPost) -> Unit, modifie
             }
             p.status == "failed" && !ready && p.working == null ->
                 PixelButton(S.t("NOCHMAL VERSUCHEN", "TRY AGAIN"), Modifier.fillMaxWidth(), color = Px.Cyan, enabled = !busy) {
-                    act { api.revisePromo(p.id, "The last try failed. Try again.") }
+                    act { api.retryPromo(p.id) }
                 }
             p.status == "making" -> PixelButton(S.t("ÜBERSPRINGEN", "SKIP"), Modifier.fillMaxWidth(), color = Px.Muted, enabled = !busy) {
                 act { api.skipPromo(p.id) }

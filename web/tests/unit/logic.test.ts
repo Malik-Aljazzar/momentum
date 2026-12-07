@@ -110,6 +110,18 @@ describe("taps (applied locally like the server)", () => {
     expect(t.state.limit.gained).toBe(100)
     expect(t.state.decay.today_gain).toBe(100)
   })
+  it("a vehicle reached before is no milestone again (back above the line the decay pulled me under, report #74)", () => {
+    const below = state({ vehicle: { ...state().vehicle, best: 1 } })
+    const t = applyTap(below, rule({}), "x", tempId, (i) => ["fahrrad", "motorroller"][i])!
+    expect(t.state.vehicle.index).toBe(1)
+    expect(t.milestone).toBe(false)
+    expect(t.state.events.map((e) => e.kind)).toEqual(["acc"])
+    // a new best: celebrated, and it is the best now; undone, the best goes back
+    const first = applyTap(state(), rule({}), "x", tempId, (i) => ["fahrrad", "motorroller"][i])!
+    expect(first.state.vehicle.best).toBe(1)
+    const back = revertLocal(first.state, first.state.events.find((e) => e.kind === "acc")!, ["fahrrad", "motorroller"])
+    expect(back.vehicle.best).toBe(0)
+  })
   it("caps at the daily limit and refuses when it's used up", () => {
     const st = state({ limit: { ...state().limit, gained: 950, remaining: 50 } })
     const t = applyTap(st, rule({}), "x", tempId, () => "")!

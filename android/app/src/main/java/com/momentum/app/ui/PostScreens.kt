@@ -43,6 +43,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -85,8 +86,11 @@ fun PostDetailScreen(vm: AppViewModel, id: Int, comments: Boolean = false) {
     }
 }
 
-/** A picked file being uploaded (or done). */
-internal class Draft(val uri: Uri, val video: Boolean) {
+/** A picked file being uploaded (or done); [uri] = what goes up (a pixel-art copy of [original] while [pixel] > 0). */
+internal class Draft(val original: Uri, val video: Boolean) {
+    var uri by mutableStateOf(original)
+    /** the pixel filter's level (PIXEL_LEVELS) */
+    var pixel by mutableStateOf(0)
     var media by mutableStateOf<MediaItem?>(null)
     var failed by mutableStateOf(false)
     /** while uploading: where it is (the tile's progress bar) */
@@ -139,6 +143,60 @@ internal fun SongSearch(vm: AppViewModel, onPick: (com.momentum.app.data.Song) -
         }
     }
     if (hits.isNotEmpty()) Text(S.songsByDeezer, style = T.small.copy(fontSize = 11.sp))
+}
+
+/** The owner changes a post afterwards (like Instagram): its caption, a post's place and tagged people
+ *  (PUT /posts/<id>; = EditPostSheet in web/src/screens/Feed.tsx). One sheet at a time: the pickers replace it. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+internal fun EditPostSheet(vm: AppViewModel, post: com.momentum.app.data.Post, onDismiss: () -> Unit,
+                           onSaved: (com.momentum.app.data.Post) -> Unit) {
+    val S = LocalStrings.current
+    val scope = rememberCoroutineScope()
+    var text by remember { mutableStateOf(post.text) }
+    var location by remember { mutableStateOf(post.location?.let { com.momentum.app.data.Place(it.name, "", it.lat, it.lon) }) }
+    var tags by remember { mutableStateOf(post.tags.map { it.username }.toSet()) }
+    var mode by remember { mutableStateOf("main") }
+    var busy by remember { mutableStateOf(false) }
+    val full = post.kind == "post"
+    val empty = full && text.isBlank() && post.media.isEmpty() && post.sound == null
+    when (mode) {
+        "place" -> PlaceSheet(vm, { mode = "main" }) { location = it; mode = "main" }
+        "tags" -> TagSheet(vm, tags, post.tags, onChange = { tags = it }) { mode = "main" }
+        else -> PxSheet(onDismiss) {
+            Text(S.editPost, style = T.title.copy(fontSize = 20.sp))
+            CaptionField(vm, text) { text = it }
+            if (full) {
+                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Chip("compass", location?.name ?: S.addLocation, location != null) { mode = "place" }
+                    Chip("smile", if (tags.isEmpty()) S.tagPeople else tags.joinToString(", ") { "@$it" }, tags.isNotEmpty()) { mode = "tags" }
+                }
+                location?.let { l -> Text("✕ ${l.name}", style = T.small, modifier = Modifier.clickable { location = null }) }
+            }
+            val canSave = !busy && !empty
+            PxButton(S.save, Modifier.fillMaxWidth().graphicsLayer { alpha = if (canSave) 1f else .4f }) {
+                if (!canSave) return@PxButton
+                busy = true
+                scope.launch {
+                    val body = kotlinx.serialization.json.buildJsonObject {
+                        put("text", text)
+                        if (full) {
+                            val l = location
+                            if (l == null) put("location", kotlinx.serialization.json.JsonNull)
+                            else put("location", kotlinx.serialization.json.buildJsonObject {
+                                put("name", l.name); l.lat?.let { put("lat", it) }; l.lon?.let { put("lon", it) }
+                            })
+                            put("tags", kotlinx.serialization.json.JsonArray(tags.map { kotlinx.serialization.json.JsonPrimitive(it) }))
+                        }
+                    }
+                    val r = vm.req<com.momentum.app.data.PostResponse>("PUT", "/posts/${post.id}", body)
+                    busy = false
+                    if (r != null) { vm.showToast(S.saved); onSaved(r.post); onDismiss() }
+                }
+            }
+        }
+    }
 }
 
 /** Pick the post's place: search (OpenStreetMap via the server) or just take the typed name. */

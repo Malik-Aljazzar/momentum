@@ -5,11 +5,11 @@ import { isDoubleTap, type Tap } from "../comments"
 import { fmt, secondsSince } from "../format"
 import type { MediaItem, Post, TextOverlay, Trigger, UserCard } from "../model"
 import { nav } from "../nav"
-import { call, feedVersion, meta, online, req, state } from "../store"
+import { call, feedVersion, meta, online, req, showToast, state } from "../store"
 import { S } from "../strings"
 import {
   Avatar, EmptyFriends, IconBtn, LoadMore, MentionText, OfflineState, OfflineStrip, PixelIcon,
-  PxButton, PxTextField, RemoteImage, Sheet, TopBar, UserRow, useUserPages, usePress,
+  MentionSuggestions, PxButton, PxTextArea, PxTextField, RemoteImage, Sheet, TopBar, UserRow, useUserPages, usePress,
 } from "../ui/components"
 import { OVERLAY_COLORS, OverlayText, SoundArea, SoundLabel, VideoPlayer } from "../ui/video"
 import { isCovered, SensitiveCover, TriggerBadges } from "./media"
@@ -144,6 +144,8 @@ function RuleTile({ rule, onOpen }: { rule: NonNullable<Post["rule"]>; onOpen: (
 export function PostCard({ post, onChange, onDeleted }: { post: Post; onChange: (p: Post) => void; onDeleted: () => void }) {
   const s = S.value
   const [menu, setMenu] = useState(false)
+  const [askDelete, setAskDelete] = useState(false)
+  const [editing, setEditing] = useState(false)
   const [reporting, setReporting] = useState(false)
   const [likers, setLikers] = useState(false)
   const [sharing, setSharing] = useState(false)
@@ -167,6 +169,12 @@ export function PostCard({ post, onChange, onDeleted }: { post: Post; onChange: 
     if (!post.liked) void req<{ post: Post }>("POST", `/posts/${post.id}/like`).then((r) => { if (r) onChange(r.post) })
   }
   const comments = () => openComments(post.id, onChange)
+  /** the owner's switches (pinned, comments off): saved at once */
+  const change = async (body: { pinned?: boolean; comments_off?: boolean }) => {
+    setMenu(false)
+    const r = await req<{ post: Post }>("PUT", `/posts/${post.id}`, body)
+    if (r) { onChange(r.post); showToast(s.saved) }
+  }
   // no content-visibility here: older Android Chrome left skipped cards blank inside the sideways tab pager
   return <article class="col" style={{ paddingBottom: 18 }}>
     <div class="row" style={{ padding: "8px 14px" }}>
@@ -179,8 +187,8 @@ export function PostCard({ post, onChange, onDeleted }: { post: Post; onChange: 
           <span class="t-small" style={{ fontSize: 12 }}>{sec != null ? s.timeAgo(sec) : ""}</span>
         </div>
       </div>
-      {/* mine: delete; someone else's: report */}
-      <IconBtn icon="ui_dots" alpha={.7} onClick={() => setMenu(true)} label="menu" />
+      {/* mine: edit, delete; someone else's: report */}
+      <IconBtn icon="ui_dots" alpha={.7} onClick={() => { setAskDelete(false); setMenu(true) }} label="menu" />
     </div>
     <div class="dbltap" style={{ position: "relative" }} onPointerDownCapture={onDown} onPointerUpCapture={onUp}>
     {/* a sound over photos plays like a video's sound; videos play it instead of their own */}
@@ -207,22 +215,114 @@ export function PostCard({ post, onChange, onDeleted }: { post: Post; onChange: 
       {post.likes > 0 && <span class="t-strong" style={{ cursor: "pointer" }} onClick={() => setLikers(true)}>{s.likes(post.likes)}</span>}
       {post.kind === "milestone" && <MentionText prefixBold={post.user.display_name} text={s.milestonePost(v ? s.vehicle(v.key, v.label) : "")} />}
       {post.kind === "rule" && post.rule && <MentionText prefixBold={post.user.display_name} text={post.rule.updated ? s.ruleUpdatedPost : s.ruleSharedPost} />}
-      {post.text?.trim() && <MentionText prefixBold={post.kind === "milestone" ? null : post.user.display_name} text={post.text} />}
+      {post.text?.trim() && <FoldedCaption prefixBold={post.kind === "milestone" ? null : post.user.display_name} text={post.text} />}
       {post.tags.length > 0 && <MentionText class="t-small" text={`${s.with} ` + post.tags.map((t) => "@" + t.username).join(", ")} />}
       {post.comments > 0 && <span class="t-small view-comments" style={{ cursor: "pointer" }} onClick={comments}>{s.viewComments(post.comments)}</span>}
     </div>
     {menu && <Sheet onClose={() => setMenu(false)}>
-      {post.mine ? <PxButton text={s.deletePost} kind="danger" onClick={async () => {
-        setMenu(false)
-        if (await call("DELETE", `/posts/${post.id}`)) onDeleted()
-      }} /> : <PxButton text={s.reportAction} kind="ghost" onClick={() => { setMenu(false); setReporting(true) }} />}
+      {!post.mine ? <PxButton text={s.reportAction} kind="ghost" onClick={() => { setMenu(false); setReporting(true) }} />
+        // deleting asks once more: it can't be undone
+        : askDelete ? <>
+          <span class="t-body delete-ask">{s.deletePostAsk}</span>
+          <PxButton text={s.deletePost} kind="danger" onClick={async () => {
+            setMenu(false)
+            if (await call("DELETE", `/posts/${post.id}`)) onDeleted()
+          }} />
+          <PxButton text={s.cancel} kind="ghost" onClick={() => setMenu(false)} />
+        </> : <>
+          {(post.kind === "post" || post.kind === "milestone") && <>
+            <PxButton text={s.editPost} kind="ghost" onClick={() => { setMenu(false); setEditing(true) }} />
+            <PxButton text={post.pinned ? s.unpinPost : s.pinPost} kind="ghost" class="pin-post" onClick={() => void change({ pinned: !post.pinned })} />
+            <PxButton text={post.comments_off ? s.commentsOnAction : s.commentsOffAction} kind="ghost" class="comments-switch"
+              onClick={() => void change({ comments_off: !post.comments_off })} />
+          </>}
+          <PxButton text={s.deletePost} kind="danger" onClick={() => setAskDelete(true)} />
+        </>}
     </Sheet>}
+    {editing && <EditPostSheet post={post} onClose={() => setEditing(false)} onSaved={onChange} />}
     {/* blocking the author afterwards: the post leaves the list */}
     {reporting && <ContentReportSheet target={{ kind: "post", id: post.id }} onClose={() => setReporting(false)} onBlocked={onDeleted} />}
     {likers && <LikersSheet path={`/posts/${post.id}/likes`} onClose={() => setLikers(false)} />}
     {openRule && post.rule && <RuleDetailSheet ruleId={post.rule.id} onClose={() => setOpenRule(false)} />}
     {sharing && <SharePicker shares={[{ kind: "post", id: post.id }]} onClose={() => setSharing(false)} />}
   </article>
+}
+
+/** The owner changes a post afterwards (like Instagram): its caption, a post's place and tagged people
+ *  (PUT /posts/<id>; = EditPostSheet in Feed.kt). One sheet at a time: the place / people pickers replace it. */
+function EditPostSheet({ post, onClose, onSaved }: { post: Post; onClose: () => void; onSaved: (p: Post) => void }) {
+  const s = S.value
+  const [text, setText] = useState(post.text ?? "")
+  const [location, setLocation] = useState<Place | null>(post.location ?? null)
+  const [tags, setTags] = useState<Set<string>>(() => new Set(post.tags.map((t) => t.username)))
+  const [mode, setMode] = useState<"main" | "place" | "tags">("main")
+  const [busy, setBusy] = useState(false)
+  const full = post.kind === "post"
+  const empty = full && !text.trim() && post.media.length === 0 && !post.sound
+  const save = async () => {
+    setBusy(true)
+    const r = await req<{ post: Post }>("PUT", `/posts/${post.id}`, { text, ...(full ? { location, tags: [...tags] } : {}) })
+    setBusy(false)
+    if (r) { showToast(s.saved); onSaved(r.post); onClose() }
+  }
+  if (mode === "place") return <PlaceSheet onClose={() => setMode("main")} onPick={(p) => { setLocation(p); setMode("main") }} />
+  if (mode === "tags") return <TagSheet tags={tags} known={post.tags} onChange={setTags} onClose={() => setMode("main")} />
+  return <Sheet onClose={onClose} label={s.editPost}>
+    <div class="t-title" style={{ fontSize: 20 }}>{s.editPost}</div>
+    <PxTextArea class="t-body edit-caption" value={text} placeholder={s.captionHint} rows={4} onInput={setText} user
+      style={{ fontSize: 17, lineHeight: "23px", background: "var(--faint)", padding: "10px 12px" }} />
+    <MentionSuggestions text={text} onPick={setText} />
+    {full && <div class="row" style={{ flexWrap: "wrap", gap: 8 }}>
+      <Chip icon="compass" label={location?.name ?? s.addLocation} on={!!location} onClick={() => setMode("place")} />
+      <Chip icon="smile" label={tags.size ? [...tags].map((t) => "@" + t).join(", ") : s.tagPeople} on={tags.size > 0} onClick={() => setMode("tags")} />
+    </div>}
+    {full && location && <button class="t-small" style={{ alignSelf: "flex-start", color: "var(--muted)" }} onClick={() => setLocation(null)}>✕ {location.name}</button>}
+    <PxButton text={s.save} disabled={busy || empty} onClick={save} />
+  </Sheet>
+}
+
+/** A small round-cornered button for a post's extras (sound, place, people); [on] = something is set. */
+export function Chip({ icon, label, on, onClick }: { icon: string; label: string; on: boolean; onClick: () => void }) {
+  return <button class="row chip" onClick={onClick} style={{
+    gap: 6, padding: "8px 12px", borderRadius: 12, maxWidth: "100%",
+    background: on ? "rgba(115,239,247,0.10)" : "var(--faint)", border: `1px solid ${on ? "var(--cyan)" : "var(--line)"}`,
+  }}>
+    <PixelIcon name={icon} size={16} />
+    <span class="t-small ellipsis" style={{ color: on ? "var(--cyan)" : "var(--text)", fontSize: 13 }}>{label}</span>
+  </button>
+}
+
+/** Tag people (those I follow / who follow me); [known] = people tagged already, listed even if no longer connected. */
+export function TagSheet({ tags, known = [], onChange, onClose }: {
+  tags: Set<string>; known?: UserCard[]; onChange: (t: Set<string>) => void; onClose: () => void
+}) {
+  const s = S.value
+  const toggle = (name: string) => { const n = new Set(tags); if (n.has(name)) n.delete(name); else n.add(name); onChange(n) }
+  return <Sheet onClose={onClose} label={s.tagPeople}>
+    <div class="t-title" style={{ fontSize: 20 }}>{s.tagPeople}</div>
+    <ConnectedPeople context="tag">{(people) => {
+      const names = new Set(people.map((u) => u.username))
+      return <div class="col" style={{ maxHeight: 380, overflowY: "auto" }}>
+        {[...known.filter((u) => !names.has(u.username)), ...people].map((u) => <UserRow key={u.username} user={u} onClick={() => toggle(u.username)}
+          trailing={<i style={{ width: 22, height: 22, borderRadius: 6, background: tags.has(u.username) ? "var(--lime)" : "var(--faint)" }} />} />)}
+      </div>
+    }}</ConnectedPeople>
+    <PxButton text={s.done} onClick={onClose} />
+  </Sheet>
+}
+
+/** A caption that's long (more than CAPTION_FOLD characters or 3+ lines) starts folded to 2 lines (like Instagram);
+ *  = captionFolds in Feed.kt. */
+export const CAPTION_FOLD = 90
+export const captionFolds = (text: string) => text.length > CAPTION_FOLD || (text.match(/\n/g)?.length ?? 0) >= 2
+
+function FoldedCaption({ prefixBold, text }: { prefixBold: string | null; text: string }) {
+  const [open, setOpen] = useState(() => !captionFolds(text))
+  useEffect(() => setOpen(!captionFolds(text)), [text])
+  return <>
+    <MentionText prefixBold={prefixBold} text={text} lines={open ? undefined : 2} />
+    {!open && <button class="t-small caption-more" style={{ alignSelf: "flex-start", color: "var(--muted)" }} onClick={() => setOpen(true)}>{S.value.showMore}</button>}
+  </>
 }
 
 export function MediaPager({ media, soundUrl, triggers }: { media: MediaItem[]; soundUrl?: string | null; triggers?: Trigger[] }) {

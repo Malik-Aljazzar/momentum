@@ -27,6 +27,7 @@ def page_args(default=30):
 MAX_MEDIA = 10
 MAX_TEXT = 2200
 MAX_COMMENT = 500
+MAX_PINNED = 3                     # posts pinned to the top of a profile
 VEHICLE_KEYS = [v[0] for v in VEHICLES]
 
 
@@ -217,7 +218,7 @@ async def serialize(s, me_id, posts, with_comments=False):
             user=people[p.user_id], media=media.get(p.id, []),
             tags=[people[u] for u in tags.get(p.id, []) if u in people],
             likes=likes.get(p.id, 0), liked=p.id in liked, comments=n_comments.get(p.id, 0),
-            mine=p.user_id == me_id,
+            mine=p.user_id == me_id, comments_off=bool(p.comments_off), pinned=p.pinned_at is not None,
             location=dict(name=p.location, lat=p.lat, lon=p.lon) if p.location else None,
             triggers=triggers.get(p.id, []),
             sound=dict(url=f"/{sounds[p.id].key}", title=p.sound_title, duration=sounds[p.id].duration)
@@ -565,6 +566,52 @@ def register(app, authed, api_error, blobs, moderator):
         await delete_posts(g.s, blobs, [post.id])
         return jsonify(ok=True)
 
+    @app.put("/api/posts/<int:post_id>")
+    @authed
+    async def edit_post(post_id):
+        """The owner changes a post afterwards (like Instagram): {"text"}, {"location": {...} | null} (a post's),
+        {"tags": [usernames]} (a post's), {"comments_off": bool}, {"pinned": bool} (at most MAX_PINNED on the profile) -
+        each only when sent. Newly mentioned / tagged people get notified once."""
+        post = await visible_post(post_id)
+        if post.user_id != g.user.id:
+            raise api_error("Nicht erlaubt", "Not allowed", 403)
+        if post.kind not in ("post", "milestone"):
+            raise api_error("Dieser Beitrag lässt sich nicht bearbeiten", "This post can't be edited")
+        data = await request.get_json(force=True, silent=True) or {}
+        if isinstance(data.get("comments_off"), bool):
+            post.comments_off = data["comments_off"]
+        if isinstance(data.get("pinned"), bool) and data["pinned"] != (post.pinned_at is not None):
+            if data["pinned"]:
+                pinned = await g.s.scalar(select(func.count()).select_from(Post).where(
+                    Post.user_id == g.user.id, Post.pinned_at.is_not(None)))
+                if pinned >= MAX_PINNED:
+                    raise api_error(f"Höchstens {MAX_PINNED} Posts angeheftet – löse erst einen",
+                                    f"At most {MAX_PINNED} pinned posts – unpin one first", 409)
+                post.pinned_at = utcnow()
+            else:
+                post.pinned_at = None
+        if "text" in data:
+            text = str(data.get("text") or "").strip()[:MAX_TEXT]
+            if not text and post.kind == "post" and not await g.s.scalar(
+                    select(func.count()).select_from(Media).where(Media.post_id == post.id, Media.position >= 0)):
+                raise api_error("Schreib etwas oder füge ein Bild hinzu", "Write something or add a photo")
+            before = set(mentions.referenced_ids(post.text))
+            post.text = await mentions.encode(g.s, text)
+            await notify_mentions(text, post.id, skip=before | {g.user.id})
+        if post.kind == "post" and "location" in data:
+            for k, v in clean_location(data.get("location")).items():
+                setattr(post, k, v)
+        if post.kind == "post" and isinstance(data.get("tags"), list):
+            wanted = {str(u).lower() for u in data["tags"]}
+            old = {t.user_id: t for t in await g.s.scalars(select(PostTag).where(PostTag.post_id == post.id))}
+            names = dict((await g.s.execute(select(User.id, User.username).where(User.id.in_(old)))).all()) if old else {}
+            for uid, tag in old.items():
+                if names.get(uid) not in wanted:
+                    await g.s.delete(tag)
+            await tag_users(post, [u for u in wanted if u not in set(names.values())])
+        await g.s.flush()
+        return jsonify(post=await one(post))
+
     @app.get("/api/feed")
     @authed
     async def feed():
@@ -594,10 +641,35 @@ def register(app, authed, api_error, blobs, moderator):
             return jsonify(posts=[], locked=True)
         q = select(Post).where(Post.user_id == user.id, Post.kind != "rule")     # rules have their own tab
         before = request.args.get("before", type=int)
+        limit = min(max(request.args.get("limit", 30, type=int) or 30, 1), 60)
+        # pinned ones first (the latest pinned first), on the first page only; the pages after it go by id
+        pinned = [] if before else list(await g.s.scalars(q.where(Post.pinned_at.is_not(None)).order_by(Post.pinned_at.desc())))
+        q = q.where(Post.pinned_at.is_(None))
+        if before:
+            q = q.where(Post.id < before)
+        rest = list(await g.s.scalars(q.order_by(Post.id.desc()).limit(limit)))
+        return jsonify(posts=await serialize(g.s, g.user.id, pinned + rest))
+
+    @app.get("/api/users/<username>/tagged")
+    @authed
+    async def tagged_posts(username):
+        """Posts [username] is tagged in (their profile's "tagged" tab), newest first - only the ones I may see.
+        ?before=<post id>: the page after that post; "more": there may be older ones (some are filtered out)."""
+        user = await g.s.scalar(select(User).where(User.username == username.lower()))
+        if user is None:
+            raise api_error("Nutzer nicht gefunden", "User not found", 404)
+        from .community import can_view, can_view_post
+        if not await can_view(g.s, g.user.id, user):
+            return jsonify(posts=[], locked=True, more=False)
+        q = select(Post).join(PostTag, PostTag.post_id == Post.id).where(PostTag.user_id == user.id, Post.kind == "post")
+        before = request.args.get("before", type=int)
         if before:
             q = q.where(Post.id < before)
         limit = min(max(request.args.get("limit", 30, type=int) or 30, 1), 60)
-        return jsonify(posts=await serialize(g.s, g.user.id, await g.s.scalars(q.order_by(Post.id.desc()).limit(limit))))
+        rows = list(await g.s.scalars(q.order_by(Post.id.desc()).limit(limit)))
+        visible = [p for p in rows if await can_view_post(g.s, g.user.id, p)]
+        return jsonify(posts=await serialize(g.s, g.user.id, visible), more=len(rows) >= limit,
+                       last=rows[-1].id if rows else None)
 
     # ---- likes + comments
 
@@ -622,6 +694,8 @@ def register(app, authed, api_error, blobs, moderator):
     @authed
     async def add_comment(post_id):
         post = await visible_post(post_id)
+        if post.comments_off:
+            raise api_error("Kommentare sind ausgeschaltet", "Comments are turned off", 403)
         body = await request.get_json(force=True) or {}
         text = str(body.get("text", "")).strip()
         if not 1 <= len(text) <= MAX_COMMENT:

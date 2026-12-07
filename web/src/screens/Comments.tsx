@@ -193,11 +193,13 @@ function CommentSheet({ postId, onPost, onClose }: { postId: number; onPost?: (p
           <span class="t-small grow" style={{ fontSize: 12, color: "var(--yellow)" }}>{s.replyTo(replyTo.user.display_name)}</span>
           <IconBtn icon="ui_close" alpha={.6} onClick={() => setReplyTo(null)} label="cancel reply" />
         </div>}
-        <div class="row" style={{ padding: "8px 12px calc(var(--safe-bottom) + 8px)", gap: 10 }}>
-          {me && <span class="comment-me"><Avatar name={me.display_name} url={me.avatar} size={36} /></span>}
-          <div class="grow"><PxTextField value={comment} onInput={setComment} user emoji placeholder={s.addComment} onDone={send} /></div>
-          <IconBtn icon="ui_send" alpha={comment.trim() ? 1 : .3} onClick={send} label="send" />
-        </div>
+        {/* the owner turned comments off: nobody writes (the ones there stay readable) */}
+        {post?.comments_off ? <div class="t-small comments-off" style={{ padding: "14px 16px calc(var(--safe-bottom) + 14px)", textAlign: "center" }}>{s.commentsAreOff}</div>
+          : <div class="row" style={{ padding: "8px 12px calc(var(--safe-bottom) + 8px)", gap: 10 }}>
+            {me && <span class="comment-me"><Avatar name={me.display_name} url={me.avatar} size={36} /></span>}
+            <div class="grow"><PxTextField value={comment} onInput={setComment} user emoji placeholder={s.addComment} onDone={send} /></div>
+            <IconBtn icon="ui_send" alpha={comment.trim() ? 1 : .3} onClick={send} label="send" />
+          </div>}
       </div>
     </div>
     {likers && <LikersSheet path={likers} onClose={() => setLikers(null)} />}

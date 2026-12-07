@@ -140,6 +140,8 @@ data class VehicleInfo(
     @SerialName("reached_at") val reachedAt: Double = 0.0,
     val milestones: List<Double> = emptyList(),                       // momentum needed per vehicle (doubling)
     @SerialName("hyperspace_at") val hyperspaceAt: Double = 4_000_000.0,
+    /** the highest vehicle ever reached: getting back up to it is no new milestone (report #74) */
+    val best: Int = 0,
 ) {
     /** How far it is from this vehicle to the next one (0..1). */
     fun progress(momentum: Double) = nextAt?.let { if (it > reachedAt) (momentum - reachedAt) / (it - reachedAt) else 1.0 } ?: 1.0

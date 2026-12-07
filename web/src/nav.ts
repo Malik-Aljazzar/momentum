@@ -74,13 +74,23 @@ function ownProfile(r: Route): boolean {
   return false
 }
 
+/** A screen with unsaved work (the composer) asks before going back: true = it stays (it asks the player itself). */
+let leaveGuard: (() => boolean) | null = null
+export function guardLeave(fn: (() => boolean) | null) { leaveGuard = fn }
+
 export const nav = {
   push(r: Route) {
     if (ownProfile(r)) return
     stack.value = [...stack.value, r]
   },
   pop() {
+    if (leaveGuard?.()) return
     if (stack.value.length) stack.value = stack.value.slice(0, -1)
+  },
+  /** Back without asking (the work was published or thrown away). */
+  leave() {
+    leaveGuard = null
+    nav.pop()
   },
   replace(r: Route) {
     const rest = stack.value.slice(0, -1)

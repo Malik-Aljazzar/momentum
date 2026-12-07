@@ -149,6 +149,13 @@ docs/SPEC.md   the original (German) product spec
   anywhere closes it). Not a cover layer: a feed video behind it plays on. The `post` route (profile grid, activity,
   shared posts) shows the same card; `comments` opens its sheet at once (activity about a comment, push
   `?open=post:<id>:comments`).
+- Posts stay editable by their owner (since 2026-12-07, `PUT /api/posts/<id>`: text, a post's place / tags, `comments_off`,
+  `pinned` - at most `posts.MAX_PINNED`, first on the profile's first page only; rule posts can't be edited). Menu:
+  `PostCard` in screens/Feed.tsx = ui/Feed.kt, the edit sheet `EditPostSheet` (Feed.tsx = PostScreens.kt). Deleting a
+  post / story asks once more. The composer asks before throwing a draft away (`guardLeave` / `nav.leave` in nav.ts =
+  `BackHandler` in ui/Compose.kt); a story composer shares up to 10 at once (one `POST /stories` each, the sound part
+  uploaded per story); the pixel filter (`PIXEL_LEVELS` + `pixelate` in ui/media.tsx = data/ImageShrink.kt) uploads a
+  PNG as it is (`asIs`). Story viewer: pull down closes, sideways = next / previous person.
 - Exactly one medium plays: the most visible one on the topmost layer. Full-screen layers over the screens
   (story, big view) register as covers (`CoverLayer` / `useCoverLayer` in ui/Video.kt, ui/video.tsx); a new
   full-screen viewer must do that too, or its media plays together with the feed's (reports #38, #42).

@@ -152,7 +152,8 @@ export function applyTap(st0: AppState, rule: Rule, at: string, tempId: () => nu
   const eventId = tempId()
   const vehicle = vehicleFor(newMomentum, st.vehicle)
   let events: Event[] = [{ id: eventId, kind: rule.kind, label: rule.name, icon: rule.icon, delta: actual, at, undoable: true }, ...st.events]
-  const milestone = vehicle.index > st.vehicle.index
+  // only a vehicle never reached before (back above a line the decay pulled me under is none - report #74)
+  const milestone = vehicle.index > Math.max(st.vehicle.index, st.vehicle.best ?? 0)
   if (milestone) events = [{ id: tempId(), kind: "milestone", label: vehicleKey(vehicle.index), icon: "", delta: 0, at }, ...events]
   const next = nextValue(rule.mode, rule.value, rule.param, rule.min_value)
   return {
@@ -162,7 +163,7 @@ export function applyTap(st0: AppState, rule: Rule, at: string, tempId: () => nu
       momentum: newMomentum,
       ranked_momentum: ranked ? newMomentum : st.ranked_momentum,
       free_score: newFree,
-      vehicle,
+      vehicle: milestone ? { ...vehicle, best: vehicle.index } : vehicle,
       rules: st.rules.map((r) => r.id === rule.id ? { ...r, value: applied(rule.kind, rule.mode === "constant" ? rule.base : next) } : r),
       events,
       // the limit counts accelerators minus decelerators (never below 0), like the server
@@ -177,8 +178,10 @@ export function revertLocal(st: AppState, e: Event, vehicleKeys: string[]): AppS
   const momentum = Math.max(0, st.momentum - e.delta)
   const vehicle = vehicleFor(momentum, st.vehicle)
   const reached = new Set(vehicleKeys.slice(0, vehicle.index + 1))
+  // a milestone this tap brought goes again: the best vehicle is the one I'm at now (the server confirms later)
+  const lost = st.events.some((x) => x.kind === "milestone" && !reached.has(x.label))
   return {
-    ...st, momentum, vehicle,
+    ...st, momentum, vehicle: lost ? { ...vehicle, best: vehicle.index } : vehicle,
     events: st.events.filter((x) => x.id !== e.id && (x.kind !== "milestone" || reached.has(x.label))),
     limit: limitCounted(st.limit, st.limit.gained - e.delta),
     decay: e.kind === "acc" ? { ...st.decay, today_gain: st.decay.today_gain - e.delta } : st.decay,

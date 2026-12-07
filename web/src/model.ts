@@ -50,6 +50,8 @@ export interface Unread {
 
 export interface VehicleInfo {
   index: number; next_at?: number | null; reached_at?: number; milestones?: number[]; hyperspace_at?: number
+  /** the highest vehicle ever reached: getting back up to it is no new milestone (report #74) */
+  best?: number
 }
 
 export interface UserSettings {
@@ -208,6 +210,8 @@ export interface Post {
   location?: { name: string; lat?: number | null; lon?: number | null } | null
   user: UserCard; media: MediaItem[]; tags: UserCard[]; likes: number; liked: boolean; comments: number
   mine?: boolean; comment_list?: CommentItem[]
+  /** the owner turned comments off / pinned it to the top of their profile */
+  comments_off?: boolean; pinned?: boolean
   /** rules tapped with the slides (slide = position in media) */
   triggers?: Trigger[]
   /** kind "rule": a rule made public (or changed since: updated) */

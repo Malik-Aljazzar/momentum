@@ -147,6 +147,7 @@ interface Strings {
     val storyHint: String
     val yourStory: String
     val storyShared: String
+    fun storiesShared(n: Int): String
     val slideRules: String
     val slideRulesHint: String
     val noProfileRules: String
@@ -194,6 +195,25 @@ interface Strings {
     val with: String
     fun milestonePost(vehicle: String): String
     val deletePost: String
+    val noTaggedPosts: String
+    val pixelFilter: String
+    val filterOff: String
+    val filterFine: String
+    val filterCoarse: String
+    val pinPost: String
+    val unpinPost: String
+    val commentsOffAction: String
+    val commentsOnAction: String
+    val commentsAreOff: String
+    val showMore: String
+    val editPost: String
+    val deletePostAsk: String
+    val discardDraft: String
+    val discardDraftHint: String
+    val discard: String
+    val keepEditing: String
+    val slideOrder: String
+    val tapToRetry: String
     val posts: String
     val followers: String
     val followingLabel: String
@@ -1035,6 +1055,7 @@ object De : Strings {
     override val storyHint = "24 Stunden oben im Feed, danach im Archiv"
     override val yourStory = "Deine Story"
     override val storyShared = "Story geteilt"
+    override fun storiesShared(n: Int) = "$n Stories geteilt"
     override val slideRules = "Regeln zum Bild"
     override val slideRulesHint = "Werden beim Posten getippt und dezent im Bild gezeigt – Regeln aus deinem Profil, bis zu 5."
     override val noProfileRules = "Mach zuerst Regeln in deinem Profil sichtbar (Regel lange drücken → Öffentlich)."
@@ -1080,6 +1101,25 @@ object De : Strings {
     override val with = "mit"
     override fun milestonePost(vehicle: String) = "hat einen Meilenstein erreicht: $vehicle"
     override val deletePost = "Post löschen"
+    override val noTaggedPosts = "Noch in keinem Post markiert"
+    override val pixelFilter = "Pixel-Filter"
+    override val filterOff = "Aus"
+    override val filterFine = "Fein"
+    override val filterCoarse = "Grob"
+    override val pinPost = "Im Profil anheften"
+    override val unpinPost = "Nicht mehr anheften"
+    override val commentsOffAction = "Kommentare ausschalten"
+    override val commentsOnAction = "Kommentare einschalten"
+    override val commentsAreOff = "Kommentare sind ausgeschaltet."
+    override val showMore = "mehr"
+    override val editPost = "Post bearbeiten"
+    override val deletePostAsk = "Diesen Post löschen? Das lässt sich nicht rückgängig machen."
+    override val discardDraft = "Entwurf verwerfen?"
+    override val discardDraftHint = "Deine Bilder, dein Text und dein Sound gehen verloren."
+    override val discard = "Verwerfen"
+    override val keepEditing = "Weiter bearbeiten"
+    override val slideOrder = "Reihenfolge"
+    override val tapToRetry = "Tippen zum Wiederholen"
     override val posts = "Posts"
     override val followers = "Follower"
     override val followingLabel = "Folge ich"
@@ -1993,6 +2033,7 @@ object En : Strings {
     override val storyHint = "24 hours at the top of the feed, then in your archive"
     override val yourStory = "Your story"
     override val storyShared = "Story shared"
+    override fun storiesShared(n: Int) = "$n stories shared"
     override val slideRules = "Rules with the picture"
     override val slideRulesHint = "Tapped when posting and shown subtly in the picture – rules from your profile, up to 5."
     override val noProfileRules = "First make rules visible on your profile (long-press a rule → Public)."
@@ -2038,6 +2079,25 @@ object En : Strings {
     override val with = "with"
     override fun milestonePost(vehicle: String) = "reached a milestone: $vehicle"
     override val deletePost = "Delete post"
+    override val noTaggedPosts = "Not tagged in any post yet"
+    override val pixelFilter = "Pixel filter"
+    override val filterOff = "Off"
+    override val filterFine = "Fine"
+    override val filterCoarse = "Coarse"
+    override val pinPost = "Pin to profile"
+    override val unpinPost = "Unpin"
+    override val commentsOffAction = "Turn off comments"
+    override val commentsOnAction = "Turn on comments"
+    override val commentsAreOff = "Comments are turned off."
+    override val showMore = "more"
+    override val editPost = "Edit post"
+    override val deletePostAsk = "Delete this post? This can't be undone."
+    override val discardDraft = "Discard this draft?"
+    override val discardDraftHint = "Your photos, text and sound will be lost."
+    override val discard = "Discard"
+    override val keepEditing = "Keep editing"
+    override val slideOrder = "Order"
+    override val tapToRetry = "Tap to retry"
     override val posts = "Posts"
     override val followers = "Followers"
     override val followingLabel = "Following"

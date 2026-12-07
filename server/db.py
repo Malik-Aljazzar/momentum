@@ -199,6 +199,9 @@ class Post(Base):
     lat: Mapped[float | None] = mapped_column(Float, nullable=True)
     lon: Mapped[float | None] = mapped_column(Float, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
+    # the owner's choices (like Instagram): nobody can comment; pinned to the top of the profile grid (at most MAX_PINNED)
+    comments_off: Mapped[bool] = mapped_column(Boolean, default=False)
+    pinned_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
 class Media(Base):

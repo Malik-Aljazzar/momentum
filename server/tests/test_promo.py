@@ -316,6 +316,22 @@ def test_failed_posts_get_one_more_try_dead_jobs_fail_old_files_go(tmp_path, mon
         assert not p["revisions"][0]["media"]
         assert not any([await app.blobs.stat(k) for k in keys])
 
+        # the admin tries again by hand: the same job (its feedback); only while the latest one failed
+        p = (await boss.req("post", f"/api/admin/promo/{ids[0]}/retry"))["post"]
+        assert p["status"] == "making" and p["working"]["number"] == 3 and p["working"]["feedback"] == ""
+        await boss.req("post", f"/api/admin/promo/{ids[0]}/retry", status=409)
+        job = await next_job(c)
+        assert job["revision_id"] == p["working"]["id"]
+        await deliver(c, job)
+        await boss.req("post", f"/api/admin/promo/{ids[0]}/revise", json={"feedback": "louder voice"})
+        job = await next_job(c)
+        await c.post(f"/api/promo-worker/revisions/{job['revision_id']}/fail", headers=WORKER, json={"error": "limit"})
+        p = (await boss.req("get", f"/api/admin/promo/{ids[0]}"))["post"]
+        assert p["status"] == "review" and p["failed"] == "limit"         # the ready one stays current
+        p = (await boss.req("post", f"/api/admin/promo/{ids[0]}/retry"))["post"]
+        assert p["working"]["feedback"] == "louder voice" and p["current"]["number"] == 3
+        await boss.req("post", f"/api/admin/promo/{ids[0]}/skip")
+
     run(tmp_path, scenario)
 
 

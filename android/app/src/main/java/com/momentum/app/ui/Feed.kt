@@ -50,6 +50,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
@@ -77,7 +78,7 @@ import androidx.media3.common.MediaItem as ExoItem
 
 /** Text where @mentions (open the profile) and web links (open the browser, report #58) are tappable. */
 @Composable
-fun MentionText(prefixBold: String?, text: String, style: androidx.compose.ui.text.TextStyle = T.body) {
+fun MentionText(prefixBold: String?, text: String, style: androidx.compose.ui.text.TextStyle = T.body, maxLines: Int = Int.MAX_VALUE) {
     val nav = LocalNav.current
     val mentionRanges = remember { mutableListOf<IntRange>() }
     val annotated = buildAnnotatedString {
@@ -104,7 +105,22 @@ fun MentionText(prefixBold: String?, text: String, style: androidx.compose.ui.te
         }
     }
     // usernames and links never get the hyperspace shine, the rest of the text may
-    HyperText(annotated, style = style.userText(), skip = mentionRanges.toList())
+    HyperText(annotated, style = style.userText(), skip = mentionRanges.toList(), maxLines = maxLines,
+        overflow = if (maxLines < Int.MAX_VALUE) androidx.compose.ui.text.style.TextOverflow.Ellipsis else androidx.compose.ui.text.style.TextOverflow.Clip)
+}
+
+/** A caption that's long (more than CAPTION_FOLD characters or 3+ lines) starts folded to 2 lines (like Instagram);
+ *  = captionFolds in web/src/screens/Feed.tsx. */
+internal const val CAPTION_FOLD = 90
+internal fun captionFolds(text: String) = text.length > CAPTION_FOLD || text.count { it == '\n' } >= 2
+
+@Composable
+fun FoldedCaption(prefixBold: String?, text: String) {
+    val S = LocalStrings.current
+    var open by remember(text) { mutableStateOf(!captionFolds(text)) }
+    MentionText(prefixBold, text, maxLines = if (open) Int.MAX_VALUE else 2)
+    if (!open) Text(S.showMore, style = T.small.copy(color = Px.Muted),
+        modifier = Modifier.clickable { open = true }.testTag("caption-more"))
 }
 
 @kotlin.OptIn(ExperimentalMaterial3Api::class)
@@ -251,11 +267,23 @@ fun PostCard(vm: AppViewModel, post: Post, onChange: (Post) -> Unit, onDeleted: 
     val nav = LocalNav.current
     val scope = rememberCoroutineScope()
     var menu by remember { mutableStateOf(false) }
+    var askDelete by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf(false) }
     var showLikers by remember { mutableStateOf(false) }
     var sharing by remember { mutableStateOf(false) }
     var reporting by remember { mutableStateOf(false) }
     if (showLikers) LikersSheet(vm, "/posts/${post.id}/likes") { showLikers = false }
     if (reporting) ContentReportSheet(vm, ReportTarget("post", post.id), onBlocked = { onDeleted() }) { reporting = false }
+    if (editing) EditPostSheet(vm, post, onDismiss = { editing = false }, onSaved = onChange)
+    // deleting asks once more: it can't be undone
+    if (askDelete) PxSheet({ askDelete = false }) {
+        Text(S.deletePostAsk, style = T.body)
+        PxButton(S.deletePost, Modifier.fillMaxWidth(), style = BtnStyle.Danger) {
+            askDelete = false
+            scope.launch { if (vm.call("DELETE", "/posts/${post.id}")) onDeleted() }
+        }
+        PxButton(S.cancel, Modifier.fillMaxWidth(), style = BtnStyle.Ghost) { askDelete = false }
+    }
 
     Column(Modifier.fillMaxWidth().padding(bottom = 18.dp)) {
         Row(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -273,10 +301,27 @@ fun PostCard(vm: AppViewModel, post: Post, onChange: (Post) -> Unit, onDeleted: 
             Box {
                 IconBtn("ui_dots", alpha = .7f) { menu = true }
                 DropdownMenu(menu, { menu = false }, containerColor = Px.Card2) {
-                    if (post.mine) DropdownMenuItem(text = { Text(S.deletePost, style = T.body.copy(color = Px.Orange)) }, onClick = {
-                        menu = false
-                        scope.launch { if (vm.call("DELETE", "/posts/${post.id}")) onDeleted() }
-                    })
+                    if (post.mine) {
+                        if (post.kind == "post" || post.kind == "milestone") {
+                            DropdownMenuItem(text = { Text(S.editPost, style = T.body) }, onClick = { menu = false; editing = true })
+                            // the owner's switches: saved at once
+                            fun change(key: String, on: Boolean) {
+                                menu = false
+                                scope.launch {
+                                    vm.req<PostResponse>("PUT", "/posts/${post.id}", kotlinx.serialization.json.buildJsonObject { put(key, on) })
+                                        ?.let { onChange(it.post); vm.showToast(S.saved) }
+                                }
+                            }
+                            DropdownMenuItem(text = { Text(if (post.pinned) S.unpinPost else S.pinPost, style = T.body) },
+                                onClick = { change("pinned", !post.pinned) })
+                            DropdownMenuItem(text = { Text(if (post.commentsOff) S.commentsOnAction else S.commentsOffAction, style = T.body) },
+                                onClick = { change("comments_off", !post.commentsOff) })
+                        }
+                        DropdownMenuItem(text = { Text(S.deletePost, style = T.body.copy(color = Px.Orange)) }, onClick = {
+                            menu = false
+                            askDelete = true
+                        })
+                    }
                     // someone else's post: report it to the team (content reports)
                     else DropdownMenuItem(text = { ReportMenuText() }, onClick = { menu = false; reporting = true })
                 }
@@ -332,7 +377,7 @@ fun PostCard(vm: AppViewModel, post: Post, onChange: (Post) -> Unit, onDeleted: 
                 MentionText(post.user.displayName, S.milestonePost(v?.let { S.vehicle(it.key, it.label) } ?: ""))
             }
             post.rule?.let { MentionText(post.user.displayName, if (it.updated) S.ruleUpdatedPost else S.ruleSharedPost) }
-            if (post.text.isNotBlank()) MentionText(if (post.kind == "milestone") null else post.user.displayName, post.text)
+            if (post.text.isNotBlank()) FoldedCaption(if (post.kind == "milestone") null else post.user.displayName, post.text)
             if (post.tags.isNotEmpty()) {
                 MentionText(null, "${S.with} " + post.tags.joinToString(", ") { "@${it.username}" }, T.small)
             }

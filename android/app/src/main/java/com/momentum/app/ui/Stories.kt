@@ -43,6 +43,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -162,6 +164,9 @@ fun StoriesRow(vm: AppViewModel) {
     }
 }
 
+/** pulled down this far (dp), the story viewer closes */
+private const val DRAG_CLOSE = 110
+
 @Composable
 private fun StoryViewer(vm: AppViewModel, o: StoryViewing.Open, onClose: () -> Unit) {
     val S = LocalStrings.current
@@ -179,11 +184,13 @@ private fun StoryViewer(vm: AppViewModel, o: StoryViewing.Open, onClose: () -> U
     var sharing by remember { mutableStateOf(false) }
     var reporting by remember { mutableStateOf(false) }
     var reply by remember { mutableStateOf("") }
+    var askDelete by remember { mutableStateOf(false) }      // "delete" asks once more (it can't be undone)
+    var drag by remember { mutableFloatStateOf(0f) }         // pulled down: closes past DRAG_CLOSE
     var replySent by remember { mutableStateOf(0) }          // "Gesendet" shown in the viewer (toasts sit under it)
     LaunchedEffect(replySent) { if (replySent > 0) { kotlinx.coroutines.delay(2500); replySent = 0 } }
     // typing an answer (keyboard up) holds the story
     val keyboardUp = androidx.compose.foundation.layout.WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
-    val holding = picking || viewers || sharing || reporting || keyboardUp || reply.isNotEmpty()
+    val holding = picking || viewers || sharing || reporting || keyboardUp || reply.isNotEmpty() || askDelete
     val list = stories.getOrNull(row).orEmpty()
     val st: Story? = list.getOrNull(i)
     val user = o.rows.getOrNull(row)?.user
@@ -200,12 +207,21 @@ private fun StoryViewer(vm: AppViewModel, o: StoryViewing.Open, onClose: () -> U
             highlight == null && row > 0 -> { row--; i = maxOf(0, (stories.getOrNull(row)?.size ?: 1) - 1) }
         }
     }
+    /** swiped sideways: the next / previous person's stories (their first unseen one) */
+    fun otherRow(by: Int) {
+        val r = row + by
+        if (highlight != null || r < 0) return
+        if (r >= o.rows.size) { onClose(); return }
+        row = r
+        i = maxOf(0, stories.getOrNull(r)?.indexOfFirst { !it.seen } ?: 0)
+    }
     // the story's sound
     val context = androidx.compose.ui.platform.LocalContext.current
     val audio = remember { androidx.media3.exoplayer.ExoPlayer.Builder(context).build().apply { repeatMode = androidx.media3.common.Player.REPEAT_MODE_ONE } }
     DisposableEffect(audio) { onDispose { audio.release() } }
     LaunchedEffect(st?.id) {
         progress = 0f
+        askDelete = false
         val s = st ?: run { onClose(); return@LaunchedEffect }
         if (!s.mine && !s.seen) {
             vm.req<JsonObject>("POST", "/stories/${s.id}/seen")
@@ -231,14 +247,38 @@ private fun StoryViewer(vm: AppViewModel, o: StoryViewing.Open, onClose: () -> U
         }
     }
     if (st == null || user == null) return
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    Box(Modifier.fillMaxSize().graphicsLayer {
+        // pulled down: the story follows the finger, shrinks a little and fades
+        translationY = drag
+        val k = drag.coerceAtMost(1200f) / 6000f
+        scaleX = 1f - k; scaleY = 1f - k
+        alpha = 1f - drag.coerceAtMost(1200f) / 2400f
+    }.background(Color.Black)) {
+        // a tap left / right goes back / on, holding pauses, pulling down closes (like Instagram)
         Box(Modifier.fillMaxSize().pointerInput(st.id) {
             awaitEachGesture {
-                awaitFirstDown()
+                val down = awaitFirstDown()
                 paused = true
-                val up = waitForUpOrCancellation()
+                var dy = 0f
+                var dx = 0f
+                var up: androidx.compose.ui.input.pointer.PointerInputChange? = null
+                while (true) {
+                    val c = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                    dy = c.position.y - down.position.y
+                    dx = c.position.x - down.position.x
+                    if (!c.pressed) { up = c; break }
+                    drag = dy.coerceAtLeast(0f)
+                }
                 paused = false
-                if (up != null) { if (up.position.x < size.width * .3f) prev() else next() }
+                drag = 0f
+                val slop = 30.dp.toPx()
+                if (up != null) when {
+                    dy > DRAG_CLOSE.dp.toPx() -> onClose()
+                    kotlin.math.abs(dx) > 60.dp.toPx() && kotlin.math.abs(dx) > kotlin.math.abs(dy) -> otherRow(if (dx < 0) 1 else -1)
+                    kotlin.math.abs(dy) > slop || kotlin.math.abs(dx) > slop -> {}
+                    up.position.x < size.width * .3f -> prev()
+                    else -> next()
+                }
             }
         }) {
             if (covered) SensitiveCover(vm, st.media, contentScale = ContentScale.Fit, buttonOnly = true)
@@ -289,7 +329,9 @@ private fun StoryViewer(vm: AppViewModel, o: StoryViewing.Open, onClose: () -> U
                 }
             } else {
                 PxButton(S.addToHighlight, Modifier.weight(1f), style = BtnStyle.Ghost) { picking = true }
-                PxButton(S.delete, style = BtnStyle.Danger) {
+                PxButton(if (askDelete) S.tapAgain else S.delete, Modifier.testTag("story-delete"), style = BtnStyle.Danger) {
+                    if (!askDelete) { askDelete = true; return@PxButton }
+                    askDelete = false
                     scope.launch {
                         if (vm.req<JsonObject>("DELETE", "/stories/${st.id}") != null) {
                             stories = stories.mapIndexed { r, l -> if (r == row) l.filter { it.id != st.id } else l }

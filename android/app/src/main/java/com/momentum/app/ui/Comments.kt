@@ -297,7 +297,10 @@ private fun CommentSheet(vm: AppViewModel, postId: Int, onPost: ((Post) -> Unit)
                             IconBtn("ui_close", alpha = .6f) { replyTo = null }
                         }
                     }
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    // the owner turned comments off: nobody writes (the ones there stay readable)
+                    if (post?.commentsOff == true) Text(S.commentsAreOff, style = T.small, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp))
+                    else Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         vm.state?.user?.let { Avatar(it, 36.dp) }
                         Spacer(Modifier.width(10.dp))
                         val send = {
