@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Momentum – TikTok</title>
+<style>
+  :root { --bg:#0b0b14; --card:#15152a; --fg:#f2f2f8; --dim:#9a9ab8; --acc:#7cf4c8; --err:#ff6b6b; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.5 system-ui, sans-serif; display:flex;
+         justify-content:center; padding:24px 16px; }
+  main { width:100%; max-width:440px; }
+  h1 { font-size:22px; margin:0 0 4px; }
+  p { color:var(--dim); margin:4px 0 16px; }
+  .card { background:var(--card); border:2px solid #2a2a4a; padding:16px; margin-bottom:16px; }
+  label { display:block; font-size:13px; color:var(--dim); margin:10px 0 4px; }
+  input { width:100%; padding:10px; background:var(--bg); border:2px solid #2a2a4a; color:var(--fg); font:inherit; }
+  button { margin-top:14px; width:100%; padding:12px; background:var(--acc); color:#06281c; border:0; font-weight:600; font-size:16px; font-family:inherit;
+           cursor:pointer; }
+  button.ghost { background:none; color:var(--dim); border:2px solid #2a2a4a; }
+  .err { color:var(--err); min-height:1.4em; margin-top:8px; }
+  .who { display:flex; align-items:center; gap:12px; }
+  .who img { width:56px; height:56px; border-radius:50%; background:#2a2a4a; }
+  ul { color:var(--dim); padding-left:20px; margin:8px 0; }
+  [hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Momentum · TikTok</h1>
+  <p>Connect the app's own TikTok account so Momentum can publish its promo videos there.</p>
+
+  <div class="card" id="login" hidden>
+    <strong>Admin login</strong>
+    <label for="u">Username or e-mail</label><input id="u" autocomplete="username">
+    <label for="p">Password</label><input id="p" type="password" autocomplete="current-password">
+    <label for="c">Authenticator code</label><input id="c" inputmode="numeric" autocomplete="one-time-code">
+    <button id="go">Log in</button>
+    <div class="err" id="loginErr"></div>
+  </div>
+
+  <div class="card" id="main" hidden>
+    <div id="off" hidden>
+      <strong>Not connected</strong>
+      <p>Momentum asks TikTok for these permissions:</p>
+      <ul>
+        <li><b>user.info.basic</b> – show which TikTok account is connected (name and picture)</li>
+        <li><b>video.publish</b> – post the approved promo videos to that account</li>
+      </ul>
+      <button id="connect">Mit TikTok verbinden</button>
+    </div>
+    <div id="on" hidden>
+      <div class="who"><img id="avatar" alt=""><div><strong id="name"></strong><br><span style="color:var(--dim)">Verbunden / connected</span></div></div>
+      <button class="ghost" id="disconnect">Disconnect</button>
+    </div>
+    <div class="err" id="err"></div>
+    <button class="ghost" id="logout">Log out</button>
+  </div>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const store = { get() { try { return sessionStorage.getItem("tt_admin"); } catch (e) { return null; } },
+                set(v) { try { v ? sessionStorage.setItem("tt_admin", v) : sessionStorage.removeItem("tt_admin"); } catch (e) {} } };
+
+async function api(path, body) {
+  const r = await fetch(path, { method: body === undefined ? "GET" : "POST",
+    headers: { "Content-Type": "application/json", Authorization: "Bearer " + (store.get() || "") },
+    body: body === undefined ? undefined : JSON.stringify(body) });
+  let data = {}; try { data = await r.json(); } catch (e) {}
+  if (!r.ok) { const e = new Error(data.error || ("HTTP " + r.status)); e.status = r.status; throw e; }
+  return data;
+}
+
+function show(status) {
+  $("login").hidden = true; $("main").hidden = false;
+  $("on").hidden = !status.connected; $("off").hidden = status.connected;
+  if (status.connected) {
+    $("name").textContent = (status.user && status.user.display_name) ? "@" + status.user.display_name : "TikTok";
+    const a = status.user && status.user.avatar_url; $("avatar").src = a || ""; $("avatar").hidden = !a;
+  }
+  if (!status.configured) { $("err").textContent = "TikTok is not set up on the server."; $("connect").disabled = true; }
+}
+
+async function refresh() {
+  try { show(await api("/api/admin/tiktok")); }
+  catch (e) {
+    if (e.status === 401) { store.set(null); $("login").hidden = false; $("main").hidden = true; }
+    else { $("err").textContent = e.message; }
+  }
+}
+
+$("go").onclick = async () => {
+  $("loginErr").textContent = "";
+  try {
+    const r = await api("/api/admin/login", { login: $("u").value.trim(), password: $("p").value, code: $("c").value.trim() });
+    store.set(r.token); $("p").value = ""; $("c").value = ""; await refresh();
+  } catch (e) { $("loginErr").textContent = e.message; }
+};
+$("connect").onclick = async () => {
+  try { location.href = (await api("/api/admin/tiktok/start", {})).url; } catch (e) { $("err").textContent = e.message; }
+};
+$("disconnect").onclick = async () => { await api("/api/admin/tiktok/disconnect", {}); await refresh(); };
+$("logout").onclick = async () => { try { await api("/api/admin/logout", {}); } catch (e) {} store.set(null); await refresh(); };
+
+(async () => {
+  const q = new URLSearchParams(location.search);
+  if (q.get("code") || q.get("error")) {
+    history.replaceState(null, "", "/tiktok");
+    if (q.get("code") && store.get()) {
+      try { await api("/api/admin/tiktok/connect", { code: q.get("code"), state: q.get("state") }); }
+      catch (e) { $("err").textContent = e.message; }
+    } else if (q.get("error")) { $("err").textContent = "TikTok: " + (q.get("error_description") || q.get("error")); }
+  }
+  await refresh();
+})();
+</script>
+</body>
+</html>

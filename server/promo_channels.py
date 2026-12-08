@@ -252,7 +252,7 @@ class TikTok(Channel):
 
     @property
     def enabled(self):
-        return bool(self.key and self.secret and self.seed)
+        return bool(self.key and self.secret)       # the token: .env seed or the page /tiktok (tiktok_connect.py)
 
     def supports(self, kind):
         return kind == "video"         # photo posts need the domain verified at TikTok first: those stay manual
@@ -269,6 +269,8 @@ class TikTok(Channel):
             if fresh:
                 return token
             refresh = await ctx.config("promo_tt_refresh") or self.seed
+            if not refresh:
+                raise ChannelError("tiktok isn't connected (open /tiktok and connect the account)")
             _, data = await _http("POST", f"{TT_API}/v2/oauth/token/", _form({
                 "client_key": self.key, "client_secret": self.secret, "grant_type": "refresh_token",
                 "refresh_token": refresh}), {**_FORM, "Cache-Control": "no-cache"})

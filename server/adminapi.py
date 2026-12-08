@@ -337,6 +337,8 @@ def register(app, db, api_error, quota, check_password_login, issue_token):
 
     from . import promo
     promo.register(app, db, admin_only, api_error)
+    from . import tiktok_connect
+    tiktok_connect.register(app, db, admin_only, api_error)
 
     # ---- content filter (server/moderation.py): flagged photos / videos of posts and stories
 

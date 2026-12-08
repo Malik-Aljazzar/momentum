@@ -571,7 +571,9 @@ own (`promo.start_publish`, status "publishing"); platform ids go into `PromoPos
 (Instagram: container `status_code`) and a "publishing" post without saved ids FAILS instead of being sent again.
 A post whose publishing failed (`failed` with a revision) is no dead end: it stays in the plan list with its past slot and
 `publish_error`, an alert goes out, no automatic second try; approve / "now" sends again, a new slot reschedules.
-A platform without a channel = "manual" (shared from the admin app by hand). Files under `promo/` (admin API only,
+TikTok's account is connected on the page `/tiktok` (`server/tiktok_connect.py`, `server/tiktok.html`: admin login, "Mit TikTok
+verbinden" = Login Kit, redirect URI `<origin>/tiktok` must be registered in TikTok's portal; stores `promo_tt_*`, `TikTok.enabled` =
+key + secret only, a refresh token from .env is just a seed). A platform without a channel = "manual" (shared from the admin app by hand). Files under `promo/` (admin API only,
 category "promo").
 
 ## Shared decays (`server/decays.py`, clients: `ui/Decays.kt`, `web/src/screens/Decays.tsx`)
