@@ -41,6 +41,8 @@ export interface UserInfo {
   email_confirm?: { due: string; required: boolean } | null
   /** the Larper election is running (server/nine.py) */
   election?: boolean
+  /** this player already voted in it (the profile's card goes away) */
+  election_has_voted?: boolean
   hyperspace?: boolean; ultra?: boolean; followers?: number; following?: number
 }
 
