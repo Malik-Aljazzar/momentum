@@ -385,6 +385,10 @@ def test_claudes_plan_limit_pauses_the_worker(tmp_path, monkeypatch):
         assert (await boss.req("put", "/api/admin/promo/settings", json={"limit": 95}))["settings"]["limit"] == 95
         job = await usage_job(c, 89.2, 40)
         assert job is not None
+        # the running job's heartbeat says when the limit is crossed: the worker stops it at its next step
+        r = await c.post("/api/promo-worker/next", headers=WORKER, json={
+            "claude": True, "take": False, "usage": {"session": {"pct": 96, "resets_at": ""}}})
+        assert (await r.get_json()) == {"job": None, "paused": "limit"}
         # Claude hit its limit in the middle: back into the queue, the worker waits for the reset
         r = await c.post(f"/api/promo-worker/revisions/{job['revision_id']}/requeue", headers=WORKER,
                          json={"reason": "paused: Claude's limit is reached, it goes on after the reset"})
@@ -397,6 +401,35 @@ def test_claudes_plan_limit_pauses_the_worker(tmp_path, monkeypatch):
         # after the reset
         assert (await usage_job(c, 5, 50))["revision_id"] == job["revision_id"]
         assert (await boss.req("get", "/api/admin/promo/settings"))["worker"]["paused"] is None
+
+    run(tmp_path, scenario)
+
+
+def test_the_reviewers_open_points_reach_the_admin(tmp_path, monkeypatch):
+    """Report #75: still not clean after the last fix round = delivered with the open points as a suggested revision."""
+    monkeypatch.setenv("PROMO_WORKER_TOKEN", TOKEN)
+
+    async def scenario(app, c):
+        boss = await admin(app, c)
+        ids = await plan_week(app)
+        job = await next_job(c)
+        await deliver(c, job, meta={
+            "caption": "Free. No ads.", "hashtags": [], "topic": "GAME: boss fight", "notes": "",
+            "review": {"open": ["00:00:13.6 layout: the phone is too small to read", "", 7, {"x": 1}],
+                       "minor": ["x" * 2000] + [f"point {i}" for i in range(20)], "rounds": 3, "junk": True}})
+        p = (await boss.req("get", f"/api/admin/promo/{ids[0]}"))["post"]
+        review = p["current"]["review"]
+        assert p["status"] == "review" and p["failed"] == ""
+        assert review["open"] == ["00:00:13.6 layout: the phone is too small to read", "7"] and review["rounds"] == 3
+        assert len(review["minor"]) == promo.MAX_REVIEW_ITEMS and len(review["minor"][0]) == promo.MAX_REVIEW_TEXT
+        assert "junk" not in review
+        # the suggestion becomes the next revision's feedback
+        p = (await boss.req("post", f"/api/admin/promo/{ids[0]}/revise", json={"feedback": review["open"][0]}))["post"]
+        assert p["working"]["feedback"] == review["open"][0]
+        # a clean post has an empty review
+        job2 = await next_job(c)
+        await deliver(c, job2)
+        assert (await boss.req("get", f"/api/admin/promo/{job2['post']['id']}"))["post"]["current"]["review"] == {}
 
     run(tmp_path, scenario)
 

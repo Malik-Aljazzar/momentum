@@ -541,9 +541,13 @@ carousels of 2 slides) queues revisions; the promo worker (Claude Code + Remotio
 `/opt/momentum-promo` on the server, joined to `momentum_default`; its code, prompts and assets are NOT in this repo -
 owner's call 2026-12-06) polls `/api/promo-worker/*` with `PROMO_WORKER_TOKEN` (refused through nginx: X-Real-IP).
 The worker makes up to `max` posts at once (it sends `max` / `take` with every poll; owner's call 2026-12-07: Sonnet
-makes, Opus advises as a subagent and does the 3 reviews; renders take turns via a file lock).
-The admin app's tab "PROMO" plays / slides them, approves (slot or now), asks for revisions, edits captions, retries a
-failed latest revision (`/retry`). Channels
+makes, Opus advises as a subagent and does the 3 reviews; renders take turns via a file lock). Since worker 3
+(2026-12-08) it makes one at a time by default (two overran its 2 GB), resumes an interrupted job in its folder and
+Claude session instead of starting over, reviews in one message with the images (no tools), fixes only blockers, and
+delivers a post still not clean after 3 fix rounds with the open points (`PromoRevision.review` {open, minor, rounds},
+report #75) instead of failing it; every `/next` answer says `paused` (a running job stops at its next step).
+The admin app's tab "PROMO" plays / slides them, approves (slot or now), asks for revisions (one tap takes the
+reviewers' suggestion), edits captions, retries a failed latest revision (`/retry`). Channels
 (`promo.default_channels`: Instagram / TikTok) aren't connected yet: approved posts become "manual" at their slot (shared from
 the admin app by hand). Files under `promo/` (admin API only, category "promo").
 

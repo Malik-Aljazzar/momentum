@@ -115,8 +115,13 @@ data class PromoRevision(
     val id: Int, val number: Int, val status: String, val feedback: String = "", val progress: String = "",
     val caption: String = "", val hashtags: String = "", val topic: String = "", val look: String = "",
     val hook: String = "", val notes: String = "", val error: String = "", val media: List<PromoMedia> = emptyList(),
-    val created_at: String? = null, val finished_at: String? = null,
+    val created_at: String? = null, val finished_at: String? = null, val review: PromoReview = PromoReview(),
 )
+
+/** The reviewers' last word on a revision: [open] = still wrong after [rounds] fix rounds (the suggested revision),
+ *  [minor] = smaller points that never went back to Claude. */
+@Serializable
+data class PromoReview(val open: List<String> = emptyList(), val minor: List<String> = emptyList(), val rounds: Int = 0)
 
 /** A post for the app's own Instagram / TikTok: making | review | approved | publishing | posted | manual | failed | skipped. */
 @Serializable
@@ -163,7 +168,7 @@ data class PromoUsage(val session: PromoLimit? = null, val weekly: PromoLimit? =
 data class PromoWorker(
     val online: Boolean = false, val seen: String? = null, val claude: Boolean = false, val busy: Int? = null,
     val usage: PromoUsage? = null, val paused: String? = null, val paused_until: String? = null,
-    /** the revisions being made right now (the worker makes up to two posts at once) */
+    /** the revisions being made right now (the worker can make several posts at once) */
     val making: List<Int> = emptyList(),
 )
 

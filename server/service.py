@@ -4,6 +4,7 @@ from datetime import datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, select, update
+from sqlalchemy.orm.attributes import set_committed_value
 
 from . import momentum as m
 from . import limits, tablayout
@@ -411,16 +412,32 @@ async def apply_credit(s, user):
     """Challenge rewards are paid out over the days: whenever a new day starts, the credit fills the
     room the day before left under its limit (credit 100, limit 1000, 950 collected -> +50)."""
     yesterday = limits.server_day() - timedelta(days=1)
-    day = user.credit_day + timedelta(days=1) if user.credit_day else yesterday
-    day = max(day, yesterday - timedelta(days=30))
-    while day <= yesterday and (user.challenge_credit or 0) >= 1:
+    old = user.credit_day
+    if old is not None and old >= yesterday:
+        return
+    # claim the days first: the app opens with several requests at once, and each paid the bonus (report #76: it
+    # came twice, 20 ms apart) - only the one whose update still finds the old day pays
+    claimed = await s.execute(update(User).where(
+        User.id == user.id, User.credit_day.is_(None) if old is None else User.credit_day == old,
+    ).values(credit_day=yesterday).execution_options(synchronize_session=False))
+    if claimed.rowcount != 1:
+        await s.refresh(user)
+        return
+    set_committed_value(user, "credit_day", yesterday)
+    day = max(old + timedelta(days=1) if old else yesterday, yesterday - timedelta(days=30))
+    credit, paid = user.challenge_credit or 0.0, 0.0
+    while day <= yesterday and credit - paid >= 1:
         room = (await limits.cap_for(s, day)).cap - await limits.gained_on(s, user.id, day)
-        amount = float(int(min(user.challenge_credit, max(0.0, room))))
+        amount = float(int(min(credit - paid, max(0.0, room))))
         if amount >= 1:
             await grant(s, user, amount, "Challenge-Bonus")
-            user.challenge_credit -= amount
+            paid += amount
         day += timedelta(days=1)
-    user.credit_day = yesterday
+    if paid:
+        # in SQL: a challenge finishing meanwhile (another request) adds its reward to the same column
+        await s.execute(update(User).where(User.id == user.id).values(
+            challenge_credit=func.coalesce(User.challenge_credit, 0.0) - paid).execution_options(synchronize_session=False))
+        set_committed_value(user, "challenge_credit", credit - paid)
 
 
 IDLE_MAX_CATCH_UP = 60        # automatic taps per rule and request (long absences)

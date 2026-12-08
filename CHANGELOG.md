@@ -6,6 +6,14 @@ points. A version heading is any unique text (the date; a second release on the 
 e.g. `2026-11-02 b`) - only the order in this file matters. Rules: keep the format, every user-facing
 change gets a line, no empty versions.
 
+## 2026-12-08
+
+### DE
+- Challenge-Belohnungen werden nur noch einmal gutgeschrieben: Öffnete die App mehrere Anfragen gleichzeitig, kam der Challenge-Bonus manchmal doppelt.
+
+### EN
+- Challenge rewards are credited only once: when the app sent several requests at once, the challenge bonus sometimes came twice.
+
 ## 2026-12-07
 
 ### DE

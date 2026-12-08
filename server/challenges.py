@@ -173,9 +173,13 @@ async def finish(s, ch):
         else:
             p.reward = ch.reward1 if p.score >= ch.target else 0.0
         if p.reward > 0:
+            # in SQL: the player's own request may pay out credit at the same time (service.apply_credit)
+            await s.execute(update(User).where(User.id == p.user_id).values(
+                challenge_credit=func.coalesce(User.challenge_credit, 0.0) + p.reward)
+                .execution_options(synchronize_session=False))
             user = await s.get(User, p.user_id)
             if user is not None:
-                user.challenge_credit = (user.challenge_credit or 0.0) + p.reward
+                await s.refresh(user, ["challenge_credit"])
         notify(s, p.user_id, ch.created_by, "ch_end", challenge_id=ch.id, to_self=True)
     await release_rules(s, ch)
     ch.status = "finished"

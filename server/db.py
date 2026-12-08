@@ -588,6 +588,9 @@ class PromoRevision(Base):
     look: Mapped[str] = mapped_column(String(160), default="")
     hook: Mapped[str] = mapped_column(String(200), default="")
     notes: Mapped[str] = mapped_column(Text, default="")          # the worker's own words: what it made / changed
+    # the reviewers' last word: JSON {"open": [...] (still wrong after the last fix round - the suggested revision),
+    # "minor": [...] (smaller points that never trigger a fix), "rounds": fix rounds needed}
+    review: Mapped[str] = mapped_column(Text, default="{}")
     media: Mapped[str] = mapped_column(Text, default="[]")
     error: Mapped[str] = mapped_column(Text, default="")
     claimed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)

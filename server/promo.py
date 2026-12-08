@@ -10,10 +10,13 @@
   posted posts that did well (`winner`); the worker sees the stars with each post's hook and varies a winner's hook.
 - Review: the admin app plays the video / slides the carousel, then approves (goes out at the slot), approves "now"
   (goes out at once), asks for a revision with feedback (a new revision, the old ones stay) or skips it. A post with
-  nothing ready `RETRY_BEFORE` its slot (its making failed) is queued once more by itself.
+  nothing ready `RETRY_BEFORE` its slot (its making failed) is queued once more by itself. The worker's reviewers
+  hand over what they still see after the last fix round (`review`: "open" = the suggested revision, "minor" = smaller
+  points) instead of failing the post (report #75).
 - Claude's plan limit: the worker runs on the owner's Claude subscription. It sends the plan's usage (5-hour session
-  and week, % + reset) with every poll; at `limit` % (setting, default 80) of either it gets no new job, and a job
-  that hits the limit itself goes back into the queue and the worker waits for the reset (`paused_until`). The admin
+  and week, % + reset) with every poll; at `limit` % (setting, default 80) of either it gets no new job (every answer
+  says `paused`: a running job stops at its next step and goes back into the queue), and a job that hits the limit
+  itself goes back into the queue and the worker waits for the reset (`paused_until`). The admin
   app shows both numbers, so the owner can switch the automation off to save his tokens.
 - Publish: at the slot an approved post goes to its platforms' channels (`CHANNELS`). None connected yet = "manual":
   the admin app shares the files and marks it posted by hand.
@@ -49,6 +52,8 @@ MAX_VIDEO = 150 * 1024 * 1024
 MAX_IMAGE = 15 * 1024 * 1024
 HISTORY = 40                        # earlier posts the worker sees to make something different
 MAX_IDEA = 300
+MAX_REVIEW_ITEMS = 12               # points per list in a revision's `review`
+MAX_REVIEW_TEXT = 800
 IDEAS_SHOWN = 40                    # open ideas handed to the worker with a job
 STALE_HOURS = 3                     # a revision "making" this long: the worker died - failed
 RETRY_BEFORE = timedelta(hours=12)
@@ -379,7 +384,8 @@ def media_json(rev, base):
 def revision_json(rev, base="/api/admin/promo/media"):
     return dict(id=rev.id, number=rev.number, status=rev.status, feedback=rev.feedback, progress=rev.progress,
                 caption=rev.caption, hashtags=rev.hashtags, topic=rev.topic, look=rev.look, hook=rev.hook, notes=rev.notes,
-                error=rev.error, media=media_json(rev, base), created_at=iso(rev.created_at),
+                review=json.loads(rev.review or "{}"), error=rev.error, media=media_json(rev, base),
+                created_at=iso(rev.created_at),
                 finished_at=iso(rev.finished_at))
 
 
@@ -419,6 +425,22 @@ def clean_usage(value):
         if isinstance(x, dict) and isinstance(x.get("pct"), (int, float)):
             out[k] = dict(pct=round(float(x["pct"]), 1), resets_at=str(x.get("resets_at") or "")[:40])
     return out or None
+
+
+def clean_review(value):
+    """The worker's review summary: {"open": [str], "minor": [str], "rounds": int} (anything else dropped)."""
+    if not isinstance(value, dict):
+        return {}
+    out = {}
+    for k in ("open", "minor"):
+        items = [str(x).strip()[:MAX_REVIEW_TEXT] for x in value.get(k) or [] if isinstance(x, (str, int, float))]
+        if items := [x for x in items if x][:MAX_REVIEW_ITEMS]:
+            out[k] = items
+    try:
+        out["rounds"] = min(max(int(value.get("rounds") or 0), 0), 9)
+    except (TypeError, ValueError):
+        out["rounds"] = 0
+    return out
 
 
 def limit_reached(usage, limit):
@@ -758,15 +780,16 @@ def register(app, db, admin_only, api_error):
             app.promo_worker["paused"] = "limit"              # at the admin's limit: no new job
         else:
             app.promo_worker["paused"] = None
-        if len(making) >= most or not data.get("take", data.get("claude")) or app.promo_worker["paused"]:
-            return jsonify(job=None)
+        paused = app.promo_worker["paused"]
+        if len(making) >= most or not data.get("take", data.get("claude")) or paused:
+            return jsonify(job=None, paused=paused)
         row = (await g.s.execute(
             select(PromoRevision, PromoPost).join(PromoPost, PromoPost.id == PromoRevision.post_id)
             .where(PromoRevision.status == "queued", PromoPost.status == "making")
             .order_by((PromoRevision.feedback == "").asc(), PromoPost.slot_at.asc(), PromoRevision.id.asc())
             .limit(1))).first()
         if row is None:
-            return jsonify(job=None)
+            return jsonify(job=None, paused=None)
         rev, post = row
         rev.status, rev.claimed_at, rev.progress = "making", utcnow(), "started"
         app.promo_worker["busy"] = rev.id
@@ -775,7 +798,7 @@ def register(app, db, admin_only, api_error):
                                          .order_by(PromoPost.slot_at.desc()).limit(HISTORY)))
         ideas = list(await g.s.scalars(select(PromoIdea).where(PromoIdea.used_post_id.is_(None))
                                        .order_by(PromoIdea.id).limit(IDEAS_SHOWN)))
-        return jsonify(job=dict(
+        return jsonify(paused=None, job=dict(
             revision_id=rev.id, number=rev.number, feedback=rev.feedback, lang=cfg["lang"],
             ideas=[dict(id=i.id, text=i.text) for i in ideas],
             post=dict(id=post.id, kind=post.kind, slot_at=iso(post.slot_at), slides=SLIDES if post.kind == "carousel" else 0),
@@ -829,8 +852,8 @@ def register(app, db, admin_only, api_error):
     @worker_only
     async def worker_done(rev_id):
         """multipart: "meta" = JSON {"caption", "hashtags": [...], "topic", "look", "hook", "notes", "idea" (the id
-        of the idea it used, optional), "media": [{"width", "height", "duration"}]}, files "file0".."fileN" (+ "thumb0"..
-        for a video's still)."""
+        of the idea it used, optional), "review": {"open", "minor", "rounds"} (optional), "media": [{"width",
+        "height", "duration"}]}, files "file0".."fileN" (+ "thumb0".. for a video's still)."""
         rev = await get_revision(rev_id)
         post = await g.s.get(PromoPost, rev.post_id)
         form, files = await request.form, await request.files
@@ -876,6 +899,7 @@ def register(app, db, admin_only, api_error):
         rev.topic, rev.look = str(meta.get("topic") or "")[:160], str(meta.get("look") or "")[:160]
         rev.hook = str(meta.get("hook") or "")[:200]
         rev.notes = str(meta.get("notes") or "")[:2000]
+        rev.review = json.dumps(clean_review(meta.get("review")))
         try:
             idea = await g.s.get(PromoIdea, int(meta["idea"])) if meta.get("idea") is not None else None
         except (TypeError, ValueError):

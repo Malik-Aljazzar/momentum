@@ -175,10 +175,7 @@ fun PromoTab(api: Api, onOpen: (Int) -> Unit, onReview: () -> Unit, onSettings: 
             Text(S.t("EINSTELLUNGEN", "SETTINGS"), style = T.button.copy(color = Px.Yellow, fontSize = 11.sp),
                 modifier = Modifier.clickable(onClick = onSettings).padding(6.dp))
         }
-        page?.let {
-            PromoStatusLine(it.worker, it.channels, it.settings.on, Modifier.padding(horizontal = 16.dp))
-            ClaudeLimitLine(it.worker, it.settings.limit, Modifier.padding(horizontal = 16.dp).padding(top = 6.dp))
-        }
+        page?.let { PromoStatusLine(it.worker, it.settings, Modifier.padding(horizontal = 16.dp)) }
         Segments(GROUPS.map { it to "${groupLabel(it)} ${counts[it] ?: ""}".trim() }, group, GROUP_COLORS,
             Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) { group = it }
         if (group == "review" && (counts["review"] ?: 0) > 0) {
@@ -204,26 +201,29 @@ fun PromoTab(api: Api, onOpen: (Int) -> Unit, onReview: () -> Unit, onSettings: 
     }
 }
 
-/** Worker online? Claude logged in? Channels connected? The weekly batch on? */
+/** One line: what Claude does right now (or why not) and the plan's usage; the details live in the settings. */
 @Composable
-fun PromoStatusLine(worker: PromoWorker, channels: Map<String, PromoChannel>, on: Boolean, modifier: Modifier = Modifier) {
-    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Dot(worker.online && worker.claude)
-        Text(when {
-            !worker.online -> S.t("Worker offline", "Worker offline")
-            !worker.claude -> S.t("Claude nicht verbunden", "Claude not connected")
-            worker.making.size > 1 -> S.t("Claude arbeitet an ${worker.making.size} Posts", "Claude is making ${worker.making.size} posts")
-            worker.busy != null -> S.t("Claude arbeitet", "Claude is working")
-            worker.paused != null -> S.t("Claude pausiert", "Claude paused")
-            else -> S.t("Claude bereit", "Claude ready")
-        }, style = T.small)
-        for ((name, ch) in channels) {
-            Dot(ch.connected)
-            Text(if (name == "instagram") "IG" else "TT", style = T.small)
+fun PromoStatusLine(worker: PromoWorker, settings: PromoSettings, modifier: Modifier = Modifier) {
+    val (text, ok) = when {
+        !worker.online -> S.t("Worker offline", "Worker offline") to false
+        !worker.claude -> S.t("Claude nicht verbunden", "Claude not connected") to false
+        worker.making.size > 1 -> S.t("Claude macht ${worker.making.size} Posts", "Claude is making ${worker.making.size} posts") to true
+        worker.busy != null -> S.t("Claude arbeitet", "Claude is working") to true
+        worker.paused == "limit_hit" -> S.t("Pause bis ", "Paused till ") + clock(worker.paused_until) to false
+        worker.paused == "limit" -> S.t("Pause ab ${settings.limit} %", "Paused at ${settings.limit} %") to false
+        !settings.on -> S.t("Automatik aus", "Automatic off") to false
+        else -> S.t("Claude bereit", "Claude ready") to true
+    }
+    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Dot(ok)
+        Text(text, style = T.small.copy(color = if (ok) Px.Text else Px.Orange), maxLines = 1, modifier = Modifier.weight(1f))
+        worker.usage?.let { u ->
+            for ((label, x) in listOf("5 h" to u.session, S.t("Wo", "Wk") to u.weekly)) {
+                if (x == null) continue
+                Text("$label ${x.pct.toInt()} %", style = T.label.copy(color = if (x.pct >= settings.limit) Px.Orange else Px.Muted),
+                    maxLines = 1)
+            }
         }
-        Spacer(Modifier.weight(1f))
-        Text(if (on) S.t("AUTOMATIK AN", "AUTO ON") else S.t("AUTOMATIK AUS", "AUTO OFF"),
-            style = T.label.copy(color = if (on) Px.Lime else Px.Orange))
     }
 }
 
@@ -238,26 +238,10 @@ fun clock(iso: String?): String = iso?.takeIf { it.isNotBlank() }?.let {
         ?: runCatching { Instant.parse(it).atZone(ZoneId.systemDefault()).format(clockFmt) }.getOrNull()
 } ?: "–"
 
-/** The owner's Claude plan, as the worker last saw it: 5-hour window and week, red from the pause limit on. */
-@Composable
-fun ClaudeLimitLine(worker: PromoWorker, limit: Int, modifier: Modifier = Modifier) {
-    val u = worker.usage
-    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(S.t("Claude-Limit", "Claude limit"), style = T.small)
-        if (u == null) {
-            Text(S.t("unbekannt", "unknown"), style = T.small)
-        } else {
-            for ((label, x) in listOf(S.t("5 Std", "5 h") to u.session, S.t("Woche", "Week") to u.weekly)) {
-                if (x == null) continue
-                Text("$label ${x.pct.toInt()} %", style = T.label.copy(color = if (x.pct >= limit) Px.Orange else Px.Text))
-            }
-        }
-        Spacer(Modifier.weight(1f))
-        when (worker.paused) {
-            "limit" -> Text(S.t("PAUSE AB $limit %", "PAUSED AT $limit %"), style = T.label.copy(color = Px.Orange))
-            "limit_hit" -> Text(S.t("PAUSE BIS ", "PAUSED TILL ") + clock(worker.paused_until), style = T.label.copy(color = Px.Orange))
-        }
-    }
+/** What the worker's error says, in short: its first sentence (the full text is on the post's screen). */
+fun shortError(error: String): String = error.trim().let { e ->
+    val cut = Regex("""[.:](\s|$)""").find(e)?.range?.first
+    if (cut != null && cut in 20..160) e.substring(0, cut) else e
 }
 
 @Composable
@@ -275,6 +259,7 @@ private fun PromoRow(api: Api, p: PromoPost, onClick: () -> Unit) {
                     PromoKind(p.kind)
                     Badge(promoStatus(p.status), promoColor(p.status))
                     if (p.winner) Badge("★", Px.Yellow)
+                    shown?.review?.open?.size?.takeIf { it > 0 }?.let { Badge(S.t("$it OFFEN", "$it OPEN"), Px.Orange) }
                 }
                 Text(slot(p.slot_at), style = T.label.copy(color = Px.Text))
                 Text(p.topic.ifBlank { S.t("Thema kommt vom Worker", "Topic comes from the worker") }, style = T.body, maxLines = 2)
@@ -282,7 +267,8 @@ private fun PromoRow(api: Api, p: PromoPost, onClick: () -> Unit) {
                     Text((if (w.status == "queued") S.t("In der Warteschlange", "Queued") else "Claude: " + w.progress.ifBlank { "…" }) +
                         if (w.number > 1) " · Rev ${w.number}" else "", style = T.small.copy(color = Px.Cyan), maxLines = 2)
                 }
-                if (p.failed.isNotBlank() && p.working == null) Text(p.failed, style = T.small.copy(color = Px.Orange), maxLines = 2)
+                if (p.failed.isNotBlank() && p.working == null)
+                    Text(S.t("Fehler: ", "Failed: ") + shortError(p.failed), style = T.small.copy(color = Px.Orange), maxLines = 2)
                 if (p.revisions_count > 1) Text("${p.revisions_count} " + S.t("Revisionen", "revisions"), style = T.label)
             }
         }
@@ -429,6 +415,14 @@ fun PromoActions(api: Api, p: PromoPost, onChanged: (PromoPost) -> Unit, modifie
                     PixelButton(S.t("REVISION", "REVISE"), Modifier.weight(1f), color = Px.Cyan, enabled = !busy) { revising = !revising }
                     PixelButton(S.t("ÜBERSPRINGEN", "SKIP"), Modifier.weight(1f), color = Px.Muted, enabled = !busy) {
                         act { api.skipPromo(p.id) }
+                    }
+                }
+                // report #75: what the reviewers still see after the last fix round, as the next revision's text
+                p.current?.review?.takeIf { it.open.isNotEmpty() }?.let { r ->
+                    PixelButton(S.t("VORSCHLAG DER PRÜFER ÜBERNEHMEN", "TAKE THE REVIEWERS' SUGGESTION"), Modifier.fillMaxWidth(),
+                        color = Px.Orange, enabled = !busy) {
+                        feedback = r.open.joinToString("\n")
+                        revising = true
                     }
                 }
                 // the latest change failed (outage, Claude's limit): the same change once more, without typing it again
@@ -578,7 +572,9 @@ fun PromoPostScreen(api: Api, id: Int, onBack: () -> Unit) {
                     }
                 }
             }
-            if (p.failed.isNotBlank() && p.working == null) Text(p.failed, style = T.small.copy(color = Px.Orange), modifier = Modifier.padding(top = 8.dp))
+            if (p.failed.isNotBlank() && p.working == null) Text(S.t("Fehler: ", "Failed: ") + p.failed,
+                style = T.small.copy(color = Px.Orange), modifier = Modifier.padding(top = 8.dp))
+            shown?.review?.let { ReviewCard(it, Modifier.padding(top = 10.dp)) }
 
             SectionTitle(S.t("Aktionen", "Actions"))
             PromoActions(api, p, onChanged = ::take)
@@ -646,6 +642,27 @@ fun PromoPostScreen(api: Api, id: Int, onBack: () -> Unit) {
             if (shown?.notes?.isNotBlank() == true) {
                 SectionTitle(S.t("Notiz von Claude", "Claude's note"))
                 Text(shown.notes, style = T.small)
+            }
+        }
+    }
+}
+
+/** The reviewers' last word: open points (the suggested revision) and smaller notes; nothing when it was clean. */
+@Composable
+private fun ReviewCard(r: PromoReview, modifier: Modifier = Modifier) {
+    if (r.open.isEmpty() && r.minor.isEmpty()) return
+    PixelCard(modifier, border = if (r.open.isNotEmpty()) Px.Orange else Px.Line) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (r.open.isNotEmpty()) {
+                Text(S.t("Nach ${r.rounds} Fix-Runden noch offen", "Still open after ${r.rounds} fix rounds"),
+                    style = T.bodyStrong.copy(color = Px.Orange))
+                for (x in r.open) Text("• $x", style = T.small.copy(color = Px.Text))
+                Text(S.t("Vorschlag der Prüfer: als Revision übernehmen (unten) oder so freigeben.",
+                    "The reviewers suggest a revision (below) - or approve it as it is."), style = T.small)
+            }
+            if (r.minor.isNotEmpty()) {
+                Text(S.t("Kleinere Hinweise", "Smaller points"), style = T.label.copy(color = Px.Text))
+                for (x in r.minor) Text("• $x", style = T.small)
             }
         }
     }
@@ -727,6 +744,10 @@ private fun ReviewPage(api: Api, p: PromoPost, active: Boolean, index: Int, tota
             }
         }
         Text(p.topic, style = T.bodyStrong, maxLines = 1)
+        p.current?.review?.open?.size?.takeIf { it > 0 }?.let { n ->
+            Text(S.t("$n Punkt(e) der Prüfer offen - Vorschlag unten", "$n reviewer point(s) open - suggestion below"),
+                style = T.small.copy(color = Px.Orange), maxLines = 1)
+        }
         p.current?.let { c ->
             Text(listOf(c.caption, c.hashtags).filter { it.isNotBlank() }.joinToString("  "), style = T.small,
                 maxLines = if (expanded) 12 else 2, modifier = Modifier.clickable { expanded = !expanded })
@@ -797,8 +818,8 @@ fun PromoSettingsScreen(api: Api, onBack: () -> Unit) {
                     }
                 }
             }
-            Text(S.t("Der Worker nutzt dasselbe Claude-Konto wie du. Ab dieser Grenze (5 Stunden oder Woche) fängt er keinen neuen Post an; erreicht Claude das Limit mitten in der Arbeit, kommt der Post zurück in die Warteschlange.",
-                "The worker uses the same Claude account as you. From this threshold (5 hours or week) it starts no new post; if Claude hits the limit mid-work, the post goes back into the queue."),
+            Text(S.t("Der Worker nutzt dasselbe Claude-Konto wie du. Ab dieser Grenze (5 Stunden oder Woche) hält er vor dem nächsten Schritt an; der Post wartet in der Warteschlange und macht später dort weiter, wo er stand.",
+                "The worker uses the same Claude account as you. From this threshold (5 hours or week) it stops before its next step; the post waits in the queue and later goes on where it stopped."),
                 style = T.small, modifier = Modifier.padding(top = 6.dp))
             Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(S.t("Pause ab", "Pause from"), style = T.body)

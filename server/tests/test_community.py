@@ -559,6 +559,27 @@ def test_challenge_credit_fills_the_days_room(tmp_path):
     run(tmp_path, scenario)
 
 
+def test_challenge_credit_paid_once_with_parallel_requests(tmp_path):
+    """Report #76: the app opens with several requests at once - the bonus came twice, 20 ms apart."""
+    async def scenario(app, c):
+        import asyncio
+        from .. import limits
+        ann = await user(c, "ann")
+        await ann.req("get", "/api/state")
+        yesterday = limits.server_day() - timedelta(days=1)
+        async with app.db.session() as s:
+            u = await s.scalar(select(User).where(User.username == "ann"))
+            u.challenge_credit, u.credit_day = 300.0, yesterday - timedelta(days=1)
+            await s.commit()
+        await asyncio.gather(*(ann.req("get", "/api/state") for _ in range(6)))
+        async with app.db.session() as s:
+            u = await s.scalar(select(User).where(User.username == "ann"))
+            rewards = list(await s.scalars(select(Event).where(Event.user_id == u.id, Event.kind == "reward")))
+            assert len(rewards) == 1 and rewards[0].delta == 300
+            assert u.challenge_credit == 0 and u.credit_day == yesterday
+    run(tmp_path, scenario)
+
+
 def test_private_group_rule_keeps_member_subscriptions(tmp_path):
     async def scenario(app, c):
         ann, ben, eve = await user(c, "ann"), await user(c, "ben"), await user(c, "eve")
