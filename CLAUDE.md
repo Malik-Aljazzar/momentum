@@ -561,7 +561,10 @@ reviewers' suggestion), edits captions, retries a failed latest revision (`/retr
 (`server/promo_channels.py`; keys in the server's `.env`, empty = that channel off): Instagram (API with Instagram Login:
 Reels / carousels, the files fetched from the signed public route `/api/promo-public/<rev>/<i>/<sig>.jpg|mp4`, slides
 padded to JPEG there) and TikTok (Content Posting API, videos only; photo carousels stay "manual" until the domain is
-verified at TikTok; without an audit TikTok only allows SELF_ONLY). `INSTAGRAM_USER_ID`, `INSTAGRAM_TOKEN`,
+verified at TikTok; without an audit TikTok only allows SELF_ONLY). Instagram runs on the account `momentum.zeta` (live
+since 2026-12-08) with a Meta app "Unified Login" system user token ("EAA...", never expires, `graph.facebook.com` only - the
+host is picked by the token's prefix, `Instagram._api`; no refresh); tokens starting otherwise use `graph.instagram.com`.
+The API can't delete posts. `INSTAGRAM_USER_ID`, `INSTAGRAM_TOKEN`,
 `TIKTOK_CLIENT_KEY`, `TIKTOK_CLIENT_SECRET`, `TIKTOK_REFRESH_TOKEN`, optional `PUBLIC_URL`, `PROMO_PUBLIC_SECRET`; the
 tokens are only seeds - rotated ones live in Config `promo_ig_*` / `promo_tt_*` and win. Publishing is a task of its
 own (`promo.start_publish`, status "publishing"); platform ids go into `PromoPost.result` at once, a restart resumes

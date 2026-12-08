@@ -24,6 +24,7 @@ log = logging.getLogger(__name__)
 
 IG_API = "https://graph.instagram.com/v22.0"
 IG_REFRESH = "https://graph.instagram.com/refresh_access_token"
+FB_API = "https://graph.facebook.com/v22.0"       # tokens of Facebook Login for Business (system user, "EAA..."): never expire
 IG_REFRESH_EVERY = timedelta(days=7)   # a long-lived token (60 days) can be refreshed once it is 24 h old
 TT_API = "https://open.tiktokapis.com"
 POLL_SECONDS = 5
@@ -139,7 +140,7 @@ class Instagram(Channel):
             due = not last or datetime.fromisoformat(last) < ctx.now() - IG_REFRESH_EVERY
         except ValueError:
             due = True
-        if due:
+        if due and not token.startswith("EAA"):          # a system user token doesn't expire
             try:
                 async with ctx.lock:
                     token = await ctx.config("promo_ig_token") or self.seed
@@ -154,11 +155,15 @@ class Instagram(Channel):
                 log.warning("instagram token refresh failed: %s", e)
         return token
 
+    @staticmethod
+    def _api(token):
+        return FB_API if token.startswith("EAA") else IG_API
+
     async def _get(self, path, token, **params):
-        return (await _http("GET", f"{IG_API}/{path}?" + urllib.parse.urlencode({**params, "access_token": token})))[1]
+        return (await _http("GET", f"{self._api(token)}/{path}?" + urllib.parse.urlencode({**params, "access_token": token})))[1]
 
     async def _post(self, path, token, **params):
-        return (await _http("POST", f"{IG_API}/{path}", _form({**params, "access_token": token}), _FORM))[1]
+        return (await _http("POST", f"{self._api(token)}/{path}", _form({**params, "access_token": token}), _FORM))[1]
 
     async def _status(self, container, token):
         data = await self._get(container, token, fields="status_code")
