@@ -85,10 +85,19 @@ DEFAULT_LIMIT = 80                  # % of Claude's 5-hour / weekly limit from w
 GROUPS = {
     "review": ("review",),
     "making": ("making", "failed"),
-    "planned": ("approved", "publishing", "manual"),
+    "planned": ("approved", "publishing", "manual", "failed"),
     "posted": ("posted", "skipped"),
 }
 ORDER_DESC = ("posted",)            # newest first; the others by their slot
+
+
+def in_group(group):
+    """"failed" is in two lists: with a revision its publishing failed - it stays in the plan with its past slot
+    (approve / "now" tries again, a new slot reschedules); without one nothing was made yet - it stays in "making"."""
+    cond = PromoPost.status.in_([x for x in GROUPS[group] if x != "failed"])
+    if "failed" in GROUPS[group]:
+        cond = cond | ((PromoPost.status == "failed") & ((PromoPost.revision > 0) == (group == "planned")))
+    return cond
 
 
 def iso(dt):
@@ -569,6 +578,13 @@ def post_usage(revs):
     return dict(tokens=tokens, week_pct=round(pct, 1) if known else None) if tokens else None
 
 
+def publish_error(post):
+    """What the platforms said when publishing failed (a failed post with a revision), "platform: error" lines."""
+    if post.status != "failed" or not post.revision:
+        return ""
+    return "; ".join(f"{k}: {v['error']}" for k, v in _result(post).items() if isinstance(v, dict) and v.get("error"))[:600]
+
+
 async def post_json(s, post, revisions=False):
     revs = list(await s.scalars(select(PromoRevision).where(PromoRevision.post_id == post.id)
                                 .order_by(PromoRevision.number.desc())))
@@ -582,6 +598,7 @@ async def post_json(s, post, revisions=False):
                current=revision_json(current) if current else None,
                working=revision_json(working) if working else None,
                failed=revs[0].error if revs and revs[0].status == "failed" else "",
+               publish_error=publish_error(post),
                usage=post_usage(revs))
     if revisions:
         out["revisions"] = [revision_json(r) for r in revs]
@@ -739,11 +756,11 @@ def register(app, db, admin_only, api_error):
         from .posts import page_args
         offset, limit = page_args()
         order = PromoPost.slot_at.desc() if group in ORDER_DESC else PromoPost.slot_at.asc()
-        rows = list(await g.s.scalars(select(PromoPost).where(PromoPost.status.in_(GROUPS[group]))
-                                      .order_by(order, PromoPost.id).offset(offset).limit(limit)))
-        counts = dict((await g.s.execute(select(PromoPost.status, func.count()).group_by(PromoPost.status))).all())
+        rows = list(await g.s.scalars(select(PromoPost).where(in_group(group)).order_by(order, PromoPost.id)
+                                      .offset(offset).limit(limit)))
+        counts = {k: await g.s.scalar(select(func.count()).select_from(PromoPost).where(in_group(k))) for k in GROUPS}
         return jsonify(posts=[await post_json(g.s, p) for p in rows],
-                       counts={k: sum(counts.get(x, 0) for x in v) for k, v in GROUPS.items()},
+                       counts=counts,
                        worker=worker_json(app), channels=channels_json(app), settings=await settings(g.s))
 
     @app.get("/api/admin/promo/<int:post_id>")

@@ -239,6 +239,12 @@ def test_revisions_keep_the_old_ones_and_approve_now_publishes(tmp_path, monkeyp
         await promo.settle(app)
         p = (await boss.req("get", f"/api/admin/promo/{ids[1]}"))["post"]
         assert p["status"] == "failed" and "token expired" in p["result"]["tiktok"]["error"]
+        assert "token expired" in p["publish_error"] and p["failed"] == ""
+        # not a dead end: it shows in the plan (with its past slot), not in "making"; no automatic second try
+        planned = await boss.req("get", "/api/admin/promo?group=planned")
+        assert ids[1] in [x["id"] for x in planned["posts"]] and planned["counts"]["planned"] >= 1
+        making = await boss.req("get", "/api/admin/promo?group=making")
+        assert ids[1] not in [x["id"] for x in making["posts"]]
         app.promo_channels = {"instagram": Fake("instagram"), "tiktok": Fake("tiktok")}
         await boss.req("post", f"/api/admin/promo/{ids[1]}/approve", json={"now": True})
         await promo.settle(app)

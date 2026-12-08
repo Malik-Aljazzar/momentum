@@ -270,6 +270,9 @@ private fun PromoRow(api: Api, p: PromoPost, onClick: () -> Unit) {
                 }
                 if (p.failed.isNotBlank() && p.working == null)
                     Text(S.t("Fehler: ", "Failed: ") + shortError(p.failed), style = T.small.copy(color = Px.Orange), maxLines = 2)
+                if (p.publish_error.isNotBlank())
+                    Text(S.t("Veröffentlichen fehlgeschlagen: ", "Publishing failed: ") + shortError(p.publish_error),
+                        style = T.small.copy(color = Px.Red), maxLines = 2)
                 if (p.revisions_count > 1) Text("${p.revisions_count} " + S.t("Revisionen", "revisions"), style = T.label)
             }
         }
@@ -575,6 +578,10 @@ fun PromoPostScreen(api: Api, id: Int, onBack: () -> Unit) {
             }
             if (p.failed.isNotBlank() && p.working == null) Text(S.t("Fehler: ", "Failed: ") + p.failed,
                 style = T.small.copy(color = Px.Orange), modifier = Modifier.padding(top = 8.dp))
+            if (p.publish_error.isNotBlank()) Text(
+                S.t("Veröffentlichen fehlgeschlagen: ", "Publishing failed: ") + p.publish_error + "\n" +
+                    S.t("Nochmal: FREIGEBEN (neue Zeit vorher einstellen) oder JETZT.", "Again: APPROVE (set a new time first) or NOW."),
+                style = T.small.copy(color = Px.Red), modifier = Modifier.padding(top = 8.dp))
             shown?.review?.let { ReviewCard(it, Modifier.padding(top = 10.dp)) }
 
             SectionTitle(S.t("Aktionen", "Actions"))

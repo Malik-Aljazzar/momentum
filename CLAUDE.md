@@ -569,6 +569,8 @@ The API can't delete posts. `INSTAGRAM_USER_ID`, `INSTAGRAM_TOKEN`,
 tokens are only seeds - rotated ones live in Config `promo_ig_*` / `promo_tt_*` and win. Publishing is a task of its
 own (`promo.start_publish`, status "publishing"); platform ids go into `PromoPost.result` at once, a restart resumes
 (Instagram: container `status_code`) and a "publishing" post without saved ids FAILS instead of being sent again.
+A post whose publishing failed (`failed` with a revision) is no dead end: it stays in the plan list with its past slot and
+`publish_error`, an alert goes out, no automatic second try; approve / "now" sends again, a new slot reschedules.
 A platform without a channel = "manual" (shared from the admin app by hand). Files under `promo/` (admin API only,
 category "promo").
 

@@ -157,6 +157,8 @@ data class PromoPost(
     /** a revision queued or being made right now */
     val working: PromoRevision? = null,
     val failed: String = "", val revisions: List<PromoRevision> = emptyList(),
+    /** publishing failed (status failed with a ready revision): what the platforms said; approve again / new time = retry */
+    val publish_error: String = "",
     val usage: PromoPostUsage? = null,
 )
 
