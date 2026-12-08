@@ -625,7 +625,18 @@ async def state(s, user):
     from .extensions import enabled as extensions_on, installed as installed_extensions
     from .social import unread_notifications
     from .updates import latest_ids
-    from .nine import election_open
+    from .nine import election_open, open_election, ElectionVote
+
+    # Election status: open boolean + whether the user has voted
+    election_running = await election_open(s)
+    user_has_voted = False
+    if election_running:
+        e = await open_election(s)
+        if e is not None:
+            user_has_voted = await s.scalar(
+                select(ElectionVote).where(ElectionVote.election_id == e.id,
+                                           ElectionVote.voter_id == user.id)) is not None
+
     return dict(
         unread=dict(messages=await unread_messages(s, user.id),
                     notifications=await unread_notifications(s, user.id),
@@ -639,7 +650,7 @@ async def state(s, user):
                   banner=shown_banner(user), banners=own_banners(user), hyperspace=hyperspace_unlocked(user),
                   ultra=ultra_unlocked(user),
                   # the Larper election is running (server/nine.py): the apps point to it
-                  election=await election_open(s),
+                  election=election_running, election_has_voted=user_has_voted,
                   avatar=avatar_url(user.avatar), **(await follow_counts(s, user.id))),
         momentum=score(user),                     # the value the player plays with
         ranked_momentum=user.momentum,

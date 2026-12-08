@@ -191,7 +191,7 @@ export function ElectionScreen() {
 /** The home tab's hint while the election is on. */
 export function ElectionCard() {
   const s = S.value
-  if (!state.value?.user.election) return null
+  if (!state.value?.user.election || state.value?.user.election_has_voted) return null
   return <button class="row election-card" onClick={() => nav.selectTab("election")} style={{
     gap: 12, padding: 14, borderRadius: 16, background: "var(--card)", border: `1px solid ${NINE_COLORS.larper}`, textAlign: "left", width: "100%", alignItems: "center",
   }}>

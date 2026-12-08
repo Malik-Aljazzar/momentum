@@ -10,9 +10,11 @@ change gets a line, no empty versions.
 
 ### DE
 - Challenge-Belohnungen werden nur noch einmal gutgeschrieben: Öffnete die App mehrere Anfragen gleichzeitig, kam der Challenge-Bonus manchmal doppelt.
+- Larper-Wahl: Die Meldung auf deinem Profil verschwindet, wenn du abgestimmt hast.
 
 ### EN
 - Challenge rewards are credited only once: when the app sent several requests at once, the challenge bonus sometimes came twice.
+- Larper election: the message on your profile disappears once you have voted.
 
 ## 2026-12-07
 

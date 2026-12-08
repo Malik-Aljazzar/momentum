@@ -341,7 +341,7 @@ fun ElectionScreen(vm: AppViewModel) {
 fun ElectionCard(vm: AppViewModel) {
     val S = LocalStrings.current
     val nav = LocalNav.current
-    if (vm.state?.user?.election != true) return
+    if (vm.state?.user?.election != true || vm.state?.user?.election_has_voted == true) return
     val color = NINE_COLORS.getValue("larper")
     Row(
         Modifier.fillMaxWidth().padding(bottom = 14.dp).clip(RoundedCornerShape(16.dp)).background(Px.Card)

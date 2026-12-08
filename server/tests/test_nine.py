@@ -159,3 +159,20 @@ def test_larper_election(tmp_path):
         async with app.db.session() as s:
             assert (await nine.open_election(s)).reason == "vacant"
     run(tmp_path, scenario)
+
+
+def test_election_card_hidden_after_voting(tmp_path):
+    """ElectionCard should not show once the user has voted (report #78)."""
+    async def scenario(app, c):
+        players = [await user(c, f"pl{i}") for i in range(12)]
+        ann = players[0]
+        # election is open, user hasn't voted: election=True, election_has_voted=False
+        state = (await ann.req("get", "/api/state"))["state"]
+        assert state["user"]["election"] is True
+        assert state["user"]["election_has_voted"] is False
+        # user votes: election=True, election_has_voted=True
+        await ann.req("post", "/api/nine/election/vote", json={"username": "pl1"})
+        state = (await ann.req("get", "/api/state"))["state"]
+        assert state["user"]["election"] is True
+        assert state["user"]["election_has_voted"] is True
+    run(tmp_path, scenario)
