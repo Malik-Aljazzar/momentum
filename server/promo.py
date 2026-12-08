@@ -131,7 +131,7 @@ async def settings(s):
     """{"on", "lang", "batch": {"day", "time"}, "slots": [{"day", "time", "kind"}]} - days 0 = Monday, Berlin time."""
     slots = _parse_slots(await _config(s, "promo_slots")) or DEFAULT_SLOTS
     bd, bt = (await _config(s, "promo_batch", f"{DEFAULT_BATCH[0]} {DEFAULT_BATCH[1]}")).split()
-    return dict(on=await _config(s, "promo_on", "0") == "1", lang=await _config(s, "promo_lang", "en"),
+    return dict(on=await _config(s, "promo_on", "0") == "1", work=await _config(s, "promo_work", "1") == "1", lang=await _config(s, "promo_lang", "en"),
                 batch=dict(day=int(bd), time=bt), limit=int(await _config(s, "promo_limit", str(DEFAULT_LIMIT))),
                 slots=[dict(day=d, time=t, kind=k) for d, t, k in sorted(slots)])
 
@@ -139,6 +139,8 @@ async def settings(s):
 async def save_settings(s, data, api_error):
     if "on" in data:
         await _set_config(s, "promo_on", "1" if data["on"] else "0")
+    if "work" in data:
+        await _set_config(s, "promo_work", "1" if data["work"] else "0")
     if "lang" in data:
         if data["lang"] not in LANGS:
             raise api_error("Sprache ungültig", "Invalid language")
@@ -1026,7 +1028,9 @@ def register(app, db, admin_only, api_error):
             most = 1
         cfg = await settings(g.s)
         usage = app.promo_worker.get("usage")
-        if app.promo_worker["paused_until"]:
+        if not cfg["work"]:
+            app.promo_worker["paused"] = "off"                # the admin's switch: nothing runs, a running job waits
+        elif app.promo_worker["paused_until"]:
             app.promo_worker["paused"] = "limit_hit"          # Claude said "limit reached": until the reset
         elif limit_reached(usage, cfg["limit"]):
             app.promo_worker["paused"] = "limit"              # at the admin's limit: no new job

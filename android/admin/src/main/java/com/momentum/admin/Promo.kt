@@ -205,6 +205,7 @@ fun PromoTab(api: Api, onOpen: (Int) -> Unit, onReview: () -> Unit, onSettings: 
 @Composable
 fun PromoStatusLine(worker: PromoWorker, settings: PromoSettings, modifier: Modifier = Modifier) {
     val (text, ok) = when {
+        !settings.work -> S.t("Claude aus (Schalter)", "Claude off (switch)") to false
         !worker.online -> S.t("Worker offline", "Worker offline") to false
         !worker.claude -> S.t("Claude nicht verbunden", "Claude not connected") to false
         worker.making.size > 1 -> S.t("Claude macht ${worker.making.size} Posts", "Claude is making ${worker.making.size} posts") to true
@@ -806,6 +807,7 @@ fun PromoSettingsScreen(api: Api, onBack: () -> Unit) {
     var on by remember { mutableStateOf(false) }
     var lang by remember { mutableStateOf("en") }
     var limit by remember { mutableStateOf("80") }
+    var work by remember { mutableStateOf(true) }
     var batchDay by remember { mutableIntStateOf(6) }
     var batchTime by remember { mutableStateOf("01:00") }
     val slots = remember { mutableStateListOf<PromoSlot>() }
@@ -816,7 +818,7 @@ fun PromoSettingsScreen(api: Api, onBack: () -> Unit) {
 
     fun take(c: PromoConfig) {
         cfg = c
-        on = c.settings.on; lang = c.settings.lang; limit = c.settings.limit.toString()
+        on = c.settings.on; work = c.settings.work; lang = c.settings.lang; limit = c.settings.limit.toString()
         batchDay = c.settings.batch.day; batchTime = c.settings.batch.time
         slots.clear(); slots += c.settings.slots
     }
@@ -845,6 +847,15 @@ fun PromoSettingsScreen(api: Api, onBack: () -> Unit) {
                         if (ch.connected) S.t("verbunden", "connected") else S.t("nicht verbunden (von Hand posten)", "not connected (post by hand)"))
                 }
             }
+            SectionTitle(S.t("Claude arbeitet", "Claude works"))
+            Segments(listOf("on" to S.t("AN", "ON"), "off" to S.t("AUS", "OFF")), if (work) "on" else "off",
+                mapOf("on" to Px.Lime, "off" to Px.Orange)) { v ->
+                work = v == "on"
+                run { take(api.savePromoConfig(work = work)); PromoBus.version++ }
+            }
+            Text(S.t("Aus: der Worker nimmt nichts Neues an, ein laufender Post hält beim nächsten Schritt an und macht später dort weiter.",
+                "Off: the worker takes nothing new, a running post stops at its next step and goes on later where it stopped."),
+                style = T.small, modifier = Modifier.padding(top = 6.dp))
             SectionTitle(S.t("Claude-Limit (dein Abo)", "Claude limit (your plan)"))
             PixelCard {
                 Column {

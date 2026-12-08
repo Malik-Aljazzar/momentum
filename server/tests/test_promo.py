@@ -398,6 +398,11 @@ def test_claudes_plan_limit_pauses_the_worker(tmp_path, monkeypatch):
         r = await c.post("/api/promo-worker/next", headers=WORKER, json={
             "claude": True, "take": False, "usage": {"session": {"pct": 96, "resets_at": ""}}})
         assert (await r.get_json()) == {"job": None, "paused": "limit"}
+        # the admin's switch beats everything: nothing is handed out, a running job is told to wait
+        assert (await boss.req("put", "/api/admin/promo/settings", json={"work": False}))["settings"]["work"] is False
+        r = await c.post("/api/promo-worker/next", headers=WORKER, json={"claude": True, "take": True})
+        assert (await r.get_json()) == {"job": None, "paused": "off"}
+        assert (await boss.req("put", "/api/admin/promo/settings", json={"work": True}))["settings"]["work"] is True
         # Claude hit its limit in the middle: back into the queue, the worker waits for the reset
         r = await c.post(f"/api/promo-worker/revisions/{job['revision_id']}/requeue", headers=WORKER,
                          json={"reason": "paused: Claude's limit is reached, it goes on after the reset"})
