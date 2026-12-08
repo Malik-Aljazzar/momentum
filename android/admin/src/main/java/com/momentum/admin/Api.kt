@@ -116,7 +116,27 @@ data class PromoRevision(
     val caption: String = "", val hashtags: String = "", val topic: String = "", val look: String = "",
     val hook: String = "", val notes: String = "", val error: String = "", val media: List<PromoMedia> = emptyList(),
     val created_at: String? = null, val finished_at: String? = null, val review: PromoReview = PromoReview(),
+    /** what making it cost so far (the worker's count) */
+    val usage: PromoCost? = null,
 )
+
+/** One revision's cost: [tokens] are exact (all models, cache included); the share of the weekly limit is only
+ *  [week_pct] minus [week_start_pct] (an estimate: parallel jobs and the owner's own Claude count in it). */
+@Serializable
+data class PromoCost(
+    val tokens: Long = 0, val models: Map<String, PromoModelUsage> = emptyMap(), val steps: Map<String, Long> = emptyMap(),
+    val week_start_pct: Double? = null, val week_pct: Double? = null,
+) {
+    /** the estimated share of the weekly limit, null when unknown (no start / the week reset meanwhile) */
+    val share: Double? get() = if (week_start_pct != null && week_pct != null && week_pct >= week_start_pct) week_pct - week_start_pct else null
+}
+
+@Serializable
+data class PromoModelUsage(val input: Long = 0, val output: Long = 0, val cache_read: Long = 0, val cache_write: Long = 0)
+
+/** All revisions of a post added up. */
+@Serializable
+data class PromoPostUsage(val tokens: Long = 0, val week_pct: Double? = null)
 
 /** The reviewers' last word on a revision: [open] = still wrong after [rounds] fix rounds (the suggested revision),
  *  [minor] = smaller points that never went back to Claude. */
@@ -137,6 +157,7 @@ data class PromoPost(
     /** a revision queued or being made right now */
     val working: PromoRevision? = null,
     val failed: String = "", val revisions: List<PromoRevision> = emptyList(),
+    val usage: PromoPostUsage? = null,
 )
 
 /** An idea for a promo post ("LIFE: snooze three times"); [used_post_id] = the post the worker made from it. */

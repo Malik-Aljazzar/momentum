@@ -69,6 +69,13 @@ async def collect_alerts(s, app, quota, since, lang, now=None):
               and ((post.auto_retries or 0) >= promo.AUTO_RETRIES or post.slot_at <= now)):
             add(f"promo-failed-{rev.id}", "promo", "promo", rev.finished_at, t("Promo braucht dich", "Promo needs you"),
                 f"{what}: {rev.error}")
+    # approved, but the platforms refused it: it never just stays failed unseen (approving again makes a new alert)
+    for post in await s.scalars(select(PromoPost).where(PromoPost.status == "failed", PromoPost.revision > 0,
+                                                         PromoPost.approved_at > since)):
+        errors = [f"{k}: {v['error']}" for k, v in promo._result(post).items() if isinstance(v, dict) and v.get("error")]
+        add(f"promo-publish-{post.id}-{post.approved_at:%Y%m%d%H%M%S}", "promo", "promo", post.approved_at,
+            t("Promo: Veröffentlichen fehlgeschlagen", "Promo: publishing failed"),
+            (post.topic or f"#{post.id}") + (": " + "; ".join(errors)[:200] if errors else ""))
     waiting = await s.scalar(select(func.count()).select_from(PromoRevision).where(
         PromoRevision.status.in_(("queued", "making")))) or 0
     seen = app.promo_worker.get("seen") or app.promo_worker.setdefault("alerts_from", now)

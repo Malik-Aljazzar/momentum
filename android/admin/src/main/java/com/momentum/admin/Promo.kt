@@ -633,6 +633,8 @@ fun PromoPostScreen(api: Api, id: Int, onBack: () -> Unit) {
             }
             error?.let { Text(it, style = T.body.copy(color = Px.Orange), modifier = Modifier.padding(top = 8.dp)) }
 
+            UsageSection(p, shown)
+
             SectionTitle(S.t("Revisionen", "Revisions") + " (${p.revisions.size})")
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (r in p.revisions) RevisionRow(r, current = r.number == p.current?.number, shown = r.number == shown?.number) {
@@ -642,6 +644,43 @@ fun PromoPostScreen(api: Api, id: Int, onBack: () -> Unit) {
             if (shown?.notes?.isNotBlank() == true) {
                 SectionTitle(S.t("Notiz von Claude", "Claude's note"))
                 Text(shown.notes, style = T.small)
+            }
+        }
+    }
+}
+
+/** "1,2 Mio. Tokens · ≈ 3 % Wochenlimit": tokens exact, the share an estimate (null = unknown, left out). */
+private fun usageLine(tokens: Long, share: Double?): String {
+    val de = S.lang == "de"
+    fun num(x: Double, digits: Int) = "%.${digits}f".format(java.util.Locale.ROOT, x).let { if (de) it.replace('.', ',') else it }
+    val n = when {
+        tokens >= 1_000_000 -> num(tokens / 1e6, 1) + (if (de) " Mio." else "M")
+        tokens >= 1_000 -> "${tokens / 1_000}" + (if (de) " Tsd." else "k")
+        else -> tokens.toString()
+    }
+    val pct = share?.let { " · ≈ " + num(it, if (it < 10) 1 else 0) + " % " + S.t("Wochenlimit", "weekly limit") }
+    return "$n Tokens" + (pct ?: "")
+}
+
+/** What the post cost in Claude's plan: the total, the revision shown (per model / step - where the tokens go). */
+@Composable
+private fun UsageSection(p: PromoPost, shown: PromoRevision?) {
+    val total = p.usage
+    if (total == null || total.tokens <= 0) return
+    SectionTitle(S.t("Verbrauch", "Usage"))
+    PixelCard {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(usageLine(total.tokens, total.week_pct), style = T.bodyStrong.copy(color = Px.Cyan))
+            Text(S.t("Tokens sind exakt, der Anteil am Wochenlimit nur eine Schätzung (parallele Jobs und deine eigene Nutzung zählen mit).",
+                "Tokens are exact, the weekly-limit share is only an estimate (parallel jobs and your own use count in it)."), style = T.small)
+            val u = shown?.usage?.takeIf { it.tokens > 0 }
+            if (u != null) {
+                Text("REV ${shown.number}: " + usageLine(u.tokens, u.share), style = T.label.copy(color = Px.Text))
+                for ((model, m) in u.models.entries.sortedByDescending { it.value.run { input + output + cache_read + cache_write } }) {
+                    Text("$model: out ${m.output} · in ${m.input} · cache read ${m.cache_read} · cache write ${m.cache_write}", style = T.small)
+                }
+                if (u.steps.isNotEmpty()) Text(S.t("Schritte: ", "Steps: ") + u.steps.entries.sortedByDescending { it.value }.take(6)
+                    .joinToString(" · ") { "${it.key} ${it.value / 1000}k" }, style = T.small)
             }
         }
     }
@@ -684,6 +723,7 @@ private fun RevisionRow(r: PromoRevision, current: Boolean, shown: Boolean, onCl
             }
             if (r.feedback.isNotBlank()) Text("„${r.feedback}“", style = T.small.copy(color = Px.Text))
             if (r.topic.isNotBlank()) Text(r.topic, style = T.small)
+            r.usage?.takeIf { it.tokens > 0 }?.let { Text(usageLine(it.tokens, it.share), style = T.label) }
             if (r.error.isNotBlank()) Text(r.error, style = T.small.copy(color = Px.Orange), maxLines = 3)
         }
     }

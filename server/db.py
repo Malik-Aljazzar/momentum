@@ -594,6 +594,9 @@ class PromoRevision(Base):
     review: Mapped[str] = mapped_column(Text, default="{}")
     media: Mapped[str] = mapped_column(Text, default="[]")
     error: Mapped[str] = mapped_column(Text, default="")
+    # what making it cost, as the worker counted it (cumulative over every interruption): JSON {"tokens", "models":
+    # {model: {"input", "output", "cache_read", "cache_write"}}, "steps": {step: tokens}, "week_start_pct", "week_pct"}
+    usage: Mapped[str] = mapped_column(Text, default="{}")
     claimed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)

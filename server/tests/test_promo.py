@@ -2,11 +2,12 @@
 import io
 import json
 from datetime import datetime, timedelta, timezone
+from urllib.parse import parse_qs
 
 from sqlalchemy import select
 from werkzeug.datastructures import FileStorage
 
-from .. import promo
+from .. import promo, promo_channels
 from ..db import PromoPost, PromoRevision, utcnow
 from ..limits import SERVER_TZ
 from .test_admin import make_admin
@@ -186,7 +187,7 @@ def test_revisions_keep_the_old_ones_and_approve_now_publishes(tmp_path, monkeyp
         def __init__(self, name, fail=False):
             self.name, self.enabled, self.fail, self.sent = name, True, fail, []
 
-        async def publish(self, post, revision, files):
+        async def publish(self, ctx, post, revision, files):
             if self.fail:
                 raise RuntimeError("token expired")
             self.sent.append((post.id, revision.number, len(files)))
@@ -224,6 +225,9 @@ def test_revisions_keep_the_old_ones_and_approve_now_publishes(tmp_path, monkeyp
         ig, tt = Fake("instagram"), Fake("tiktok")
         app.promo_channels = {"instagram": ig, "tiktok": tt}
         p = (await boss.req("post", f"/api/admin/promo/{ids[0]}/approve", json={"now": True}))["post"]
+        assert p["status"] == "publishing"                              # sent by a task of its own
+        await promo.settle(app)
+        p = (await boss.req("get", f"/api/admin/promo/{ids[0]}"))["post"]
         assert p["status"] == "posted" and p["result"] == {"instagram": {"id": f"instagram-{ids[0]}"},
                                                            "tiktok": {"id": f"tiktok-{ids[0]}"}}
         assert ig.sent == [(ids[0], 2, 2)]
@@ -231,10 +235,14 @@ def test_revisions_keep_the_old_ones_and_approve_now_publishes(tmp_path, monkeyp
         # one platform failing: failed, approving again tries again
         await deliver(c, await next_job(c))
         app.promo_channels = {"instagram": Fake("instagram"), "tiktok": Fake("tiktok", fail=True)}
-        p = (await boss.req("post", f"/api/admin/promo/{ids[1]}/approve", json={"now": True}))["post"]
+        await boss.req("post", f"/api/admin/promo/{ids[1]}/approve", json={"now": True})
+        await promo.settle(app)
+        p = (await boss.req("get", f"/api/admin/promo/{ids[1]}"))["post"]
         assert p["status"] == "failed" and "token expired" in p["result"]["tiktok"]["error"]
         app.promo_channels = {"instagram": Fake("instagram"), "tiktok": Fake("tiktok")}
-        p = (await boss.req("post", f"/api/admin/promo/{ids[1]}/approve", json={"now": True}))["post"]
+        await boss.req("post", f"/api/admin/promo/{ids[1]}/approve", json={"now": True})
+        await promo.settle(app)
+        p = (await boss.req("get", f"/api/admin/promo/{ids[1]}"))["post"]
         assert p["status"] == "posted"
 
         # skipped: its queue goes
@@ -560,3 +568,260 @@ def test_ideas_are_used_once_and_winners_show_their_hook(tmp_path, monkeypatch):
         assert (await boss.req("post", f"/api/admin/promo/{ids[0]}/winner", json={"winner": False}))["post"]["winner"] is False
 
     run(tmp_path, scenario)
+
+
+def test_the_worker_reports_what_a_revision_cost(tmp_path, monkeypatch):
+    """Tokens are the worker's cumulative count (it survives requeues / the 5-hour limit); the server keeps the newest
+    one, never a smaller one, and the post page adds its revisions up."""
+    monkeypatch.setenv("PROMO_WORKER_TOKEN", TOKEN)
+
+    def usage(tokens, **extra):
+        return {"tokens": tokens, "models": {"claude-sonnet-5-5": {"input": 10, "output": 200, "cache_read": tokens - 500,
+                                                                     "cache_write": 290}},
+                "steps": {"claude": tokens}, **extra}
+
+    async def scenario(app, c):
+        boss = await admin(app, c)
+        ids = await plan_week(app)
+        job = await next_job(c)
+        rev = job["revision_id"]
+
+        async def post(path, body):
+            r = await c.post(f"/api/promo-worker/revisions/{rev}/{path}", headers=WORKER, json=body)
+            assert r.status_code == 200
+            return (await boss.req("get", f"/api/admin/promo/{ids[0]}"))["post"]
+
+        assert (await boss.req("get", f"/api/admin/promo/{ids[0]}"))["post"]["usage"] is None
+        p = await post("progress", {"text": "x", "usage": usage(1000, week_start_pct=40.0, week_pct=40.5)})
+        assert p["working"]["usage"]["tokens"] == 1000 and p["working"]["usage"]["week_start_pct"] == 40.0
+        # the 5-hour limit hit: requeued with what was counted, then resumed - the count only grows
+        p = await post("requeue", {"reason": "paused", "usage": usage(5000, week_start_pct=40.0, week_pct=41.0)})
+        assert p["working"]["usage"]["tokens"] == 5000 and p["usage"] == {"tokens": 5000, "week_pct": 1.0}
+        assert (await next_job(c))["revision_id"] == rev
+        p = await post("progress", {"text": "late", "usage": usage(2000)})          # a stale report arriving late
+        assert p["working"]["usage"]["tokens"] == 5000
+        p = await post("progress", {"text": "y", "usage": {"tokens": 7000, "week_pct": 42.0, "junk": 1,
+                                                           "models": {"m": {"output": "x", "input": -3}}}})
+        u = p["working"]["usage"]
+        assert u["tokens"] == 7000 and u["week_start_pct"] == 40.0 and u["week_pct"] == 42.0   # the start stays
+        assert u["models"] == {"m": {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}} and "junk" not in u
+        await deliver(c, job, meta={"caption": "Free.", "hashtags": [], "topic": "t", "usage": usage(9000, week_pct=43.0)})
+        p = (await boss.req("get", f"/api/admin/promo/{ids[0]}"))["post"]
+        assert p["usage"] == {"tokens": 9000, "week_pct": 3.0} and p["revisions"][0]["usage"]["steps"] == {"claude": 9000}
+
+        # a second revision: the post's total adds up; a week reset in between (end < start) = share unknown for it
+        await boss.req("post", f"/api/admin/promo/{ids[0]}/revise", json={"feedback": "again"})
+        job2 = await next_job(c)
+        r = await c.post(f"/api/promo-worker/revisions/{job2['revision_id']}/fail", headers=WORKER,
+                         json={"error": "boom", "usage": usage(1000, week_start_pct=99.0, week_pct=2.0)})
+        assert r.status_code == 200
+        p = (await boss.req("get", f"/api/admin/promo/{ids[0]}"))["post"]
+        assert p["usage"] == {"tokens": 10000, "week_pct": 3.0}
+
+    run(tmp_path, scenario)
+
+
+# ---------------------------------------------------------------- the real channels (promo_channels.py), HTTP scripted
+
+class Http:
+    """Stands in for promo_channels._http: rules (method, url part, [answers]) in order; the last answer repeats."""
+
+    def __init__(self, *rules):
+        self.rules = [(m, part, list(answers)) for m, part, answers in rules]
+        self.calls = []
+
+    async def __call__(self, method, url, data=None, headers=None, timeout=30):
+        self.calls.append((method, url, data, headers))
+        for m, part, answers in self.rules:
+            if m == method and part in url:
+                answer = answers.pop(0) if len(answers) > 1 else answers[0]
+                if isinstance(answer, Exception):
+                    raise answer
+                return 200, answer
+        raise AssertionError(f"unscripted {method} {url}")
+
+    def form(self, part):
+        return [parse_qs(c[2].decode()) for c in self.calls if c[0] == "POST" and part in c[1] and isinstance(c[2], bytes)]
+
+
+async def ready_posts(app, c):
+    """ids[0] = carousel, ids[1] = video, both with a ready revision."""
+    ids = await plan_week(app)
+    await deliver(c, await next_job(c))
+    await deliver(c, await next_job(c))
+    return ids
+
+
+async def set_platforms(boss, post_id, platforms):
+    await boss.req("put", f"/api/admin/promo/{post_id}", json={"platforms": platforms})
+
+
+async def post_state(boss, post_id):
+    return (await boss.req("get", f"/api/admin/promo/{post_id}"))["post"]
+
+
+def test_instagram_carousel_waits_for_finished_and_publishes(tmp_path, monkeypatch):
+    monkeypatch.setenv("PROMO_WORKER_TOKEN", TOKEN)
+    monkeypatch.setattr(promo_channels, "POLL_SECONDS", 0)
+    http = Http(("GET", "refresh_access_token", [{"access_token": "rotated"}]),
+                ("GET", "permalink", [{"permalink": "https://www.instagram.com/p/abc/"}]),
+                ("GET", "status_code", [{"status_code": "IN_PROGRESS"}, {"status_code": "FINISHED"}]),
+                ("POST", "media_publish", [{"id": "m1"}]),
+                ("POST", "/media", [{"id": "c1"}, {"id": "c2"}, {"id": "parent"}]))
+    monkeypatch.setattr(promo_channels, "_http", http)
+
+    async def scenario(app, c):
+        boss = await admin(app, c)
+        ids = await ready_posts(app, c)
+        await set_platforms(boss, ids[0], ["instagram"])
+        app.promo_channels = {"instagram": promo_channels.Instagram("17841", "seed-token")}
+        p = (await boss.req("post", f"/api/admin/promo/{ids[0]}/approve", json={"now": True}))["post"]
+        assert p["status"] == "publishing"
+        await promo.settle(app)
+        p = await post_state(boss, ids[0])
+        assert p["status"] == "posted" and p["result"]["instagram"] == {"id": "m1", "url": "https://www.instagram.com/p/abc/"}
+        kids = http.form("/media")
+        assert [k.get("is_carousel_item") for k in kids[:2]] == [["true"], ["true"]] and all("caption" not in k for k in kids[:2])
+        assert kids[0]["image_url"][0].startswith("https://") and kids[0]["image_url"][0].endswith(".jpg")
+        assert kids[2]["media_type"] == ["CAROUSEL"] and kids[2]["children"] == ["c1,c2"] and "Phone down" in kids[2]["caption"][0]
+        assert len([x for x in http.calls if "status_code" in x[1]]) >= 4        # c1 IN_PROGRESS -> FINISHED, c2, parent
+        assert http.form("media_publish")[0]["creation_id"] == ["parent"]
+        async with app.db.session() as s:                                         # the refreshed token is the one now
+            assert await promo._config(s, "promo_ig_token") == "rotated"
+
+    run(tmp_path, scenario)
+
+
+def test_a_published_container_is_taken_over_on_resume(tmp_path, monkeypatch):
+    monkeypatch.setenv("PROMO_WORKER_TOKEN", TOKEN)
+    http = Http(("GET", "refresh_access_token", [{"access_token": "t2"}]),
+                ("GET", "status_code", [{"status_code": "PUBLISHED"}]))
+    monkeypatch.setattr(promo_channels, "_http", http)
+
+    async def scenario(app, c):
+        boss = await admin(app, c)
+        ids = await ready_posts(app, c)
+        await set_platforms(boss, ids[0], ["instagram"])
+        app.promo_channels = {"instagram": promo_channels.Instagram("17841", "seed-token")}
+        async with app.db.session() as s:                      # the server stopped after Instagram took the post
+            post = await s.get(PromoPost, ids[0])
+            post.status, post.result = "publishing", json.dumps({"instagram": {"creation_id": "c9"}})
+            await s.commit()
+        await tick(app, utcnow())
+        await promo.settle(app)
+        p = await post_state(boss, ids[0])
+        assert p["status"] == "posted" and p["result"]["instagram"]["id"] == "c9"
+        assert not [x for x in http.calls if x[0] == "POST"]               # nothing was sent again
+
+    run(tmp_path, scenario)
+
+
+def test_tiktok_refresh_rotates_and_persists_both_tokens(tmp_path, monkeypatch):
+    monkeypatch.setenv("PROMO_WORKER_TOKEN", TOKEN)
+    monkeypatch.setattr(promo_channels, "POLL_SECONDS", 0)
+    http = Http(("POST", "oauth/token", [{"access_token": "A1", "expires_in": 86400, "refresh_token": "R2"}]),
+                ("POST", "creator_info", [{"data": {"privacy_level_options": ["SELF_ONLY"]}, "error": {"code": "ok"}}]),
+                ("POST", "video/init", [{"data": {"publish_id": "v1", "upload_url": "https://up.example/u"},
+                                         "error": {"code": "ok"}}]),
+                ("PUT", "up.example", [{}]),
+                ("POST", "status/fetch", [{"data": {"status": "PROCESSING_UPLOAD"}, "error": {"code": "ok"}},
+                                          {"data": {"status": "PUBLISH_COMPLETE", "publicaly_available_post_id": ["777"]},
+                                           "error": {"code": "ok"}}]))
+    monkeypatch.setattr(promo_channels, "_http", http)
+
+    async def scenario(app, c):
+        boss = await admin(app, c)
+        ids = await ready_posts(app, c)
+        await set_platforms(boss, ids[1], ["tiktok"])
+        app.promo_channels = {"tiktok": promo_channels.TikTok("key", "secret", "seed-refresh")}
+        await boss.req("post", f"/api/admin/promo/{ids[1]}/approve", json={"now": True})
+        await promo.settle(app)
+        p = await post_state(boss, ids[1])
+        assert p["status"] == "posted" and p["result"]["tiktok"]["id"] == "777" and "SELF_ONLY" in p["result"]["tiktok"]["note"]
+        refresh = [x for x in http.calls if "oauth/token" in x[1]][0]
+        assert parse_qs(refresh[2].decode())["refresh_token"] == ["seed-refresh"]      # the .env value was only the seed
+        async with app.db.session() as s:
+            assert await promo._config(s, "promo_tt_access") == "A1"
+            assert await promo._config(s, "promo_tt_refresh") == "R2"
+        init = json.loads([x for x in http.calls if "video/init" in x[1]][0][2])
+        assert init["post_info"]["privacy_level"] == "SELF_ONLY" and init["source_info"]["total_chunk_count"] == 1
+        put = [x for x in http.calls if x[0] == "PUT"][0]
+        size = init["source_info"]["video_size"]
+        assert put[3]["Content-Range"] == f"bytes 0-{size - 1}/{size}" and len(put[2]) == size
+        # a photo carousel isn't sent to TikTok: that platform stays for the owner's hands
+        await set_platforms(boss, ids[0], ["tiktok"])
+        p = (await boss.req("post", f"/api/admin/promo/{ids[0]}/approve", json={"now": True}))["post"]
+        assert p["status"] == "manual"
+
+    run(tmp_path, scenario)
+
+
+def test_a_publishing_post_without_saved_ids_is_never_sent_again(tmp_path, monkeypatch):
+    monkeypatch.setenv("PROMO_WORKER_TOKEN", TOKEN)
+
+    class Fake(promo.Channel):
+        name, enabled = "instagram", True
+
+        def __init__(self):
+            self.sent = []
+
+        async def publish(self, ctx, post, revision, files):
+            self.sent.append(post.id)
+            return {"id": "x"}
+
+    async def scenario(app, c):
+        boss = await admin(app, c)
+        ids = await ready_posts(app, c)
+        await set_platforms(boss, ids[0], ["instagram"])
+        fake = Fake()
+        app.promo_channels = {"instagram": fake}
+        async with app.db.session() as s:
+            (await s.get(PromoPost, ids[0])).status = "publishing"
+            await s.commit()
+        await tick(app, utcnow())
+        await promo.settle(app)
+        await tick(app, utcnow())
+        await promo.settle(app)
+        p = await post_state(boss, ids[0])
+        assert p["status"] == "failed" and "check the account" in p["result"]["instagram"]["error"]
+        assert fake.sent == []
+        # approving it again is the owner's decision: that sends
+        await boss.req("post", f"/api/admin/promo/{ids[0]}/approve", json={"now": True})
+        await promo.settle(app)
+        assert fake.sent == [ids[0]] and (await post_state(boss, ids[0]))["status"] == "posted"
+
+    run(tmp_path, scenario)
+
+
+def test_public_files_need_the_right_signature(tmp_path, monkeypatch):
+    monkeypatch.setenv("PROMO_WORKER_TOKEN", TOKEN)
+
+    async def scenario(app, c):
+        await admin(app, c)
+        ids = await ready_posts(app, c)
+        async with app.db.session() as s:
+            secret = await promo.public_secret(s)
+            slide = await promo.current_revision(s, await s.get(PromoPost, ids[0]))
+            video = await promo.current_revision(s, await s.get(PromoPost, ids[1]))
+        sig = promo.sign(secret, slide.id, 0)
+        assert (await c.get(f"/api/promo-public/{slide.id}/0/{'0' * 32}.jpg")).status_code == 404
+        assert (await c.get(f"/api/promo-public/{slide.id}/1/{sig}.jpg")).status_code == 404       # signed for slide 0
+        assert (await c.get(f"/api/promo-public/{slide.id}/0/{sig}.mp4")).status_code == 404       # a picture isn't a video
+        r = await c.get(f"/api/promo-public/{slide.id}/0/{sig}.jpg")
+        assert r.status_code == 200 and r.content_type == "image/jpeg" and (await r.get_data())[:2] == b"\xff\xd8"
+        r = await c.get(f"/api/promo-public/{slide.id}/0/{sig}.jpg", headers={"Range": "bytes=0-9"})
+        assert r.status_code == 206 and len(await r.get_data()) == 10
+        r = await c.get(f"/api/promo-public/{video.id}/0/{promo.sign(secret, video.id, 0)}.mp4", headers={"Range": "bytes=0-3"})
+        assert r.status_code == 206 and r.content_type == "video/mp4"
+
+    run(tmp_path, scenario)
+
+
+def test_slides_are_padded_into_instagrams_ratio():
+    from PIL import Image
+    for size, expect in (((1080, 1920), (1080, 1350)), ((2000, 500), (1080, 565)), ((1080, 1350), (1080, 1350))):
+        buf = io.BytesIO()
+        Image.new("RGB", size, (200, 30, 30)).save(buf, "PNG")
+        out = Image.open(io.BytesIO(promo_channels.instagram_jpeg(buf.getvalue())))
+        assert out.format == "JPEG"
+        assert abs(out.width - expect[0]) <= 1 and abs(out.height - expect[1]) <= 1, (size, out.size)

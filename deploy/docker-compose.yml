@@ -38,6 +38,15 @@ services:
       TURN_SECRET: ${TURN_SECRET:-}
       # the promo worker's key (server/promo.py; the worker runs in its own container on this network) - empty = off
       PROMO_WORKER_TOKEN: ${PROMO_WORKER_TOKEN:-}
+      # the promo posts' channels (server/promo_channels.py) - empty = that channel is off, its posts stay "manual"
+      INSTAGRAM_USER_ID: ${INSTAGRAM_USER_ID:-}
+      INSTAGRAM_TOKEN: ${INSTAGRAM_TOKEN:-}
+      TIKTOK_CLIENT_KEY: ${TIKTOK_CLIENT_KEY:-}
+      TIKTOK_CLIENT_SECRET: ${TIKTOK_CLIENT_SECRET:-}
+      TIKTOK_REFRESH_TOKEN: ${TIKTOK_REFRESH_TOKEN:-}
+      TIKTOK_AUDITED: ${TIKTOK_AUDITED:-}               # 1 = TikTok audited the app: public posts allowed
+      PUBLIC_URL: ${PUBLIC_URL:-https://momentum.mal-zeta.de}
+      PROMO_PUBLIC_SECRET: ${PROMO_PUBLIC_SECRET:-}
     volumes:
       - app-data:/data
       # the release APK offered at /app.apk (copied here on deploy)

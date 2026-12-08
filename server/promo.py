@@ -21,8 +21,13 @@
   says `paused`: a running job stops at its next step and goes back into the queue), and a job that hits the limit
   itself goes back into the queue and the worker waits for the reset (`paused_until`). The admin
   app shows both numbers, so the owner can switch the automation off to save his tokens.
-- Publish: at the slot an approved post goes to its platforms' channels (`CHANNELS`). None connected yet = "manual":
-  the admin app shares the files and marks it posted by hand.
+- Publish: at the slot an approved post goes to its platforms' channels (`promo_channels.py`: Instagram Reels / carousels,
+  TikTok videos; keys in the server's .env, empty = off). Sending runs as a task of its own with its own session
+  (`start_publish`), status "publishing"; the ids a platform gives are saved in `PromoPost.result` at once, so a
+  restart resumes (Instagram: the container's status_code) and never sends a post without saved ids a second time
+  (it fails with a hint). No channel for a platform (off, or TikTok photo carousels until the domain is verified) =
+  "manual": the admin app shares the files and marks it posted by hand. Instagram fetches the files from the signed
+  public route `/api/promo-public/<rev>/<i>/<sig>.jpg|mp4` (slides converted to JPEG there, nothing extra stored).
 
 Files live under promo/<post>/r<number>/ (served only by the admin API, with Range for the video player); revisions
 that weren't posted lose their files `PURGE_DAYS` after the post is done, the posted ones after `KEEP_DAYS`.
@@ -34,14 +39,16 @@ import json
 import logging
 import os
 import re
+import secrets
 from datetime import datetime, timedelta, timezone
 
 from quart import Response, g, jsonify, request
 from sqlalchemy import func, select
 
-from .blobs import BlobUnavailable
+from .blobs import BlobUnavailable, MemoryStore
 from .db import Config, PromoIdea, PromoPost, PromoRevision, utcnow
 from .limits import SERVER_TZ
+from .promo_channels import Channel, ChannelError, default_channels, instagram_jpeg  # noqa: F401
 
 log = logging.getLogger(__name__)
 
@@ -235,54 +242,191 @@ async def batch_due(s, now=None):
 
 # ---------------------------------------------------------------- publishing
 
-class Channel:
-    """A platform the posts go to. Connected in the next step (their APIs); until then nothing is enabled and approved
-    posts become "manual" at their slot."""
-    name = ""
-    enabled = False
+class Context:
+    """What a channel sees while it publishes one post: config rows (committed at once - rotated tokens must never be
+    lost), signed file URLs, the files, and the post's saved progress (`result` = {platform: {...}}). It has its own
+    session: the publishing task never holds a write transaction while it waits for a platform."""
 
-    async def publish(self, post, revision, files):
-        raise NotImplementedError
+    def __init__(self, s, app, post, secret, resumed=False):
+        self.s, self.app, self.post, self.secret = s, app, post, secret
+        self.lock = app.promo_lock
+        self.resumed = resumed
+        try:
+            self.result = json.loads(post.result or "{}")
+        except ValueError:
+            self.result = {}
+        if not isinstance(self.result, dict):
+            self.result = {}
+
+    @staticmethod
+    def now():
+        return utcnow()
+
+    async def config(self, key, default=""):
+        return await _config(self.s, key, default)
+
+    async def set_config(self, key, value):
+        await _set_config(self.s, key, value)
+
+    async def commit(self):
+        await self.s.commit()
+
+    def state(self, channel):
+        entry = self.result.get(channel)
+        return dict(entry) if isinstance(entry, dict) else {}
+
+    async def save(self, channel, entry):
+        """Progress of a channel (ids the platform gave), committed now."""
+        self.result[channel] = entry
+        self.post.result = json.dumps(self.result)
+        await self.s.commit()
+
+    def url(self, rev, index, ext):
+        return f"{public_url()}/api/promo-public/{rev.id}/{index}/{sign(self.secret, rev.id, index)}.{ext}"
+
+    @staticmethod
+    def caption(rev):
+        text = (rev.caption or "").strip()
+        tags = (rev.hashtags or "").strip()
+        return (text + ("\n\n" + tags if tags else ""))[:MAX_CAPTION]
+
+    async def read(self, key):
+        obj = await self.app.blobs.get(key)
+        return obj[0] if obj else None
+
+    async def size(self, key):
+        st = await self.app.blobs.stat(key)
+        return st[0] if st else None
 
 
-class Instagram(Channel):
-    name = "instagram"
+def public_url():
+    return os.environ.get("PUBLIC_URL", "https://momentum.mal-zeta.de").rstrip("/")
 
 
-class TikTok(Channel):
-    name = "tiktok"
+def sign(secret, rev_id, index):
+    return hmac.new(secret.encode(), f"{rev_id}:{index}".encode(), "sha256").hexdigest()[:32]
 
 
-def default_channels():
-    return {c.name: c for c in (Instagram(), TikTok())}
+async def public_secret(s):
+    """Signs the public file URLs: PROMO_PUBLIC_SECRET, else one random value made once and kept in the config."""
+    env = os.environ.get("PROMO_PUBLIC_SECRET", "")
+    if env:
+        return env
+    value = await _config(s, "promo_public_secret")
+    if not value:
+        value = secrets.token_hex(32)
+        await _set_config(s, "promo_public_secret", value)
+        await s.commit()
+    return value
+
+
+def _result(post):
+    try:
+        out = json.loads(post.result or "{}")
+    except ValueError:
+        return {}
+    return out if isinstance(out, dict) else {}
+
+
+def _entry_done(entry):
+    return isinstance(entry, dict) and bool(entry.get("id")) and not entry.get("error")
+
+
+def _has_progress(entry):
+    return isinstance(entry, dict) and any(entry.get(k) for k in ("creation_id", "publish_id"))
+
+
+def _live_channels(app, post):
+    wanted = [p for p in post.platforms.split(",") if p]
+    return [app.promo_channels[p] for p in wanted if p in app.promo_channels and app.promo_channels[p].enabled
+            and app.promo_channels[p].supports(post.kind)]
 
 
 async def publish(s, app, post):
-    """Sends an approved post to its platforms' connected channels; none connected = manual."""
+    """An approved post: no ready revision = failed, no channel for it = manual, else "publishing" (committed) and a
+    task of its own does the sending - the request / the loop never waits for a platform."""
     rev = await current_revision(s, post)
-    wanted = [p for p in post.platforms.split(",") if p]
-    live = [app.promo_channels[p] for p in wanted if p in app.promo_channels and app.promo_channels[p].enabled]
     if rev is None:
         post.status = "failed"
         post.result = json.dumps({"error": "no ready revision"})
         return
-    if not live:
+    if not _live_channels(app, post):
         post.status = "manual"
         return
     post.status = "publishing"
     await s.commit()
-    result, ok = {}, True
-    for ch in live:
+    start_publish(app, post.id)
+
+
+def start_publish(app, post_id, resumed=False):
+    if post_id in app.promo_tasks:
+        return
+    task = asyncio.get_running_loop().create_task(_publish_task(app, post_id, resumed))
+    app.promo_tasks[post_id] = task
+    task.add_done_callback(lambda _t, i=post_id: app.promo_tasks.pop(i, None))
+
+
+async def settle(app):
+    """Waits for the running publishing tasks (tests)."""
+    while app.promo_tasks:
+        await asyncio.gather(*list(app.promo_tasks.values()), return_exceptions=True)
+
+
+async def _publish_task(app, post_id, resumed):
+    try:
+        async with app.db.session() as s:
+            post = await s.get(PromoPost, post_id)
+            if post is not None and post.status == "publishing":
+                await publish_now(s, app, post, resumed)
+    except asyncio.CancelledError:
+        raise                                       # shutdown: stays "publishing", the next start resumes it
+    except Exception as e:                          # noqa: BLE001
+        log.exception("publishing promo post %s crashed", post_id)
+        async with app.db.session() as s:
+            post = await s.get(PromoPost, post_id)
+            if post is not None and post.status == "publishing":
+                post.status = "failed"
+                post.result = json.dumps({**json.loads(post.result or "{}"), "error": f"{type(e).__name__}: {e}"[:300]})
+                await s.commit()
+
+
+async def publish_now(s, app, post, resumed=False):
+    """Sends a "publishing" post to its channels, one after the other. A channel already done is skipped; the ids a
+    platform gave are saved at once; after a restart (`resumed`) a channel without any saved id is NOT sent again."""
+    rev = await current_revision(s, post)
+    ctx = Context(s, app, post, await public_secret(s), resumed)
+    files = json.loads(rev.media) if rev is not None else []
+    ok = rev is not None
+    for ch in _live_channels(app, post):
+        entry = ctx.state(ch.name)
+        if _entry_done(entry):
+            continue
+        entry.pop("error", None)
+        if resumed and not _has_progress(entry):
+            await ctx.save(ch.name, {"error": "interrupted by a restart before the platform answered - check the "
+                                              "account, then approve again"})
+            ok = False
+            continue
         try:
-            result[ch.name] = await ch.publish(post, rev, json.loads(rev.media))
+            await ctx.save(ch.name, entry)
+            done = await ch.publish(ctx, post, rev, files)
+            await ctx.save(ch.name, done)
         except Exception as e:                        # noqa: BLE001 - one platform failing doesn't stop the other
             log.exception("publishing promo post %s to %s failed", post.id, ch.name)
-            result[ch.name] = {"error": f"{type(e).__name__}: {e}"[:300]}
             ok = False
-    post.result = json.dumps(result)
-    post.status = "posted" if ok else "failed"
+            await ctx.save(ch.name, {**ctx.state(ch.name), "error": f"{type(e).__name__}: {e}"[:300]})
     if ok:
-        post.posted_at = utcnow()
+        later = [p for p in post.platforms.split(",") if p and not _entry_done(ctx.state(p))]
+        for p in later:                               # a platform without a channel (or for photos): by hand
+            ctx.result[p] = {"manual": True}
+        post.result = json.dumps(ctx.result)
+        post.status = "manual" if later else "posted"
+        if not later:
+            post.posted_at = utcnow()
+    else:
+        post.result = json.dumps(ctx.result)
+        post.status = "failed"
+    await s.commit()
 
 
 # ---------------------------------------------------------------- the loop
@@ -305,6 +449,7 @@ async def new_revision(s, post, feedback=""):
     s.add(PromoRevision(post_id=post.id, number=last + 1, feedback=feedback))
     post.status = "making"
     post.approved_at, post.approved_by = None, ""
+    post.result = "{}"                                   # what an earlier revision sent doesn't count for this one
 
 
 async def tick(s, app, now=None):
@@ -333,7 +478,11 @@ async def tick(s, app, now=None):
         post.retried = True
         await new_revision(s, post, "")
     await s.commit()
-    for post in await s.scalars(select(PromoPost).where(PromoPost.status == "approved", PromoPost.slot_at <= now)):
+    # publishing when the server stopped: pick it up again (tasks that are running are not touched)
+    for post in list(await s.scalars(select(PromoPost).where(PromoPost.status == "publishing"))):
+        if post.id not in app.promo_tasks:
+            start_publish(app, post.id, resumed=True)
+    for post in list(await s.scalars(select(PromoPost).where(PromoPost.status == "approved", PromoPost.slot_at <= now))):
         await publish(s, app, post)
         await s.commit()
     await purge(s, app.blobs, now)
@@ -400,8 +549,22 @@ def revision_json(rev, base="/api/admin/promo/media"):
     return dict(id=rev.id, number=rev.number, status=rev.status, feedback=rev.feedback, progress=rev.progress,
                 caption=rev.caption, hashtags=rev.hashtags, topic=rev.topic, look=rev.look, hook=rev.hook, notes=rev.notes,
                 review=json.loads(rev.review or "{}"), error=rev.error, media=media_json(rev, base),
+                usage=json.loads(rev.usage or "{}") or None,
                 created_at=iso(rev.created_at),
                 finished_at=iso(rev.finished_at))
+
+
+def post_usage(revs):
+    """What all revisions of a post cost: tokens (exact) and the weekly-limit share (an estimate: each revision's
+    weekly % at its end minus at its start - jobs running side by side and the owner's own Claude count in it)."""
+    tokens, pct, known = 0, 0.0, False
+    for r in revs:
+        u = json.loads(r.usage or "{}")
+        tokens += u.get("tokens", 0)
+        a, b = u.get("week_start_pct"), u.get("week_pct")
+        if a is not None and b is not None and b >= a:          # lower = the week reset meanwhile: unknown
+            pct, known = pct + (b - a), True
+    return dict(tokens=tokens, week_pct=round(pct, 1) if known else None) if tokens else None
 
 
 async def post_json(s, post, revisions=False):
@@ -416,7 +579,8 @@ async def post_json(s, post, revisions=False):
                result=json.loads(post.result or "{}"), revisions_count=len(revs),
                current=revision_json(current) if current else None,
                working=revision_json(working) if working else None,
-               failed=revs[0].error if revs and revs[0].status == "failed" else "")
+               failed=revs[0].error if revs and revs[0].status == "failed" else "",
+               usage=post_usage(revs))
     if revisions:
         out["revisions"] = [revision_json(r) for r in revs]
     return out
@@ -440,6 +604,44 @@ def clean_usage(value):
         if isinstance(x, dict) and isinstance(x.get("pct"), (int, float)):
             out[k] = dict(pct=round(float(x["pct"]), 1), resets_at=str(x.get("resets_at") or "")[:40])
     return out or None
+
+
+def clean_work_usage(value):
+    """The worker's count of what a revision cost so far (cumulative): {"tokens", "models": {model: {"input", "output",
+    "cache_read", "cache_write"}}, "steps": {step: tokens}, "week_start_pct", "week_pct"} - anything else dropped."""
+    if not isinstance(value, dict):
+        return {}
+
+    def whole(x):
+        try:
+            return max(int(x), 0)
+        except (TypeError, ValueError):
+            return 0
+
+    out = {"tokens": whole(value.get("tokens"))}
+    models = {}
+    for name, m in list((value.get("models") or {}).items() if isinstance(value.get("models"), dict) else [])[:12]:
+        if isinstance(m, dict):
+            models[str(name)[:60]] = {k: whole(m.get(k)) for k in ("input", "output", "cache_read", "cache_write")}
+    out["models"] = models
+    steps = value.get("steps") if isinstance(value.get("steps"), dict) else {}
+    out["steps"] = {str(k)[:40]: whole(v) for k, v in list(steps.items())[:40]}
+    for k in ("week_start_pct", "week_pct"):
+        if isinstance(value.get(k), (int, float)) and not isinstance(value.get(k), bool):
+            out[k] = round(float(value[k]), 1)
+    return out
+
+
+def apply_work_usage(rev, value):
+    """Keep the worker's newest count - never a smaller one (a stale report arriving late, a restarted folder)."""
+    new = clean_work_usage(value)
+    if not new.get("tokens"):
+        return
+    old = json.loads(rev.usage or "{}")
+    if new["tokens"] >= old.get("tokens", 0):
+        if "week_start_pct" not in new and "week_start_pct" in old:
+            new["week_start_pct"] = old["week_start_pct"]
+        rev.usage = json.dumps(new)
 
 
 def clean_review(value):
@@ -507,6 +709,8 @@ async def serve(blobs, key, content_type=None):
 def register(app, db, admin_only, api_error):
     app.promo_worker = {}
     app.promo_wake = asyncio.Event()
+    app.promo_tasks = {}                                 # post id -> its running publishing task
+    app.promo_lock = asyncio.Lock()                      # token refreshes of the platforms take turns
     if not hasattr(app, "promo_channels"):
         app.promo_channels = default_channels()
     worker_token = os.environ.get("PROMO_WORKER_TOKEN", "")
@@ -557,7 +761,7 @@ def register(app, db, admin_only, api_error):
         if data.get("now"):
             post.slot_at = utcnow()
         post.status, post.approved_at, post.approved_by = "approved", utcnow(), g.user.username
-        post.result = "{}"
+        post.result = json.dumps({k: v for k, v in _result(post).items() if isinstance(v, dict) and not v.get("manual")})
         if post.slot_at <= utcnow():
             await publish(g.s, app, post)
         return jsonify(post=await post_json(g.s, post, revisions=True))
@@ -723,6 +927,37 @@ def register(app, db, admin_only, api_error):
         key = m.get("thumb") if request.args.get("thumb") and m.get("thumb") else m["key"]
         return await serve(app.blobs, key)
 
+    @app.get("/api/promo-public/<int:rev_id>/<int:index>/<sig>.<ext>")
+    async def promo_public_media(rev_id, index, sig, ext):
+        """A file of a revision for the platforms to fetch (Instagram wants a URL): signed with HMAC over "rev:i", any
+        other signature is a plain 404. Slides become JPEG here, per request - nothing extra goes into the store."""
+        async with db.session() as s:
+            secret = await public_secret(s)
+            if not hmac.compare_digest(sig, sign(secret, rev_id, index)) or ext not in ("jpg", "mp4"):
+                return Response(status=404)
+            rev = await s.get(PromoRevision, rev_id)
+        media = json.loads(rev.media or "[]") if rev else []
+        if not 0 <= index < len(media):
+            return Response(status=404)
+        m = media[index]
+        if ext == "mp4":
+            return await serve(app.blobs, m["key"], "video/mp4") if m.get("kind") == "video" else Response(status=404)
+        if m.get("kind", "image") != "image":
+            return Response(status=404)
+        try:
+            obj = await app.blobs.get(m["key"])
+        except BlobUnavailable:
+            return Response(status=503)
+        if obj is None:
+            return Response(status=404)
+        try:
+            jpg = await asyncio.to_thread(instagram_jpeg, obj[0])
+        except Exception:                                # noqa: BLE001 - not a picture
+            return Response(status=404)
+        memory = MemoryStore()
+        await memory.put("jpg", jpg, "image/jpeg")
+        return await serve(memory, "jpg", "image/jpeg")
+
     @app.get("/api/admin/promo/settings")
     @admin_only
     async def admin_promo_settings():
@@ -835,7 +1070,9 @@ def register(app, db, admin_only, api_error):
     @worker_only
     async def worker_progress(rev_id):
         rev = await get_revision(rev_id)
-        rev.progress = str((await request.get_json(force=True, silent=True) or {}).get("text", ""))[:200]
+        data = await request.get_json(force=True, silent=True) or {}
+        rev.progress = str(data.get("text", ""))[:200]
+        apply_work_usage(rev, data.get("usage"))
         app.promo_worker["seen"] = utcnow()
         return jsonify(ok=True)
 
@@ -845,7 +1082,9 @@ def register(app, db, admin_only, api_error):
         """{"reason"}: the worker stopped this job without it being anyone's fault (the server ran short of memory /
         CPU): back into the queue, nothing failed."""
         rev = await get_revision(rev_id)
-        reason = str((await request.get_json(force=True, silent=True) or {}).get("reason", ""))[:200]
+        data = await request.get_json(force=True, silent=True) or {}
+        reason = str(data.get("reason", ""))[:200]
+        apply_work_usage(rev, data.get("usage"))
         rev.status, rev.claimed_at, rev.progress = "queued", None, reason
         app.promo_worker["busy"] = None
         return jsonify(ok=True)
@@ -866,7 +1105,9 @@ def register(app, db, admin_only, api_error):
     async def worker_fail(rev_id):
         rev = await get_revision(rev_id)
         rev.status, rev.finished_at = "failed", utcnow()
-        rev.error = str((await request.get_json(force=True, silent=True) or {}).get("error", "") or "failed")[:2000]
+        data = await request.get_json(force=True, silent=True) or {}
+        rev.error = str(data.get("error", "") or "failed")[:2000]
+        apply_work_usage(rev, data.get("usage"))
         await _after_failure(g.s, rev)
         app.promo_worker["busy"] = None
         return jsonify(ok=True)
@@ -923,6 +1164,7 @@ def register(app, db, admin_only, api_error):
         rev.hook = str(meta.get("hook") or "")[:200]
         rev.notes = str(meta.get("notes") or "")[:2000]
         rev.review = json.dumps(clean_review(meta.get("review")))
+        apply_work_usage(rev, meta.get("usage"))
         try:
             idea = await g.s.get(PromoIdea, int(meta["idea"])) if meta.get("idea") is not None else None
         except (TypeError, ValueError):

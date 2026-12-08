@@ -558,8 +558,16 @@ pictures, storage >= 85 % or the disk near its reserve) every 15 min with WorkMa
 the admin package) and shows each alert once; a new kind of admin event = a block in `collect_alerts`.
 The admin app's tab "PROMO" plays / slides them, approves (slot or now), asks for revisions (one tap takes the
 reviewers' suggestion), edits captions, retries a failed latest revision (`/retry`). Channels
-(`promo.default_channels`: Instagram / TikTok) aren't connected yet: approved posts become "manual" at their slot (shared from
-the admin app by hand). Files under `promo/` (admin API only, category "promo").
+(`server/promo_channels.py`; keys in the server's `.env`, empty = that channel off): Instagram (API with Instagram Login:
+Reels / carousels, the files fetched from the signed public route `/api/promo-public/<rev>/<i>/<sig>.jpg|mp4`, slides
+padded to JPEG there) and TikTok (Content Posting API, videos only; photo carousels stay "manual" until the domain is
+verified at TikTok; without an audit TikTok only allows SELF_ONLY). `INSTAGRAM_USER_ID`, `INSTAGRAM_TOKEN`,
+`TIKTOK_CLIENT_KEY`, `TIKTOK_CLIENT_SECRET`, `TIKTOK_REFRESH_TOKEN`, optional `PUBLIC_URL`, `PROMO_PUBLIC_SECRET`; the
+tokens are only seeds - rotated ones live in Config `promo_ig_*` / `promo_tt_*` and win. Publishing is a task of its
+own (`promo.start_publish`, status "publishing"); platform ids go into `PromoPost.result` at once, a restart resumes
+(Instagram: container `status_code`) and a "publishing" post without saved ids FAILS instead of being sent again.
+A platform without a channel = "manual" (shared from the admin app by hand). Files under `promo/` (admin API only,
+category "promo").
 
 ## Shared decays (`server/decays.py`, clients: `ui/Decays.kt`, `web/src/screens/Decays.tsx`)
 
