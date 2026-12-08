@@ -109,6 +109,8 @@ data class UserInfo(
     @SerialName("email_confirm") val emailConfirm: EmailConfirm? = null,
     /** the Larper election is running (server/nine.py): the profile points to it, it gets its own tab */
     val election: Boolean = false,
+    /** the user has already voted in the current election (should hide the election card) */
+    @SerialName("election_has_voted") val electionHasVoted: Boolean = false,
     val private: Boolean = false,
     /** banner behind the current vehicle */
     val banner: String? = null,
