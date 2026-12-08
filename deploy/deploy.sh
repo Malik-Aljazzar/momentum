@@ -35,7 +35,9 @@ if [ "$APK" = 1 ]; then
     scp -q android/app/build/outputs/apk/release/app-release.apk     android/app/build/outputs/apk/release/output-metadata.json "$HOST:$DIR/apk/"
 fi
 if [ "$ADMIN" = 1 ]; then
-    scp -q android/admin/build/outputs/apk/release/admin-release.apk "$HOST:$DIR/apk-admin/"
+    # + its version: admin apps older than this get only their update screen (app.py require_current_admin_app)
+    scp -q android/admin/build/outputs/apk/release/admin-release.apk \
+        android/admin/build/outputs/apk/release/output-metadata.json "$HOST:$DIR/apk-admin/"
 fi
 ssh "$HOST" bash -s <<REMOTE
 set -euo pipefail

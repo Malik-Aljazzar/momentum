@@ -68,14 +68,21 @@ def latest_app():
     release build here (local dev without APK): nobody is blocked.
     """
     for apk in APKS:
-        meta = apk.parent / "output-metadata.json"
-        if apk.exists() and meta.exists():
-            try:
-                el = json.loads(meta.read_text(encoding="utf-8"))["elements"][0]
-                return dict(version_code=int(el["versionCode"]), version_name=el.get("versionName", ""))
-            except (OSError, ValueError, KeyError, IndexError):
-                return None
+        if apk.exists() and (apk.parent / "output-metadata.json").exists():
+            return apk_version(apk)
     return None
+
+
+def apk_version(apk):
+    """versionCode / versionName of a built APK from the output-metadata.json Gradle writes next to it; None without."""
+    meta = apk.parent / "output-metadata.json"
+    if not (apk.exists() and meta.exists()):
+        return None
+    try:
+        el = json.loads(meta.read_text(encoding="utf-8"))["elements"][0]
+        return dict(version_code=int(el["versionCode"]), version_name=el.get("versionName", ""))
+    except (OSError, ValueError, KeyError, IndexError):
+        return None
 
 
 DEFAULT_DB = f"sqlite+aiosqlite:///{(Path(__file__).parent / 'momentum.db').as_posix()}"
@@ -318,6 +325,21 @@ def create_app(db_url=None, blobs=None, push_enabled=None, e2e_default=None, goo
             lang = request.accept_languages.best_match(["en", "de"]) or "en"
             msg = {"de": "Bitte aktualisiere die App", "en": "Please update the app"}[lang]
             return jsonify(error=msg, update_required=True, update_url="/"), 426
+        return None
+
+    @app.before_request
+    async def require_current_admin_app():
+        """The admin app sends its versionCode (X-Admin-Version): older than the APK at /admin.apk = every admin call
+        (the login too) gets 426 and the app shows only its update screen. No header (curl, tests) or no version known
+        (output-metadata.json missing next to the APK) = no gate."""
+        sent = request.headers.get("X-Admin-Version", "")
+        if not request.path.startswith("/api/admin/") or not sent.isdigit():
+            return None
+        latest = apk_version(ADMIN_APK)
+        if latest and int(sent) < latest["version_code"]:
+            lang = request.accept_languages.best_match(["en", "de"]) or "de"
+            msg = {"de": "Neue Admin-App: bitte aktualisieren", "en": "New admin app: please update"}[lang]
+            return jsonify(error=msg, update="/admin.apk", version=latest["version_code"]), 426
         return None
 
     # writes that never free space; deleting, logging in/out and the admin app keep working when it's full

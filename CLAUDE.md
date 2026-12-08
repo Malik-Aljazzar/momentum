@@ -394,6 +394,9 @@ Fix in both clients, deploy, then mark done.
 
 `android/admin` talks to `/api/admin/*`; access needs `User.admin` (`python -m server.admin grant <username>`,
 which prints the authenticator key once; `totp-reset` makes a new one, `revoke` ends admin access).
+Update gate (2026-12-08): the admin app sends `X-Admin-Version` (its versionCode); older than the `output-metadata.json`
+next to the served `/admin.apk` (deploy.sh --admin uploads both) = every `/api/admin/*` call answers 426 and the app
+shows only its update screen (`UpdateGate` / `UpdateScreen` in `admin/Update.kt`; app.py `require_current_admin_app`).
 
 Sessions (`AuthToken.scope`): "app" = game, ends after 180 days unused; "admin" = only `/api/admin/*`,
 from `/api/admin/login` (password + TOTP code, each code works once), ends after 30 days. Neither works
@@ -546,6 +549,11 @@ makes, Opus advises as a subagent and does the 3 reviews; renders take turns via
 Claude session instead of starting over, reviews in one message with the images (no tools), fixes only blockers, and
 delivers a post still not clean after 3 fix rounds with the open points (`PromoRevision.review` {open, minor, rounds},
 report #75) instead of failing it; every `/next` answer says `paused` (a running job stops at its next step).
+A failed revision tries again by itself (`promo.AUTO_RETRIES` = 2, 20 min apart, the job's `last_error` tells the
+worker why) - owner's call 2026-12-08: it must never just stop unseen. The admin app polls `/api/admin/alerts`
+(`adminapi.collect_alerts`: promo ready / failed for good / worker silent, new reports, content reports, covered
+pictures, storage >= 85 % or the disk near its reserve) every 15 min with WorkManager (`admin/Alerts.kt`, no FCM for
+the admin package) and shows each alert once; a new kind of admin event = a block in `collect_alerts`.
 The admin app's tab "PROMO" plays / slides them, approves (slot or now), asks for revisions (one tap takes the
 reviewers' suggestion), edits captions, retries a failed latest revision (`/retry`). Channels
 (`promo.default_channels`: Instagram / TikTok) aren't connected yet: approved posts become "manual" at their slot (shared from

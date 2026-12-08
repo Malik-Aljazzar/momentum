@@ -64,4 +64,5 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("io.coil-kt.coil3:coil-compose:3.0.4")
     implementation("io.coil-kt.coil3:coil-network-okhttp:3.0.4")
+    implementation("androidx.work:work-runtime-ktx:2.9.1")        // the alerts check every 15 minutes (Alerts.kt)
 }

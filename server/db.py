@@ -568,6 +568,7 @@ class PromoPost(Base):
     posted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     result: Mapped[str] = mapped_column(Text, default="{}")       # JSON {platform: {"id", "url"} | {"error"}}
     retried: Mapped[bool] = mapped_column(Boolean, default=False)  # the automatic second try before the slot
+    auto_retries: Mapped[int] = mapped_column(Integer, default=0)  # failed revisions tried again by themselves
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 

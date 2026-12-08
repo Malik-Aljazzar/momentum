@@ -1,11 +1,17 @@
 package com.momentum.admin
 
+import android.Manifest
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,6 +33,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -54,35 +61,66 @@ sealed interface Screen {
 }
 
 class MainActivity : ComponentActivity() {
+    /** the tab a tapped notification asks for (Alerts.kt), taken by AdminApp */
+    private val openTab = mutableStateOf<Int?>(null)
+    private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val prefs = getSharedPreferences("admin", Context.MODE_PRIVATE)
         val api = Api(prefs.getString("server", null) ?: BuildConfig.DEFAULT_SERVER, prefs.getString("token", null))
+        Alerts.setup(this)
+        if (api.token != null) askForNotifications()
+        openTab.value = Alerts.tabIndex(intent?.getStringExtra(Alerts.EXTRA_TAB))
         setContent {
             // images come from the admin API: Coil sends the admin session along
             setSingletonImageLoaderFactory { ctx ->
                 ImageLoader.Builder(ctx).components { add(OkHttpNetworkFetcherFactory(callFactory = { api.imageClient })) }.build()
             }
             MaterialTheme(colorScheme = darkColorScheme(background = Px.Bg, surface = Px.Card, primary = Px.Text)) {
-                AdminApp(api) { server, token ->
+                AdminApp(api, openTab.value, onTabOpened = { openTab.value = null }) { server, token ->
                     prefs.edit().putString("server", server).putString("token", token).apply()
+                    if (token != null) {                 // logged in: alerts from now on
+                        askForNotifications()
+                        Alerts.checkSoon(this)
+                    }
                 }
             }
         }
     }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        Alerts.tabIndex(intent.getStringExtra(Alerts.EXTRA_TAB))?.let { openTab.value = it }
+    }
+
+    private fun askForNotifications() {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+            askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
 }
 
 @Composable
-fun AdminApp(api: Api, save: (String, String?) -> Unit) {
+fun AdminApp(api: Api, requestedTab: Int? = null, onTabOpened: () -> Unit = {}, save: (String, String?) -> Unit) {
     var loggedIn by remember { mutableStateOf(api.token != null) }
     var tab by remember { mutableIntStateOf(0) }
     var stack by remember { mutableStateOf(listOf<Screen>(Screen.Tabs)) }
     val scope = rememberCoroutineScope()
     fun open(s: Screen) { stack = stack + s }
     fun back() { stack = stack.dropLast(1) }
+    // a tapped notification: straight to its tab
+    LaunchedEffect(requestedTab) {
+        requestedTab?.let { tab = it; stack = listOf(Screen.Tabs); onTabOpened() }
+    }
 
     Box(Modifier.fillMaxSize().background(Px.Bg).statusBarsPadding().navigationBarsPadding().imePadding()) {
+        // a newer admin app is on the server: nothing else until it's installed (Update.kt)
+        if (UpdateGate.required) {
+            UpdateScreen(api)
+            return@Box
+        }
         if (!loggedIn) {
             Login(api) { save(api.baseUrl, api.token); loggedIn = true }
             return@Box

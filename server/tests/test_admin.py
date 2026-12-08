@@ -172,3 +172,38 @@ def test_the_cli_sets_a_reports_task(tmp_path, monkeypatch, capsys):
     asyncio.run(main(["reports", "todo"]))
     out = capsys.readouterr().out
     assert "#1 [bug] todo" in out and "NOTE: Keep the emoji picker open after a pick" in out
+
+
+def test_old_admin_apps_get_only_the_update_screen(tmp_path, monkeypatch):
+    """An admin app older than the APK at /admin.apk (X-Admin-Version below its versionCode): every admin call, the
+    login too, answers 426 - the app then shows nothing but its update screen."""
+    import json
+    from .. import app as app_module
+    apk_dir = tmp_path / "apk-admin"
+    apk_dir.mkdir()
+    (apk_dir / "admin-release.apk").write_bytes(b"PK")
+    (apk_dir / "output-metadata.json").write_text(json.dumps({"elements": [{"versionCode": 500, "versionName": "0.1.x"}]}))
+    monkeypatch.setattr(app_module, "ADMIN_APK", apk_dir / "admin-release.apk")
+
+    async def scenario(app, c):
+        ann = await user(c, "ann")
+        boss = await make_admin(app, c, await user(c, "boss"))
+        await boss.req("get", "/api/admin/me")                  # no header (curl, admin apps before the gate): no gate
+        for version, status in (("499", 426), ("500", 200), ("501", 200)):
+            r = await c.get("/api/admin/me", headers={**boss.h, "X-Admin-Version": version})
+            assert r.status_code == status, version
+        r = await c.get("/api/admin/alerts", headers={**boss.h, "X-Admin-Version": "1", "Accept-Language": "de"})
+        assert r.status_code == 426
+        assert await r.get_json() == {"error": "Neue Admin-App: bitte aktualisieren", "update": "/admin.apk", "version": 500}
+        r = await c.post("/api/admin/login", json={"login": "boss", "password": "secret1", "code": "000000"},
+                         headers={"X-Admin-Version": "1", "Accept-Language": "en"})
+        assert r.status_code == 426 and (await r.get_json())["error"] == "New admin app: please update"
+        # the game's API doesn't care about the admin app's header
+        r = await c.get("/api/state", headers={**ann.h, "X-Admin-Version": "1"})
+        assert r.status_code == 200
+        # no version known next to the APK: nobody is blocked
+        (apk_dir / "output-metadata.json").unlink()
+        r = await c.get("/api/admin/me", headers={**boss.h, "X-Admin-Version": "1"})
+        assert r.status_code == 200
+
+    run(tmp_path, scenario)

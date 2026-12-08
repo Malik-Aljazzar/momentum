@@ -1,25 +1,31 @@
 """API of the admin app (android/admin): reports with their status, server statistics, storage and its limit,
 the content filter's review list, the players' content reports (server/contentreports.py), the promo posts
-(server/promo.py).
+(server/promo.py), and the alerts the admin app turns into notifications (`collect_alerts`).
 
 Only accounts with `User.admin` (python -m server.admin grant <username>) get in, through their own login
 (password + a code from an authenticator app) and their own sessions (scope "admin", 30 days). Game
 sessions don't work here and admin sessions don't work in the game.
 """
 import functools
-from datetime import timedelta
+import json
+from datetime import datetime, timedelta, timezone
 
 from quart import Response, g, jsonify, request
 from sqlalchemy import delete, func, select
 
 from . import security, storage
 from .blobs import BlobUnavailable
-from .db import (AuthToken, Challenge, Conversation, Media, Message, Post, Report, Rule, Story, User, UserActivity,
-                 utcnow)
+from .db import (AuthToken, Challenge, ContentReport, Conversation, Media, Message, Post, PromoPost, PromoRevision,
+                 Report, Rule, Story, User, UserActivity, utcnow)
 from .posts import page_args
 
 STATUSES = ("new", "todo", "done")
 REVIEWS = ("waiting", "ok", "keep")        # flagged media (server/moderation.py)
+ALERT_STORAGE = (95, 85)                   # % of the storage limit that raise an alert (once a day, the highest)
+ALERT_HEADROOM = 2 * 1024 ** 3             # bytes left before the disk's reserve: less = an alert once a day
+ALERT_WORKER_SILENT = timedelta(minutes=15)    # the promo worker unheard this long while posts wait
+ALERT_SINCE_MAX = timedelta(days=7)
+ALERTS_MAX = 30
 
 
 def iso(dt):
@@ -31,6 +37,77 @@ def report_json(r, github=None):
                 platform=r.platform, device=r.device, app_version=r.app_version, created_at=iso(r.created_at),
                 status_at=iso(r.status_at), images=[f"/{k}" for k in filter(None, r.media_keys.split("\n"))],
                 issue=github.issue_url(r) if github else None)      # the issue in the public repo (server/github.py)
+
+
+async def collect_alerts(s, app, quota, since, lang, now=None):
+    """What an admin should hear about since `since`, newest first: a promo post ready to review or failed for good
+    (no automatic retry left), the promo worker silent while posts wait, new bug reports / content reports / covered
+    pictures, the storage limit or the disk running full. Ids are stable (the app shows each once); the conditions
+    (worker silent, storage) get one id per outage / day."""
+    from . import promo
+    now = now or utcnow()
+    out = []
+
+    def t(de, en):
+        return de if lang == "de" else en
+
+    def add(key, kind, tab, at, title, text=""):
+        out.append(dict(id=key, kind=kind, tab=tab, at=iso(at), title=title, text=text.strip()[:300]))
+
+    rows = (await s.execute(
+        select(PromoRevision, PromoPost).join(PromoPost, PromoPost.id == PromoRevision.post_id)
+        .where(PromoRevision.finished_at > since, PromoRevision.status.in_(("ready", "failed"))))).all()
+    latest = dict((await s.execute(select(PromoRevision.post_id, func.max(PromoRevision.number)).where(
+        PromoRevision.post_id.in_({post.id for _, post in rows})).group_by(PromoRevision.post_id))).all())
+    for rev, post in rows:
+        what = rev.topic or post.topic or t(f"Post #{post.id}", f"post #{post.id}")
+        if rev.status == "ready":
+            n = len(json.loads(rev.review or "{}").get("open") or [])
+            add(f"promo-ready-{rev.id}", "promo", "promo", rev.finished_at, t("Promo: bereit zum Prüfen", "Promo: ready to review"),
+                what + (t(f" · {n} Punkt(e) der Prüfer offen", f" · {n} reviewer point(s) open") if n else ""))
+        elif (rev.error != "skipped" and rev.number == latest.get(post.id)        # nothing tried after it
+              and ((post.auto_retries or 0) >= promo.AUTO_RETRIES or post.slot_at <= now)):
+            add(f"promo-failed-{rev.id}", "promo", "promo", rev.finished_at, t("Promo braucht dich", "Promo needs you"),
+                f"{what}: {rev.error}")
+    waiting = await s.scalar(select(func.count()).select_from(PromoRevision).where(
+        PromoRevision.status.in_(("queued", "making")))) or 0
+    seen = app.promo_worker.get("seen") or app.promo_worker.setdefault("alerts_from", now)
+    if waiting and now - seen > ALERT_WORKER_SILENT:
+        add(f"promo-silent-{seen:%Y%m%d%H%M}", "promo", "promo", now,
+            t("Promo-Worker antwortet nicht", "Promo worker not answering"),
+            t(f"{waiting} Post(s) warten, zuletzt gehört {seen:%d.%m. %H:%M} UTC.",
+              f"{waiting} post(s) waiting, last heard {seen:%d.%m. %H:%M} UTC."))
+
+    for r in await s.scalars(select(Report).where(Report.created_at > since).order_by(Report.id.desc()).limit(ALERTS_MAX)):
+        add(f"report-{r.id}", "reports", "reports", r.created_at,
+            t(f"Neuer Bug-Report #{r.id}", f"New bug report #{r.id}") if r.kind == "bug"
+            else t(f"Neuer Wunsch #{r.id}", f"New feature request #{r.id}"), f"{r.username}: {r.text}")
+    for c in await s.scalars(select(ContentReport).where(ContentReport.created_at > since)
+                             .order_by(ContentReport.id.desc()).limit(ALERTS_MAX)):
+        add(f"content-{c.id}", "content", "content", c.created_at, t("Neue Meldung", "New content report"),
+            f"{c.target_kind} · {c.reason} · {c.owner_name}" + (f": {c.text}" if c.text else ""))
+    flagged = (await s.execute(select(func.count(), func.max(Media.id), func.max(Media.created_at)).where(
+        Media.cover_key.is_not(None), Media.review == "", Media.created_at > since))).one()
+    if flagged[0]:
+        add(f"flagged-{flagged[1]}", "flagged", "review", flagged[2],
+            t(f"{flagged[0]} Bild(er) zu prüfen", f"{flagged[0]} picture(s) to check"),
+            t("Der Inhaltsfilter hat sie abgedeckt.", "The content filter covered them."))
+
+    try:
+        used, limit = quota.db_bytes() + await quota.store.total(), quota.limit()
+    except BlobUnavailable:
+        used, limit = 0, 0
+    pct = used * 100 / limit if limit else 0
+    level = next((x for x in ALERT_STORAGE if pct >= x), None)
+    if level:
+        add(f"storage-{level}-{now:%Y%m%d}", "storage", "storage", now, t(f"Speicher zu {pct:.0f} % voll", f"Storage {pct:.0f} % full"),
+            t("Ab 100 % lehnt der Server Uploads ab (507).", "At 100 % the server refuses uploads (507)."))
+    if quota.headroom() < ALERT_HEADROOM:
+        add(f"disk-{now:%Y%m%d}", "storage", "storage", now, t("Festplatte fast voll", "Disk almost full"),
+            t(f"Noch {quota.headroom() / 1024 ** 3:.1f} GB bis zur Reserve - danach scheitern Uploads.",
+              f"{quota.headroom() / 1024 ** 3:.1f} GB left before the reserve - then uploads fail."))
+    out.sort(key=lambda a: a["at"] or "", reverse=True)
+    return out[:ALERTS_MAX]
 
 
 def register(app, db, api_error, quota, check_password_login, issue_token):
@@ -133,6 +210,24 @@ def register(app, db, api_error, quota, check_password_login, issue_token):
         if "note" in data:
             r.note = str(data["note"] or "").strip()[:4000]
         return jsonify(report=report_json(r, app.github))
+
+    # ---- alerts: the admin app polls them and shows notifications (promo, reports, content, covered pictures, storage)
+
+    @app.get("/api/admin/alerts")
+    @admin_only
+    async def admin_alerts():
+        """?since=<ISO time of the last poll's "now"> (default and oldest: a day / a week back) -> {"alerts": [{"id",
+        "kind", "tab", "at", "title", "text"}], "now"}."""
+        now = utcnow()
+        since = now - timedelta(days=1)
+        if raw := request.args.get("since"):
+            try:
+                since = datetime.fromisoformat(raw.replace("Z", "+00:00")).astimezone(timezone.utc).replace(tzinfo=None)
+            except ValueError:
+                raise api_error("Zeit ungültig", "Invalid time")
+        lang = "de" if (request.accept_languages.best_match(["en", "de"]) or "de") == "de" else "en"
+        alerts = await collect_alerts(g.s, app, quota, max(since, now - ALERT_SINCE_MAX), lang, now)
+        return jsonify(alerts=alerts, now=iso(now))
 
     # ---- statistics
 

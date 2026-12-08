@@ -7,7 +7,7 @@ from sqlalchemy import select
 from werkzeug.datastructures import FileStorage
 
 from .. import promo
-from ..db import PromoPost, PromoRevision
+from ..db import PromoPost, PromoRevision, utcnow
 from ..limits import SERVER_TZ
 from .test_admin import make_admin
 from .test_social import png, run, user
@@ -247,6 +247,7 @@ def test_revisions_keep_the_old_ones_and_approve_now_publishes(tmp_path, monkeyp
 
 def test_failed_posts_get_one_more_try_dead_jobs_fail_old_files_go(tmp_path, monkeypatch):
     monkeypatch.setenv("PROMO_WORKER_TOKEN", TOKEN)
+    monkeypatch.setattr(promo, "AUTO_RETRIES", 0)       # the automatic retries have their own test
 
     async def scenario(app, c):
         boss = await admin(app, c)
@@ -430,6 +431,94 @@ def test_the_reviewers_open_points_reach_the_admin(tmp_path, monkeypatch):
         job2 = await next_job(c)
         await deliver(c, job2)
         assert (await boss.req("get", f"/api/admin/promo/{job2['post']['id']}"))["post"]["current"]["review"] == {}
+
+    run(tmp_path, scenario)
+
+
+def test_failed_revisions_try_again_by_themselves_and_alert_when_they_give_up(tmp_path, monkeypatch):
+    """Owner's call 2026-12-08: a failure must never just sit there - two automatic retries (the worker hears the
+    error), then the admin app's alerts say the post needs the admin."""
+    monkeypatch.setenv("PROMO_WORKER_TOKEN", TOKEN)
+
+    async def fail(c, job, error):
+        r = await c.post(f"/api/promo-worker/revisions/{job['revision_id']}/fail", headers=WORKER, json={"error": error})
+        assert r.status_code == 200
+
+    async def scenario(app, c):
+        boss = await admin(app, c)
+        ids = await plan_week(app)
+        since = (utcnow() - timedelta(seconds=5)).isoformat() + "Z"
+        job = await next_job(c)
+        assert job["last_error"] == ""
+        await fail(c, job, "Claude crashed 3 times in a row.")
+        assert (await boss.req("get", f"/api/admin/promo/{ids[0]}"))["post"]["status"] == "failed"
+        await tick(app, utcnow() + timedelta(minutes=5))          # not yet
+        assert (await boss.req("get", f"/api/admin/promo/{ids[0]}"))["post"]["working"] is None
+        alerts = (await boss.req("get", f"/api/admin/alerts?since={since}"))["alerts"]
+        assert not [a for a in alerts if a["kind"] == "promo"]               # a retry is still coming: no alarm
+        for n in (1, 2):
+            await tick(app, utcnow() + timedelta(minutes=21))
+            p = (await boss.req("get", f"/api/admin/promo/{ids[0]}"))["post"]
+            assert p["status"] == "making" and p["working"]["status"] == "queued", n
+            job = await next_job(c)
+            assert job["post"]["id"] == ids[0] and "crashed" in job["last_error"]
+            await fail(c, job, f"Claude crashed again ({n}).")
+        await tick(app, utcnow() + timedelta(minutes=21))          # two tries used up: it waits for the admin
+        p = (await boss.req("get", f"/api/admin/promo/{ids[0]}"))["post"]
+        assert p["status"] == "failed" and p["working"] is None and p["revisions_count"] == 3
+        alerts = (await boss.req("get", f"/api/admin/alerts?since={since}"))["alerts"]
+        promo_alerts = [a for a in alerts if a["kind"] == "promo"]
+        assert [a["id"] for a in promo_alerts] == [f"promo-failed-{job['revision_id']}"]
+        assert promo_alerts[0]["tab"] == "promo" and "again (2)" in promo_alerts[0]["text"]
+        # the admin's retry starts the automatic tries over; a delivered post is "ready to review"
+        await boss.req("post", f"/api/admin/promo/{ids[0]}/retry")
+        job = await next_job(c)
+        await deliver(c, job, meta={"caption": "Free. No ads.", "hashtags": [], "topic": "LIFE: snooze",
+                                    "review": {"open": ["00:00:03 text: typo"]}})
+        alerts = (await boss.req("get", f"/api/admin/alerts?since={since}"))["alerts"]
+        ready = [a for a in alerts if a["id"] == f"promo-ready-{job['revision_id']}"][0]
+        assert ready["text"] == "LIFE: snooze · 1 reviewer point(s) open"
+        async with app.db.session() as s:
+            assert (await s.get(PromoPost, ids[0])).auto_retries == 0
+
+    run(tmp_path, scenario)
+
+
+def test_admin_alerts_for_reports_content_and_a_silent_worker(tmp_path, monkeypatch):
+    monkeypatch.setenv("PROMO_WORKER_TOKEN", TOKEN)
+
+    async def scenario(app, c):
+        boss = await admin(app, c)
+        ann, ben = await user(c, "ann"), await user(c, "ben")
+        await ann.req("get", "/api/admin/alerts", status=401)              # a game session
+        await boss.req("get", "/api/admin/alerts?since=yesterday", status=400)
+        first = await boss.req("get", "/api/admin/alerts")
+        await ann.req("post", "/api/reports", json={"kind": "bug", "text": "Chat crashes"})
+        await ann.req("post", "/api/reports", json={"kind": "feature", "text": "Dark mode"})
+        ben_id = (await ben.req("get", "/api/state"))["state"]["user"]["id"]
+        await ann.req("post", "/api/content-reports", json={"kind": "user", "id": ben_id, "reason": "spam"})
+        res = await boss.req("get", f"/api/admin/alerts?since={first['now']}")
+        alerts = {a["id"]: a for a in res["alerts"] if a["kind"] in ("reports", "content")}
+        bug = next(a for a in alerts.values() if a["title"].startswith("New bug report"))
+        assert bug["tab"] == "reports" and bug["text"] == "ann: Chat crashes"
+        assert any(a["title"].startswith("New feature request") for a in alerts.values())
+        content = next(a for a in alerts.values() if a["kind"] == "content")
+        assert content["tab"] == "content" and "spam" in content["text"] and "ben" in content["text"]
+        # nothing new since the last poll
+        again = await boss.req("get", f"/api/admin/alerts?since={res['now']}")
+        assert not [a for a in again["alerts"] if a["kind"] in ("reports", "content")]
+        # German for a German phone
+        r = await c.get(f"/api/admin/alerts?since={first['now']}", headers={**boss.h, "Accept-Language": "de"})
+        assert any(a["title"].startswith("Neuer Bug-Report") for a in (await r.get_json())["alerts"])
+        # posts wait and the worker hasn't been heard for a while
+        await plan_week(app)
+        app.promo_worker["seen"] = utcnow() - timedelta(minutes=20)
+        silent = [a for a in (await boss.req("get", f"/api/admin/alerts?since={res['now']}"))["alerts"]
+                  if a["id"].startswith("promo-silent-")]
+        assert len(silent) == 1 and silent[0]["text"].startswith("7 post(s) waiting")
+        app.promo_worker["seen"] = utcnow()
+        assert not [a for a in (await boss.req("get", f"/api/admin/alerts?since={res['now']}"))["alerts"]
+                    if a["id"].startswith("promo-silent-")]
 
     run(tmp_path, scenario)
 

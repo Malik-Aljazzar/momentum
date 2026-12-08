@@ -10,7 +10,10 @@
   posted posts that did well (`winner`); the worker sees the stars with each post's hook and varies a winner's hook.
 - Review: the admin app plays the video / slides the carousel, then approves (goes out at the slot), approves "now"
   (goes out at once), asks for a revision with feedback (a new revision, the old ones stay) or skips it. A post with
-  nothing ready `RETRY_BEFORE` its slot (its making failed) is queued once more by itself. The worker's reviewers
+  nothing ready `RETRY_BEFORE` its slot (its making failed) is queued once more by itself, and every failed revision
+  tries again by itself (`AUTO_RETRIES`, `AUTO_RETRY_AFTER` apart, the worker sees the last error) - owner's call
+  2026-12-08: it must never just stop and wait for someone to notice; the admin app notifies when it really gives up
+  (/api/admin/alerts). The worker's reviewers
   hand over what they still see after the last fix round (`review`: "open" = the suggested revision, "minor" = smaller
   points) instead of failing the post (report #75).
 - Claude's plan limit: the worker runs on the owner's Claude subscription. It sends the plan's usage (5-hour session
@@ -57,6 +60,8 @@ MAX_REVIEW_TEXT = 800
 IDEAS_SHOWN = 40                    # open ideas handed to the worker with a job
 STALE_HOURS = 3                     # a revision "making" this long: the worker died - failed
 RETRY_BEFORE = timedelta(hours=12)
+AUTO_RETRIES = 2                    # a failed revision is tried again by itself this often (per post, reset by success)
+AUTO_RETRY_AFTER = timedelta(minutes=20)
 WORKER_SEEN = 120                   # seconds: the worker counts as online
 PURGE_DAYS = 7
 KEEP_DAYS = 90
@@ -311,6 +316,16 @@ async def tick(s, app, now=None):
             PromoRevision.status == "making", PromoRevision.claimed_at < now - timedelta(hours=STALE_HOURS))):
         rev.status, rev.error, rev.finished_at = "failed", "the worker stopped (no answer for hours)", now
         await _after_failure(s, rev)
+    # a failed revision tries again by itself, with its feedback (the job carries the error it ended with)
+    for post in list(await s.scalars(select(PromoPost).where(PromoPost.status.in_(("failed", "review")),
+                                                             PromoPost.auto_retries < AUTO_RETRIES,
+                                                             PromoPost.slot_at > now))):
+        last = await s.scalar(select(PromoRevision).where(PromoRevision.post_id == post.id)
+                              .order_by(PromoRevision.number.desc()).limit(1))
+        if (last is not None and last.status == "failed" and last.error != "skipped" and last.finished_at is not None
+                and last.finished_at <= now - AUTO_RETRY_AFTER):
+            post.auto_retries = (post.auto_retries or 0) + 1
+            await new_revision(s, post, last.feedback)
     # nothing ready shortly before the slot: one more try
     for post in await s.scalars(select(PromoPost).where(
             PromoPost.status == "failed", PromoPost.revision == 0, PromoPost.retried.is_(False),
@@ -572,6 +587,7 @@ def register(app, db, admin_only, api_error):
         if await _queued_or_making(g.s, post.id):
             raise api_error("Wird gerade gemacht", "Being made right now", 409)
         await new_revision(g.s, post, feedback)
+        post.auto_retries = 0                      # the admin's own change: the automatic tries start over
         wake()
         return jsonify(post=await post_json(g.s, post, revisions=True))
 
@@ -589,6 +605,7 @@ def register(app, db, admin_only, api_error):
         if last is None or last.status != "failed":
             raise api_error("Nichts zu wiederholen", "Nothing to try again", 409)
         await new_revision(g.s, post, last.feedback)
+        post.auto_retries = 0
         wake()
         return jsonify(post=await post_json(g.s, post, revisions=True))
 
@@ -794,12 +811,18 @@ def register(app, db, admin_only, api_error):
         rev.status, rev.claimed_at, rev.progress = "making", utcnow(), "started"
         app.promo_worker["busy"] = rev.id
         previous = await current_revision(g.s, post)
+        before = await g.s.scalar(select(PromoRevision).where(PromoRevision.post_id == post.id,
+                                                              PromoRevision.number < rev.number)
+                                  .order_by(PromoRevision.number.desc()).limit(1))
+        # the attempt before failed: the worker hears why (an automatic retry shouldn't run into the same wall)
+        failed = before is not None and before.status == "failed" and before.error != "skipped"
+        last_error = before.error[:1000] if failed else ""
         history = list(await g.s.scalars(select(PromoPost).where(PromoPost.id != post.id, PromoPost.topic != "")
                                          .order_by(PromoPost.slot_at.desc()).limit(HISTORY)))
         ideas = list(await g.s.scalars(select(PromoIdea).where(PromoIdea.used_post_id.is_(None))
                                        .order_by(PromoIdea.id).limit(IDEAS_SHOWN)))
         return jsonify(paused=None, job=dict(
-            revision_id=rev.id, number=rev.number, feedback=rev.feedback, lang=cfg["lang"],
+            revision_id=rev.id, number=rev.number, feedback=rev.feedback, lang=cfg["lang"], last_error=last_error,
             ideas=[dict(id=i.id, text=i.text) for i in ideas],
             post=dict(id=post.id, kind=post.kind, slot_at=iso(post.slot_at), slides=SLIDES if post.kind == "carousel" else 0),
             previous=dict(number=previous.number, caption=previous.caption, hashtags=previous.hashtags,
@@ -910,6 +933,7 @@ def register(app, db, admin_only, api_error):
         if post.status in ("making", "review", "failed"):          # skipped meanwhile: stays skipped
             post.revision, post.topic, post.look, post.hook = rev.number, rev.topic, rev.look, rev.hook
             post.status = "review"
+        post.auto_retries = 0
         app.promo_worker["busy"] = None
         return jsonify(ok=True)
 

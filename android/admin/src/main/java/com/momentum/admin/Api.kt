@@ -215,13 +215,17 @@ class Api(var baseUrl: String, var token: String?) {
             .url(url("/api$path"))
             .method(method, payload?.toRequestBody("application/json".toMediaType()))
             .header("Accept-Language", S.lang)
+            // older than the APK on the server: 426 on every call, the app shows only its update screen (Update.kt)
+            .header("X-Admin-Version", BuildConfig.VERSION_CODE.toString())
             .apply { token?.let { header("Authorization", "Bearer $it") } }
             .build()
         try {
             client.newCall(request).execute().use { res ->
                 val text = res.body?.string().orEmpty()
                 if (!res.isSuccessful) {
-                    val msg = runCatching { json.parseToJsonElement(text).jsonObject["error"]?.jsonPrimitive?.content }.getOrNull()
+                    val err = runCatching { json.parseToJsonElement(text).jsonObject }.getOrNull()
+                    val msg = err?.get("error")?.jsonPrimitive?.content
+                    if (res.code == 426) UpdateGate.block(err?.get("update")?.jsonPrimitive?.content)
                     throw ApiException(msg ?: "HTTP ${res.code}", res.code)
                 }
                 text
@@ -363,6 +367,10 @@ class Api(var baseUrl: String, var token: String?) {
     suspend fun promoBatch(week: String): Int =
         json.parseToJsonElement(call("POST", "/admin/promo/batch", buildJsonObject { put("week", week) }))
             .jsonObject["made"]!!.jsonPrimitive.content.toInt()
+
+    /** What changed since [since] (the last answer's `now`; null = the last day) - Alerts.kt turns it into notifications. */
+    suspend fun alerts(since: String?): AlertPage =
+        json.decodeFromString(call("GET", "/admin/alerts" + (since?.let { "?since=" + java.net.URLEncoder.encode(it, "UTF-8") } ?: "")))
 
     /** A promo file into [dest] (to share it to Instagram / TikTok by hand). */
     suspend fun download(path: String, dest: File) = withContext(Dispatchers.IO) {
