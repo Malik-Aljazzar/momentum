@@ -545,9 +545,11 @@ carousels of 2 slides) queues revisions; the promo worker (Claude Code + Remotio
 owner's call 2026-12-06) polls `/api/promo-worker/*` with `PROMO_WORKER_TOKEN` (refused through nginx: X-Real-IP).
 The worker makes up to `max` posts at once (it sends `max` / `take` with every poll; owner's call 2026-12-07: Sonnet
 makes, Opus advises as a subagent and does the 3 reviews; renders take turns via a file lock). Since worker 3
-(2026-12-08) it makes one at a time by default (two overran its 2 GB), resumes an interrupted job in its folder and
-Claude session instead of starting over, reviews in one message with the images (no tools), fixes only blockers, and
-delivers a post still not clean after 3 fix rounds with the open points (`PromoRevision.review` {open, minor, rounds},
+(2026-12-08) it resumes an interrupted job in its folder and Claude session instead of starting over; since worker 4
+(same day) it makes two posts at once (`PROMO_PARALLEL`, its 2 GB had OOM-killed two before): each Claude process
+starts only with room in the container, a render waits for room (`tools/heavy.py`), one guard stops only the
+youngest post (requeue + resume) when memory runs short. It reviews in one message with the images (no tools),
+fixes only blockers, and delivers a post still not clean after 3 fix rounds with the open points (`PromoRevision.review` {open, minor, rounds},
 report #75) instead of failing it; every `/next` answer says `paused` (a running job stops at its next step).
 A failed revision tries again by itself (`promo.AUTO_RETRIES` = 2, 20 min apart, the job's `last_error` tells the
 worker why) - owner's call 2026-12-08: it must never just stop unseen. The admin app polls `/api/admin/alerts`
