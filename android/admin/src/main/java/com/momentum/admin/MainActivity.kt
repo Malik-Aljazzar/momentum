@@ -33,6 +33,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -49,9 +50,10 @@ import coil3.compose.setSingletonImageLoaderFactory
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import kotlinx.coroutines.launch
 
-/** Where the app is: one of the six tabs, or a screen opened from one. */
+/** Where the app is: the home screen, a tab opened from it, or a screen opened from a tab. */
 sealed interface Screen {
-    data object Tabs : Screen
+    data object Home : Screen
+    data class Tab(val index: Int) : Screen
     data class ReportDetail(val id: Int) : Screen
     data class CategoryDetail(val key: String) : Screen
     data class Viewer(val item: Item) : Screen
@@ -105,14 +107,13 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun AdminApp(api: Api, requestedTab: Int? = null, onTabOpened: () -> Unit = {}, save: (String, String?) -> Unit) {
     var loggedIn by remember { mutableStateOf(api.token != null) }
-    var tab by remember { mutableIntStateOf(0) }
-    var stack by remember { mutableStateOf(listOf<Screen>(Screen.Tabs)) }
+    var stack by remember { mutableStateOf(listOf<Screen>(Screen.Home)) }
     val scope = rememberCoroutineScope()
     fun open(s: Screen) { stack = stack + s }
     fun back() { stack = stack.dropLast(1) }
-    // a tapped notification: straight to its tab
+    // a tapped notification: straight to its tab (back leads home)
     LaunchedEffect(requestedTab) {
-        requestedTab?.let { tab = it; stack = listOf(Screen.Tabs); onTabOpened() }
+        requestedTab?.let { stack = listOf(Screen.Home, Screen.Tab(it)); onTabOpened() }
     }
 
     Box(Modifier.fillMaxSize().background(Px.Bg).statusBarsPadding().navigationBarsPadding().imePadding()) {
@@ -132,9 +133,11 @@ fun AdminApp(api: Api, requestedTab: Int? = null, onTabOpened: () -> Unit = {}, 
             loggedIn = false
         }
         BackHandler(stack.size > 1) { back() }
-        // the tabs stay composed underneath, so lists keep their place when coming back
-        Column(Modifier.fillMaxSize()) {
-            Box(Modifier.weight(1f)) {
+        // the opened tab stays composed underneath its detail screens, so lists keep their place when coming back
+        val tab = stack.filterIsInstance<Screen.Tab>().firstOrNull()?.index
+        Box(Modifier.fillMaxSize()) {
+            if (tab == null) HomeScreen { stack = listOf(Screen.Home, Screen.Tab(it)) }
+            else CompositionLocalProvider(LocalHomeBack provides ::back) {
                 when (tab) {
                     0 -> ReportsTab(api, onOpen = { open(Screen.ReportDetail(it)) }, onAuthError = logout)
                     1 -> PromoTab(api, onOpen = { open(Screen.PromoDetail(it)) }, onReview = { open(Screen.PromoReview) },
@@ -145,7 +148,6 @@ fun AdminApp(api: Api, requestedTab: Int? = null, onTabOpened: () -> Unit = {}, 
                     else -> StatsTab(api, onLogout = logout, onAuthError = logout)
                 }
             }
-            TabBar(tab) { tab = it }
         }
         when (val top = stack.last()) {
             is Screen.ReportDetail -> Overlay { ReportScreen(api, top.id, onBack = ::back, onImage = { open(Screen.Viewer(it)) }) }
@@ -154,7 +156,7 @@ fun AdminApp(api: Api, requestedTab: Int? = null, onTabOpened: () -> Unit = {}, 
             is Screen.PromoDetail -> Overlay { PromoPostScreen(api, top.id, onBack = ::back) }
             Screen.PromoReview -> Overlay { PromoReviewScreen(api, onBack = ::back) }
             Screen.PromoSettings -> Overlay { PromoSettingsScreen(api, onBack = ::back) }
-            Screen.Tabs -> {}
+            Screen.Home, is Screen.Tab -> {}
         }
     }
 }
@@ -166,29 +168,10 @@ private fun Overlay(content: @Composable () -> Unit) {
         interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }) {}) { content() }
 }
 
-@Composable
-private fun TabBar(tab: Int, onTab: (Int) -> Unit) {
-    val tabs = listOf("REPORTS", "PROMO", S.t("MELDUNG", "CONTENT"), S.t("PRÜFEN", "REVIEW"), S.t("SPEICHER", "STORAGE"),
-        S.t("STATS", "STATS"))
-    Row(Modifier.fillMaxWidth().background(Px.Card).border(2.dp, Px.Line)) {
-        tabs.forEachIndexed { i, label ->
-            val on = i == tab
-            Column(
-                Modifier.weight(1f).clickable { onTab(i) }.padding(top = 0.dp, bottom = 14.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Box(Modifier.fillMaxWidth().height(4.dp).background(if (on) Px.Yellow else Px.Card))
-                Spacer(Modifier.height(12.dp))
-                Text(label, style = T.button.copy(fontSize = 9.sp, color = if (on) Px.Yellow else Px.Muted), maxLines = 1,
-                    softWrap = false)
-            }
-        }
-    }
-}
-
 /** Screen header: back arrow (pixel chevron) and title, actions on the right. */
 @Composable
 fun Header(title: String, onBack: (() -> Unit)? = null, actions: @Composable () -> Unit = {}) {
+    val onBack = onBack ?: LocalHomeBack.current
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         if (onBack != null) {
             Text("<", style = T.block.copy(fontSize = 22.sp), modifier = Modifier.clickable(onClick = onBack).padding(end = 14.dp))

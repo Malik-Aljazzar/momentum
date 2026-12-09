@@ -394,6 +394,7 @@ Fix in both clients, deploy, then mark done.
 
 `android/admin` talks to `/api/admin/*`; access needs `User.admin` (`python -m server.admin grant <username>`,
 which prints the authenticator key once; `totp-reset` makes a new one, `revoke` ends admin access).
+Navigation (2026-12-09): home screen of pixel-art tiles (`admin/Home.kt`, scenes drawn on a grid) instead of a tab bar; `Screen.Home` -> `Screen.Tab(i)` -> details, back walks that stack (`LocalHomeBack` gives a tab's `Header` its back arrow).
 Update gate (2026-12-08): the admin app sends `X-Admin-Version` (its versionCode); older than the `output-metadata.json`
 next to the served `/admin.apk` (deploy.sh --admin uploads both) = every `/api/admin/*` call answers 426 and the app
 shows only its update screen (`UpdateGate` / `UpdateScreen` in `admin/Update.kt`; app.py `require_current_admin_app`).
