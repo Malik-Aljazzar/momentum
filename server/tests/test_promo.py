@@ -727,6 +727,13 @@ def test_a_published_container_is_taken_over_on_resume(tmp_path, monkeypatch):
     run(tmp_path, scenario)
 
 
+def test_tiktok_chunk_plan_never_declares_a_single_chunk_smaller_than_the_video():
+    mb = 1024 * 1024
+    assert promo_channels.tiktok_chunks(3 * mb) == (3 * mb, 1)
+    assert promo_channels.tiktok_chunks(12 * mb) == (12 * mb, 1)       # was (10 MB, 1): TikTok said "chunk size is invalid"
+    assert promo_channels.tiktok_chunks(25 * mb) == (10 * mb, 2)       # the last chunk takes the rest (15 MB)
+
+
 def test_tiktok_refresh_rotates_and_persists_both_tokens(tmp_path, monkeypatch):
     monkeypatch.setenv("PROMO_WORKER_TOKEN", TOKEN)
     monkeypatch.setattr(promo_channels, "POLL_SECONDS", 0)

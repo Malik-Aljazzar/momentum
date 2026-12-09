@@ -37,6 +37,16 @@ TT_CHUNK = 10 * 1024 * 1024            # 5..64 MB; the last chunk takes the rest
 TT_MAX_CHUNKS = 1000
 
 
+def tiktok_chunks(size):
+    """(chunk_size, count) for TikTok's FILE_UPLOAD: one chunk of exactly `size` when it fits in one (TikTok rejects
+    a chunk_size smaller than video_size for a single chunk - "The chunk size is invalid"), else TT_CHUNK each and
+    the last chunk takes the rest."""
+    count = max(1, size // TT_CHUNK)
+    if count > TT_MAX_CHUNKS:
+        raise ChannelError("the video is too big for TikTok")
+    return (size, 1) if count == 1 else (TT_CHUNK, count)
+
+
 class ChannelError(Exception):
     """A platform refused or didn't answer."""
 
@@ -347,13 +357,7 @@ class TikTok(Channel):
         size = await ctx.size(key)
         if size is None:
             raise ChannelError("the video file is gone")
-        if size < 5 * 1024 * 1024:
-            chunk, count = size, 1
-        else:
-            chunk = TT_CHUNK
-            count = max(1, size // chunk)
-            if count > TT_MAX_CHUNKS:
-                raise ChannelError("the video is too big for TikTok")
+        chunk, count = tiktok_chunks(size)
         init = await self._api("/v2/post/publish/video/init/", token, {
             "post_info": {"title": ctx.caption(rev)[:2200], "privacy_level": privacy, "disable_duet": False,
                           "disable_comment": False, "disable_stitch": False},
