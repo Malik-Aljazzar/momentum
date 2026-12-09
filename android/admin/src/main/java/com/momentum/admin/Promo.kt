@@ -735,8 +735,13 @@ private fun ReviewCard(r: PromoReview, modifier: Modifier = Modifier) {
                     "The reviewers suggest a revision (button in the actions) - or approve it as it is."))
             }
             if (r.minor.isNotEmpty()) {
-                Text(S.t("Kleinere Hinweise", "Smaller points"), style = T.label.copy(color = Px.Text))
-                for (x in r.minor) Text("• $x", style = T.small)
+                var minorOpen by rememberSaveable { mutableStateOf(false) }
+                Row(Modifier.fillMaxWidth().clickable { minorOpen = !minorOpen }, verticalAlignment = Alignment.CenterVertically) {
+                    Text(S.t("Kleinere Hinweise", "Smaller points") + " (${r.minor.size})", style = T.label.copy(color = Px.Text),
+                        modifier = Modifier.weight(1f))
+                    Text(if (minorOpen) "▲" else "▼", style = T.label)
+                }
+                if (minorOpen) for (x in r.minor) Text("• $x", style = T.small)
             }
         }
     }
