@@ -146,9 +146,8 @@ fun ContentReportsTab(api: Api, onOpen: (Item) -> Unit, onAuthError: () -> Unit)
         Segments(CR_STATUSES.map { it to "${crStatus(it)} ${counts[it] ?: ""}".trim() }, status, CrColors,
             Modifier.padding(horizontal = 16.dp)) { status = it }
         if (status == "open") {
-            Text(S.t("Von Spielern gemeldete Inhalte anderer. Entfernen löscht es für alle; In Ordnung lässt es stehen.",
-                "Content players reported. Remove deletes it for everyone; OK leaves it as it is."),
-                style = T.small, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
+            InfoTip(S.t("Von Spielern gemeldete Inhalte anderer. Entfernen löscht es für alle; In Ordnung lässt es stehen.",
+                "Content players reported. Remove deletes it for everyone; OK leaves it as it is."), Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
         }
         LazyColumn(state = list, contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 24.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxSize()) {

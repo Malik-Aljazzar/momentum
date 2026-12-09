@@ -109,9 +109,8 @@ fun FlaggedTab(api: Api, onOpen: (Item) -> Unit, onAuthError: () -> Unit) {
         Segments(REVIEWS.map { it to "${reviewLabel(it)} ${counts[it] ?: ""}".trim() }, review, ReviewColors,
             Modifier.padding(horizontal = 16.dp)) { review = it }
         if (review == "waiting") {
-            Text(S.t("Vom Filter als zweifelhaft erkannt (Nacktheit/Sex). In der App verpixelt, bis du entscheidest. Eindeutige Fälle lehnt der Server direkt ab.",
-                "Found doubtful by the filter (nudity / sex). Pixelated in the app until you decide. The server refuses clear cases right away."),
-                style = T.small, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
+            InfoTip(S.t("Vom Filter als zweifelhaft erkannt (Nacktheit/Sex). In der App verpixelt, bis du entscheidest. Eindeutige Fälle lehnt der Server direkt ab.",
+                "Found doubtful by the filter (nudity / sex). Pixelated in the app until you decide. The server refuses clear cases right away."), Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
         }
         LazyColumn(state = list, contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 24.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxSize()) {

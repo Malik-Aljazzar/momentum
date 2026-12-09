@@ -365,6 +365,9 @@ class Api(var baseUrl: String, var token: String?) {
 
     suspend fun skipPromo(id: Int): PromoPost = promoPostOf(call("POST", "/admin/promo/$id/skip"))
 
+    /** A posted post deleted by hand on Instagram / TikTok: it leaves the lists. */
+    suspend fun deletedPromo(id: Int): PromoPost = promoPostOf(call("POST", "/admin/promo/$id/deleted"))
+
     /** The latest revision failed: the same job again, with its feedback. */
     suspend fun retryPromo(id: Int): PromoPost = promoPostOf(call("POST", "/admin/promo/$id/retry"))
 

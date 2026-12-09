@@ -95,7 +95,7 @@ fun promoStatus(s: String) = when (s) {
     "making" -> S.t("IN ARBEIT", "MAKING"); "review" -> S.t("PRÜFEN", "REVIEW")
     "approved" -> S.t("FREIGEGEBEN", "APPROVED"); "publishing" -> S.t("WIRD GEPOSTET", "PUBLISHING")
     "posted" -> S.t("GEPOSTET", "POSTED"); "manual" -> S.t("VON HAND POSTEN", "POST BY HAND")
-    "failed" -> S.t("FEHLER", "FAILED"); "skipped" -> S.t("ÜBERSPRUNGEN", "SKIPPED"); else -> s.uppercase()
+    "failed" -> S.t("FEHLER", "FAILED"); "skipped" -> S.t("ÜBERSPRUNGEN", "SKIPPED"); "deleted" -> S.t("GELÖSCHT", "DELETED"); else -> s.uppercase()
 }
 
 fun promoColor(s: String) = when (s) {
@@ -383,6 +383,7 @@ fun PromoActions(api: Api, p: PromoPost, onChanged: (PromoPost) -> Unit, modifie
     var feedback by remember(p.id) { mutableStateOf("") }
     var revising by remember(p.id) { mutableStateOf(false) }
     var confirmNow by remember(p.id) { mutableStateOf(false) }
+    var confirmDelete by remember(p.id) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val ctx = LocalContext.current
     fun act(block: suspend () -> PromoPost) {
@@ -399,10 +400,12 @@ fun PromoActions(api: Api, p: PromoPost, onChanged: (PromoPost) -> Unit, modifie
             } finally {
                 busy = false
                 confirmNow = false
+                confirmDelete = false
             }
         }
     }
     LaunchedEffect(confirmNow) { if (confirmNow) { delay(3500); confirmNow = false } }
+    LaunchedEffect(confirmDelete) { if (confirmDelete) { delay(3500); confirmDelete = false } }
     val ready = p.current != null
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         when {
@@ -443,8 +446,9 @@ fun PromoActions(api: Api, p: PromoPost, onChanged: (PromoPost) -> Unit, modifie
                 }
             }
             p.status == "manual" -> {
-                Text(S.t("Kein Kanal verbunden: Teilen öffnet Instagram / TikTok mit den Dateien, die Caption liegt in der Zwischenablage.",
-                    "No channel connected: share opens Instagram / TikTok with the files, the caption is on the clipboard."), style = T.small)
+                InfoTip(S.t("Kein Kanal verbunden: Teilen öffnet Instagram / TikTok mit den Dateien, die Caption liegt in der Zwischenablage.",
+                    "No channel connected: share opens Instagram / TikTok with the files, the caption is on the clipboard."),
+                    label = S.t("Von Hand posten", "Post by hand"))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     PixelButton(S.t("TEILEN", "SHARE"), Modifier.weight(1f), color = Px.Yellow, filled = true, enabled = !busy) {
                         busy = true
@@ -469,8 +473,17 @@ fun PromoActions(api: Api, p: PromoPost, onChanged: (PromoPost) -> Unit, modifie
                     Modifier.fillMaxWidth(), color = Px.Yellow, filled = p.winner, enabled = !busy) {
                     act { api.winnerPromo(p.id, !p.winner) }
                 }
-                Text(S.t("Gewinner = lief deutlich besser als die anderen (z. B. 3× die übliche Reichweite). Claude baut höchstens einmal pro Woche eine neue Variante seines Hooks.",
-                    "Winner = did clearly better than the others (e.g. 3x the usual reach). Claude makes a new variant of its hook at most once a week."), style = T.small)
+                InfoTip(S.t("Gewinner = lief deutlich besser als die anderen (z. B. 3× die übliche Reichweite). Claude baut höchstens einmal pro Woche eine neue Variante seines Hooks.",
+                    "Winner = did clearly better than the others (e.g. 3x the usual reach). Claude makes a new variant of its hook at most once a week."),
+                    label = S.t("Was ist ein Gewinner?", "What is a winner?"))
+                PixelButton(if (confirmDelete) S.t("SICHER? ALS GELÖSCHT MARKIEREN", "SURE? MARK AS DELETED")
+                    else S.t("ALS GELÖSCHT MARKIEREN", "MARK AS DELETED"), Modifier.fillMaxWidth(), color = Px.Red,
+                    filled = confirmDelete, enabled = !busy) {
+                    if (confirmDelete) act { api.deletedPromo(p.id) } else confirmDelete = true
+                }
+                InfoTip(S.t("Hast du den Post selbst auf Instagram / TikTok gelöscht (die Schnittstellen können das nicht), nimm ihn hier aus der Übersicht. Er verschwindet aus allen Listen.",
+                    "If you deleted the post on Instagram / TikTok yourself (the APIs can't), take it out of the overview here. It leaves every list."),
+                    label = S.t("Extern gelöscht?", "Deleted elsewhere?"))
             }
         }
         if (revising) {
@@ -482,8 +495,9 @@ fun PromoActions(api: Api, p: PromoPost, onChanged: (PromoPost) -> Unit, modifie
                     act { api.revisePromo(p.id, feedback.trim(), fresh = true) }
                 }
             }
-            Text(S.t("„Ganz neu“ = anderes Thema und anderer Look. Die bisherige Version bleibt ansehbar.",
-                "\"All new\" = another topic and look. The current version stays viewable."), style = T.small)
+            InfoTip(S.t("„Ganz neu“ = anderes Thema und anderer Look. Die bisherige Version bleibt ansehbar.",
+                "\"All new\" = another topic and look. The current version stays viewable."),
+                label = S.t("Was heißt „Ganz neu“?", "What is \"All new\"?"))
         }
         error?.let { Text(it, style = T.body.copy(color = Px.Orange)) }
     }
@@ -522,6 +536,7 @@ fun PromoPostScreen(api: Api, id: Int, onBack: () -> Unit) {
     var caption by remember { mutableStateOf("") }
     var hashtags by remember { mutableStateOf("") }
     var saving by remember { mutableStateOf(false) }
+    var tab by rememberSaveable { mutableStateOf("info") }
     val scope = rememberCoroutineScope()
     val ctx = LocalContext.current
 
@@ -578,81 +593,93 @@ fun PromoPostScreen(api: Api, id: Int, onBack: () -> Unit) {
             }
             if (p.failed.isNotBlank() && p.working == null) Text(S.t("Fehler: ", "Failed: ") + p.failed,
                 style = T.small.copy(color = Px.Orange), modifier = Modifier.padding(top = 8.dp))
-            if (p.publish_error.isNotBlank()) Text(
-                S.t("Veröffentlichen fehlgeschlagen: ", "Publishing failed: ") + p.publish_error + "\n" +
-                    S.t("Nochmal: FREIGEBEN (neue Zeit vorher einstellen) oder JETZT.", "Again: APPROVE (set a new time first) or NOW."),
-                style = T.small.copy(color = Px.Red), modifier = Modifier.padding(top = 8.dp))
+            if (p.publish_error.isNotBlank()) {
+                Text(S.t("Veröffentlichen fehlgeschlagen: ", "Publishing failed: ") + p.publish_error,
+                    style = T.small.copy(color = Px.Red), modifier = Modifier.padding(top = 8.dp))
+                InfoTip(S.t("Nochmal: FREIGEBEN (neue Zeit vorher einstellen) oder JETZT.", "Again: APPROVE (set a new time first) or NOW."),
+                    Modifier.padding(top = 6.dp), label = S.t("Wie nochmal versuchen?", "How to try again?"))
+            }
             shown?.review?.let { ReviewCard(it, Modifier.padding(top = 10.dp)) }
 
             SectionTitle(S.t("Aktionen", "Actions"))
             PromoActions(api, p, onChanged = ::take)
 
-            SectionTitle(S.t("Thema, Hook & Look", "Topic, hook & look"))
-            Text(shown?.topic?.ifBlank { null } ?: p.topic.ifBlank { "–" }, style = T.body)
-            (shown?.hook?.ifBlank { null } ?: p.hook.ifBlank { null })?.let { Text("Hook: $it", style = T.small.copy(color = Px.Text)) }
-            Text(shown?.look?.ifBlank { null } ?: p.look.ifBlank { "–" }, style = T.small)
-
-            val editable = p.current != null && p.status !in listOf("posted", "publishing", "skipped")
-            SectionTitle("Caption")
-            if (editable) {
-                PixelField(caption, { caption = it }, "Caption", singleLine = false, minLines = 4)
-                Spacer(Modifier.height(8.dp))
-                PixelField(hashtags, { hashtags = it }, "#momentum #habittracker")
-                Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    PixelButton(S.t("SPEICHERN", "SAVE"), color = Px.Yellow,
-                        enabled = !saving && (caption != p.current?.caption || hashtags != p.current?.hashtags)) {
-                        saving = true
-                        scope.launch {
-                            try { take(api.editPromo(p.id, caption = caption, hashtags = hashtags)); PromoBus.version++ }
-                            catch (e: ApiException) { error = e.message } finally { saving = false }
+            Spacer(Modifier.height(16.dp))
+            Segments(listOf("info" to "INFO", "caption" to "CAPTION", "slot" to S.t("TERMIN", "SLOT"),
+                "revs" to "REV. ${p.revisions.size}"), tab) { tab = it }
+            val locked = p.status in listOf("posted", "publishing", "deleted")
+            when (tab) {
+                "info" -> {
+                    SectionTitle(S.t("Thema, Hook & Look", "Topic, hook & look"))
+                    Text(shown?.topic?.ifBlank { null } ?: p.topic.ifBlank { "–" }, style = T.body)
+                    (shown?.hook?.ifBlank { null } ?: p.hook.ifBlank { null })?.let { Text("Hook: $it", style = T.small.copy(color = Px.Text)) }
+                    Text(shown?.look?.ifBlank { null } ?: p.look.ifBlank { "–" }, style = T.small)
+                    if (shown?.notes?.isNotBlank() == true) {
+                        SectionTitle(S.t("Notiz von Claude", "Claude's note"))
+                        Text(shown.notes, style = T.small)
+                    }
+                    UsageSection(p, shown)
+                }
+                "caption" -> {
+                    val editable = p.current != null && !locked && p.status != "skipped"
+                    SectionTitle("Caption")
+                    if (editable) {
+                        PixelField(caption, { caption = it }, "Caption", singleLine = false, minLines = 4)
+                        Spacer(Modifier.height(8.dp))
+                        PixelField(hashtags, { hashtags = it }, "#momentum #habittracker")
+                        Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            PixelButton(S.t("SPEICHERN", "SAVE"), color = Px.Yellow,
+                                enabled = !saving && (caption != p.current?.caption || hashtags != p.current?.hashtags)) {
+                                saving = true
+                                scope.launch {
+                                    try { take(api.editPromo(p.id, caption = caption, hashtags = hashtags)); PromoBus.version++ }
+                                    catch (e: ApiException) { error = e.message } finally { saving = false }
+                                }
+                            }
+                        }
+                    } else {
+                        PixelCard { SelectionContainer { Text(listOf(shown?.caption ?: "", shown?.hashtags ?: "").filter { it.isNotBlank() }.joinToString("\n\n").ifBlank { "–" }, style = T.body) } }
+                    }
+                }
+                "slot" -> {
+                    SectionTitle(S.t("Termin & Plattformen", "Slot & platforms"))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(slot(p.slot_at), style = T.body, modifier = Modifier.weight(1f))
+                        if (!locked) PixelButton(S.t("ÄNDERN", "CHANGE"), color = Px.Yellow) {
+                            pickSlot(ctx, p.slot_at) { iso ->
+                                scope.launch {
+                                    try { take(api.editPromo(p.id, slotAt = iso)); PromoBus.version++ } catch (e: ApiException) { error = e.message }
+                                }
+                            }
+                        }
+                    }
+                    Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for (name in listOf("instagram", "tiktok")) {
+                            val on = name in p.platforms
+                            PixelButton((if (on) "✓ " else "") + if (name == "instagram") "INSTAGRAM" else "TIKTOK", Modifier.weight(1f),
+                                color = if (on) Px.Lime else Px.Muted, enabled = !locked) {
+                                val next = if (on) p.platforms - name else p.platforms + name
+                                if (next.isNotEmpty()) scope.launch {
+                                    try { take(api.editPromo(p.id, platforms = next)); PromoBus.version++ } catch (e: ApiException) { error = e.message }
+                                }
+                            }
+                        }
+                    }
+                    if (p.result != null && p.result.isNotEmpty()) {
+                        SectionTitle(S.t("Ergebnis", "Result"))
+                        PixelCard { SelectionContainer { Text(p.result.entries.joinToString("\n") { (k, v) -> "$k: $v" }, style = T.small) } }
+                    }
+                }
+                else -> {
+                    SectionTitle(S.t("Revisionen", "Revisions") + " (${p.revisions.size})")
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for (r in p.revisions) RevisionRow(r, current = r.number == p.current?.number, shown = r.number == shown?.number) {
+                            if (r.status == "ready") shownNumber = r.number
                         }
                     }
                 }
-            } else {
-                PixelCard { SelectionContainer { Text(listOf(shown?.caption ?: "", shown?.hashtags ?: "").filter { it.isNotBlank() }.joinToString("\n\n").ifBlank { "–" }, style = T.body) } }
-            }
-
-            SectionTitle(S.t("Termin & Plattformen", "Slot & platforms"))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(slot(p.slot_at), style = T.body, modifier = Modifier.weight(1f))
-                if (p.status !in listOf("posted", "publishing")) PixelButton(S.t("ÄNDERN", "CHANGE"), color = Px.Yellow) {
-                    pickSlot(ctx, p.slot_at) { iso ->
-                        scope.launch {
-                            try { take(api.editPromo(p.id, slotAt = iso)); PromoBus.version++ } catch (e: ApiException) { error = e.message }
-                        }
-                    }
-                }
-            }
-            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (name in listOf("instagram", "tiktok")) {
-                    val on = name in p.platforms
-                    PixelButton((if (on) "✓ " else "") + if (name == "instagram") "INSTAGRAM" else "TIKTOK", Modifier.weight(1f),
-                        color = if (on) Px.Lime else Px.Muted, enabled = p.status !in listOf("posted", "publishing")) {
-                        val next = if (on) p.platforms - name else p.platforms + name
-                        if (next.isNotEmpty()) scope.launch {
-                            try { take(api.editPromo(p.id, platforms = next)); PromoBus.version++ } catch (e: ApiException) { error = e.message }
-                        }
-                    }
-                }
-            }
-            if (p.result != null && p.result.isNotEmpty()) {
-                SectionTitle(S.t("Ergebnis", "Result"))
-                PixelCard { SelectionContainer { Text(p.result.entries.joinToString("\n") { (k, v) -> "$k: $v" }, style = T.small) } }
             }
             error?.let { Text(it, style = T.body.copy(color = Px.Orange), modifier = Modifier.padding(top = 8.dp)) }
-
-            UsageSection(p, shown)
-
-            SectionTitle(S.t("Revisionen", "Revisions") + " (${p.revisions.size})")
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (r in p.revisions) RevisionRow(r, current = r.number == p.current?.number, shown = r.number == shown?.number) {
-                    if (r.status == "ready") shownNumber = r.number
-                }
-            }
-            if (shown?.notes?.isNotBlank() == true) {
-                SectionTitle(S.t("Notiz von Claude", "Claude's note"))
-                Text(shown.notes, style = T.small)
-            }
         }
     }
 }
@@ -679,8 +706,8 @@ private fun UsageSection(p: PromoPost, shown: PromoRevision?) {
     PixelCard {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(usageLine(total.tokens, total.week_pct), style = T.bodyStrong.copy(color = Px.Cyan))
-            Text(S.t("Tokens sind exakt, der Anteil am Wochenlimit nur eine Schätzung (parallele Jobs und deine eigene Nutzung zählen mit).",
-                "Tokens are exact, the weekly-limit share is only an estimate (parallel jobs and your own use count in it)."), style = T.small)
+            InfoTip(S.t("Tokens sind exakt, der Anteil am Wochenlimit nur eine Schätzung (parallele Jobs und deine eigene Nutzung zählen mit).",
+                "Tokens are exact, the weekly-limit share is only an estimate (parallel jobs and your own use count in it)."))
             val u = shown?.usage?.takeIf { it.tokens > 0 }
             if (u != null) {
                 Text("REV ${shown.number}: " + usageLine(u.tokens, u.share), style = T.label.copy(color = Px.Text))
@@ -704,8 +731,8 @@ private fun ReviewCard(r: PromoReview, modifier: Modifier = Modifier) {
                 Text(S.t("Nach ${r.rounds} Fix-Runden noch offen", "Still open after ${r.rounds} fix rounds"),
                     style = T.bodyStrong.copy(color = Px.Orange))
                 for (x in r.open) Text("• $x", style = T.small.copy(color = Px.Text))
-                Text(S.t("Vorschlag der Prüfer: als Revision übernehmen (unten) oder so freigeben.",
-                    "The reviewers suggest a revision (below) - or approve it as it is."), style = T.small)
+                InfoTip(S.t("Vorschlag der Prüfer: als Revision übernehmen (Knopf bei den Aktionen) oder so freigeben.",
+                    "The reviewers suggest a revision (button in the actions) - or approve it as it is."))
             }
             if (r.minor.isNotEmpty()) {
                 Text(S.t("Kleinere Hinweise", "Smaller points"), style = T.label.copy(color = Px.Text))
@@ -854,16 +881,17 @@ fun PromoSettingsScreen(api: Api, onBack: () -> Unit) {
                         if (ch.connected) S.t("verbunden", "connected") else S.t("nicht verbunden (von Hand posten)", "not connected (post by hand)"))
                 }
             }
-            SectionTitle(S.t("Claude arbeitet", "Claude works"))
+            InfoTitle(S.t("Claude arbeitet", "Claude works"),
+                S.t("Aus: der Worker nimmt nichts Neues an, ein laufender Post hält beim nächsten Schritt an und macht später dort weiter, wo er stand.",
+                    "Off: the worker takes nothing new, a running post stops at its next step and goes on later where it stopped."))
             Segments(listOf("on" to S.t("AN", "ON"), "off" to S.t("AUS", "OFF")), if (work) "on" else "off",
                 mapOf("on" to Px.Lime, "off" to Px.Orange)) { v ->
                 work = v == "on"
                 run { take(api.savePromoConfig(work = work)); PromoBus.version++ }
             }
-            Text(S.t("Aus: der Worker nimmt nichts Neues an, ein laufender Post hält beim nächsten Schritt an und macht später dort weiter.",
-                "Off: the worker takes nothing new, a running post stops at its next step and goes on later where it stopped."),
-                style = T.small, modifier = Modifier.padding(top = 6.dp))
-            SectionTitle(S.t("Claude-Limit (dein Abo)", "Claude limit (your plan)"))
+            InfoTitle(S.t("Claude-Limit (dein Abo)", "Claude limit (your plan)"),
+                S.t("Der Worker nutzt dasselbe Claude-Konto wie du. Ab dieser Grenze (5 Stunden oder Woche) hält er vor dem nächsten Schritt an; der Post wartet in der Warteschlange und macht später dort weiter, wo er stand.",
+                    "The worker uses the same Claude account as you. From this threshold (5 hours or week) it stops before its next step; the post waits in the queue and later goes on where it stopped."))
             PixelCard {
                 Column {
                     val u = c.worker.usage
@@ -876,19 +904,16 @@ fun PromoSettingsScreen(api: Api, onBack: () -> Unit) {
                     }
                 }
             }
-            Text(S.t("Der Worker nutzt dasselbe Claude-Konto wie du. Ab dieser Grenze (5 Stunden oder Woche) hält er vor dem nächsten Schritt an; der Post wartet in der Warteschlange und macht später dort weiter, wo er stand.",
-                "The worker uses the same Claude account as you. From this threshold (5 hours or week) it stops before its next step; the post waits in the queue and later goes on where it stopped."),
-                style = T.small, modifier = Modifier.padding(top = 6.dp))
             Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(S.t("Pause ab", "Pause from"), style = T.body)
                 PixelField(limit, { v -> limit = v.filter { it.isDigit() }.take(3) }, "80", Modifier.width(90.dp), number = true)
                 Text("%", style = T.body)
             }
-            SectionTitle(S.t("Automatik", "Automatic"))
+            InfoTitle(S.t("Automatik", "Automatic"),
+                S.t("An: jede Woche zum Wochenlauf macht Claude die Posts der nächsten Woche.",
+                    "On: every week at the batch time Claude makes the next week's posts."))
             Segments(listOf("on" to S.t("AN", "ON"), "off" to S.t("AUS", "OFF")), if (on) "on" else "off",
                 mapOf("on" to Px.Lime, "off" to Px.Orange)) { on = it == "on" }
-            Text(S.t("An: jede Woche zum Wochenlauf macht Claude die Posts der nächsten Woche.",
-                "On: every week at the batch time Claude makes the next week's posts."), style = T.small, modifier = Modifier.padding(top = 6.dp))
             SectionTitle(S.t("Sprache der Posts", "Language of the posts"))
             Segments(listOf("en" to "ENGLISH", "de" to "DEUTSCH"), lang) { lang = it }
             SectionTitle(S.t("Wochenlauf (nachts)", "Weekly batch (at night)"))
@@ -911,7 +936,7 @@ fun PromoSettingsScreen(api: Api, onBack: () -> Unit) {
                     }
                 }
                 PixelButton(S.t("+ TERMIN", "+ SLOT"), Modifier.fillMaxWidth(), color = Px.Muted) { slots += PromoSlot(0, "18:00", "carousel") }
-                Text(S.t("Tag antippen = nächster Tag. Zeiten in Berliner Zeit.", "Tap the day = next day. Times in Berlin time."), style = T.small)
+                InfoTip(S.t("Tag antippen = nächster Tag. Zeiten in Berliner Zeit.", "Tap the day = next day. Times in Berlin time."))
             }
             Spacer(Modifier.height(12.dp))
             PixelButton(if (busy) "…" else S.t("SPEICHERN", "SAVE"), Modifier.fillMaxWidth(), color = Px.Yellow, filled = true, enabled = !busy) {
@@ -921,9 +946,9 @@ fun PromoSettingsScreen(api: Api, onBack: () -> Unit) {
                     PromoBus.version++
                 }
             }
-            SectionTitle(S.t("Sofort erstellen", "Make now"))
-            Text(S.t("Legt die Posts der Woche für alle noch kommenden Termine an und gibt sie Claude.",
-                "Creates the week's posts for all slots still ahead and hands them to Claude."), style = T.small)
+            InfoTitle(S.t("Sofort erstellen", "Make now"),
+                S.t("Legt die Posts der Woche für alle noch kommenden Termine an und gibt sie Claude.",
+                    "Creates the week's posts for all slots still ahead and hands them to Claude."))
             Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PixelButton(S.t("DIESE WOCHE", "THIS WEEK"), Modifier.weight(1f), color = Px.Cyan, enabled = !busy) {
                     run { val n = api.promoBatch("current"); info = S.t("$n Posts angelegt", "$n posts created"); PromoBus.version++ }
@@ -956,9 +981,9 @@ private fun PromoIdeasSection(api: Api) {
     LaunchedEffect(Unit) { run { api.promoIdeas() } }
     val open = ideas.filter { it.used_post_id == null }
     val used = ideas.filter { it.used_post_id != null }
-    SectionTitle(S.t("Ideen", "Ideas") + " (${open.size} " + S.t("offen", "open") + ")")
-    Text(S.t("Claude nimmt eine Idee, die zur Säule des Tages passt, und hakt sie ab. Eine Idee pro Zeile, am besten mit Säule vorne: LIFE, FEATURE, IDEAS, GAME, FRIENDS, REAL LIFE, CRAFT.",
-        "Claude takes an idea that fits the day's pillar and ticks it off. One idea per line, best with the pillar first: LIFE, FEATURE, IDEAS, GAME, FRIENDS, REAL LIFE, CRAFT."), style = T.small)
+    InfoTitle(S.t("Ideen", "Ideas") + " (${open.size} " + S.t("offen", "open") + ")",
+        S.t("Claude nimmt eine Idee, die zur Säule des Tages passt, und hakt sie ab. Eine Idee pro Zeile, am besten mit Säule vorne: LIFE, FEATURE, IDEAS, GAME, FRIENDS, REAL LIFE, CRAFT.",
+            "Claude takes an idea that fits the day's pillar and ticks it off. One idea per line, best with the pillar first: LIFE, FEATURE, IDEAS, GAME, FRIENDS, REAL LIFE, CRAFT."))
     Spacer(Modifier.height(8.dp))
     PixelField(text, { text = it }, "LIFE: …", singleLine = false, minLines = 2)
     PixelButton(S.t("HINZUFÜGEN", "ADD"), Modifier.fillMaxWidth().padding(top = 8.dp), color = Px.Cyan, enabled = !busy && text.isNotBlank()) {

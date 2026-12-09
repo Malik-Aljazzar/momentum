@@ -16,6 +16,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -218,6 +222,41 @@ fun PixelField(value: String, onChange: (String) -> Unit, placeholder: String, m
 @Composable
 fun SectionTitle(text: String, modifier: Modifier = Modifier) {
     Text(text.uppercase(), style = T.label, modifier = modifier.padding(top = 18.dp, bottom = 8.dp))
+}
+
+/** The small "i" box: a tap opens / closes the explanation below it (keeps screens free of long hints). */
+@Composable
+fun InfoIcon(open: Boolean, onClick: () -> Unit) {
+    Box(Modifier.size(22.dp).background(if (open) Px.Cyan else Px.Card2).border(2.dp, Px.Cyan).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center) {
+        Text("i", style = T.button.copy(fontSize = 12.sp, color = if (open) Px.Bg else Px.Cyan))
+    }
+}
+
+/** A section title with an "i" that unfolds [tip]. */
+@Composable
+fun InfoTitle(text: String, tip: String, modifier: Modifier = Modifier) {
+    var open by rememberSaveable(text) { mutableStateOf(false) }
+    Column(modifier.padding(top = 18.dp, bottom = 8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(text.uppercase(), style = T.label)
+            InfoIcon(open) { open = !open }
+        }
+        if (open) Text(tip, style = T.small, modifier = Modifier.padding(top = 6.dp))
+    }
+}
+
+/** An "i" on its own line with the explanation unfolding next to / below it. */
+@Composable
+fun InfoTip(tip: String, modifier: Modifier = Modifier, label: String? = null) {
+    var open by rememberSaveable(tip) { mutableStateOf(false) }
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            InfoIcon(open) { open = !open }
+            if (label != null) Text(label, style = T.small)
+        }
+        if (open) Text(tip, style = T.small)
+    }
 }
 
 /** A horizontal bar of segments (stacked share), each segment separated by a 2 dp gap. */

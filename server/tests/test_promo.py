@@ -843,3 +843,26 @@ def test_slides_are_padded_into_instagrams_ratio():
         out = Image.open(io.BytesIO(promo_channels.instagram_jpeg(buf.getvalue())))
         assert out.format == "JPEG"
         assert abs(out.width - expect[0]) <= 1 and abs(out.height - expect[1]) <= 1, (size, out.size)
+
+
+def test_a_post_deleted_by_hand_leaves_every_list(tmp_path, monkeypatch):
+    monkeypatch.setenv("PROMO_WORKER_TOKEN", TOKEN)
+
+    async def scenario(app, c):
+        boss = await admin(app, c)
+        ids = await plan_week(app)
+        await boss.req("post", f"/api/admin/promo/{ids[0]}/deleted", status=409)       # not posted yet
+        async with app.db.session() as s:
+            post = await s.get(PromoPost, ids[0])
+            post.status, post.winner = "posted", True
+            await s.commit()
+        before = (await boss.req("get", "/api/admin/promo?group=posted"))["counts"]["posted"]
+        p = (await boss.req("post", f"/api/admin/promo/{ids[0]}/deleted"))["post"]
+        assert p["status"] == "deleted" and not p["winner"]
+        counts = (await boss.req("get", "/api/admin/promo?group=posted"))["counts"]
+        assert counts["posted"] == before - 1
+        for group in promo.GROUPS:
+            listed = (await boss.req("get", f"/api/admin/promo?group={group}"))["posts"]
+            assert ids[0] not in [x["id"] for x in listed]
+
+    run(tmp_path, scenario)

@@ -556,7 +556,7 @@ worker why) - owner's call 2026-12-08: it must never just stop unseen. The admin
 (`adminapi.collect_alerts`: promo ready / failed for good / worker silent, new reports, content reports, covered
 pictures, storage >= 85 % or the disk near its reserve) every 15 min with WorkManager (`admin/Alerts.kt`, no FCM for
 the admin package) and shows each alert once; a new kind of admin event = a block in `collect_alerts`.
-The admin app's tab "PROMO" plays / slides them, approves (slot or now), asks for revisions (one tap takes the
+A posted post deleted by hand on the platforms is marked "deleted" (`/deleted`, status leaves every list; the APIs can't delete). The admin app's post screen is tabbed (INFO / CAPTION / SLOT / REV.), long hints sit behind an "i" (`InfoTip` / `InfoTitle` in admin/Ui.kt). The admin app's tab "PROMO" plays / slides them, approves (slot or now), asks for revisions (one tap takes the
 reviewers' suggestion), edits captions, retries a failed latest revision (`/retry`). Channels
 (`server/promo_channels.py`; keys in the server's `.env`, empty = that channel off): Instagram (API with Instagram Login:
 Reels / carousels, the files fetched from the signed public route `/api/promo-public/<rev>/<i>/<sig>.jpg|mp4`, slides

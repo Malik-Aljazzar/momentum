@@ -509,12 +509,12 @@ async def _after_failure(s, rev):
 
 async def purge(s, blobs, now):
     """Files of revisions nobody needs any more (the post is done)."""
-    done = list(await s.scalars(select(PromoPost).where(PromoPost.status.in_(("posted", "skipped", "manual")))))
+    done = list(await s.scalars(select(PromoPost).where(PromoPost.status.in_(("posted", "skipped", "manual", "deleted")))))
     for post in done:
         since = post.posted_at or post.approved_at or post.slot_at
         for rev in await s.scalars(select(PromoRevision).where(PromoRevision.post_id == post.id,
                                                                PromoRevision.media != "[]")):
-            keep = rev.number == post.revision and post.status != "skipped"
+            keep = rev.number == post.revision and post.status not in ("skipped", "deleted")
             if since < now - timedelta(days=KEEP_DAYS if keep else PURGE_DAYS):
                 await delete_files(blobs, rev)
 
@@ -886,6 +886,16 @@ def register(app, db, admin_only, api_error):
         for rev in await g.s.scalars(select(PromoRevision).where(PromoRevision.post_id == post.id,
                                                                  PromoRevision.status == "queued")):
             rev.status, rev.error = "failed", "skipped"
+        return jsonify(post=await post_json(g.s, post, revisions=True))
+
+    @app.post("/api/admin/promo/<int:post_id>/deleted")
+    @admin_only
+    async def admin_promo_deleted(post_id):
+        """A posted post the admin deleted by hand on Instagram / TikTok (the APIs can't): it leaves every list."""
+        post = await get_post(post_id)
+        if post.status != "posted":
+            raise api_error("Nur gepostete Posts", "Only posted posts", 409)
+        post.status, post.winner = "deleted", False
         return jsonify(post=await post_json(g.s, post, revisions=True))
 
     @app.post("/api/admin/promo/<int:post_id>/winner")

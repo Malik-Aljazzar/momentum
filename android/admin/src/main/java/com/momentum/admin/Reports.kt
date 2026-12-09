@@ -96,9 +96,8 @@ fun ReportsTab(api: Api, onOpen: (Int) -> Unit, onAuthError: () -> Unit) {
         Segments(STATUSES.map { it to "${S.status(it)} ${counts[it] ?: ""}".trim() }, status, StatusColors,
             Modifier.padding(horizontal = 16.dp)) { status = it }
         if (status == "new") {
-            Text(S.t("Neu = noch nicht freigegeben. Agenten setzen nur TODO um – stell einen Report auf TODO, wenn er umgesetzt werden soll.",
-                "New = not approved yet. Agents only implement TODO – move a report to TODO to get it done."),
-                style = T.small, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
+            InfoTip(S.t("Neu = noch nicht freigegeben. Agenten setzen nur TODO um – stell einen Report auf TODO, wenn er umgesetzt werden soll.",
+                "New = not approved yet. Agents only implement TODO – move a report to TODO to get it done."), Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
         }
         LazyColumn(state = list, contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 24.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxSize()) {
