@@ -14,8 +14,17 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.ui.draw.clip
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -224,39 +233,55 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier) {
     Text(text.uppercase(), style = T.label, modifier = modifier.padding(top = 18.dp, bottom = 8.dp))
 }
 
-/** The small "i" box: a tap opens / closes the explanation below it (keeps screens free of long hints). */
+/** The round "?" (like Momentum's limit info): a tap opens [InfoSheet]. */
 @Composable
-fun InfoIcon(open: Boolean, onClick: () -> Unit) {
-    Box(Modifier.size(22.dp).background(if (open) Px.Cyan else Px.Card2).border(2.dp, Px.Cyan).clickable(onClick = onClick),
+fun InfoIcon(onClick: () -> Unit) {
+    Box(Modifier.size(22.dp).clip(CircleShape).background(Color(0x26FFFFFF)).clickable(onClick = onClick),
         contentAlignment = Alignment.Center) {
-        Text("i", style = T.button.copy(fontSize = 12.sp, color = if (open) Px.Bg else Px.Cyan))
+        Text("?", style = T.block.copy(fontSize = 12.sp, color = Px.Text))
     }
 }
 
-/** A section title with an "i" that unfolds [tip]. */
+/** The explanation as a card sliding up from the bottom, like Momentum's own info sheets. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun InfoSheet(title: String, text: String, onDismiss: () -> Unit) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = Px.Card,
+        dragHandle = {
+            Box(Modifier.padding(top = 10.dp, bottom = 14.dp).size(40.dp, 4.dp).clip(RoundedCornerShape(2.dp)).background(Color(0x33FFFFFF)))
+        },
+    ) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Text(title, style = T.block.copy(fontSize = 18.sp))
+            Text(text, style = T.body)
+        }
+    }
+}
+
+/** A section title with a "?" that opens its explanation from the bottom. */
 @Composable
 fun InfoTitle(text: String, tip: String, modifier: Modifier = Modifier) {
-    var open by rememberSaveable(text) { mutableStateOf(false) }
-    Column(modifier.padding(top = 18.dp, bottom = 8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(text.uppercase(), style = T.label)
-            InfoIcon(open) { open = !open }
-        }
-        if (open) Text(tip, style = T.small, modifier = Modifier.padding(top = 6.dp))
+    var open by remember { mutableStateOf(false) }
+    Row(modifier.padding(top = 18.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(text.uppercase(), style = T.label)
+        InfoIcon { open = true }
     }
+    if (open) InfoSheet(text, tip) { open = false }
 }
 
-/** An "i" on its own line with the explanation unfolding next to / below it. */
+/** A "?" (with an optional label) whose explanation opens from the bottom. */
 @Composable
 fun InfoTip(tip: String, modifier: Modifier = Modifier, label: String? = null) {
-    var open by rememberSaveable(tip) { mutableStateOf(false) }
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            InfoIcon(open) { open = !open }
-            if (label != null) Text(label, style = T.small)
-        }
-        if (open) Text(tip, style = T.small)
+    var open by remember { mutableStateOf(false) }
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        InfoIcon { open = true }
+        if (label != null) Text(label, style = T.small)
     }
+    if (open) InfoSheet(label ?: "Info", tip) { open = false }
 }
 
 /** A horizontal bar of segments (stacked share), each segment separated by a 2 dp gap. */
