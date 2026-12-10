@@ -139,6 +139,23 @@ private fun CodeRow(name: String, code: String, changed: Boolean = false, onOk: 
     }
 }
 
+/** The recovery key in rows of four groups (also on the website APK's farewell screen). */
+@Composable
+fun RecoveryCode(code: String) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Px.Card).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        code.split(" ").chunked(4).forEach { row ->
+            Row(Modifier.fillMaxWidth()) {
+                row.forEach { g ->
+                    Text(g, style = codeStyle.copy(fontSize = 17.sp, fontWeight = FontWeight.SemiBold),
+                        modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                }
+                repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
+}
+
 /** The recovery key, to write down (shown once after the key was made, later from the settings). */
 @Composable
 fun RecoveryScreen(vm: AppViewModel) {
@@ -153,18 +170,7 @@ fun RecoveryScreen(vm: AppViewModel) {
             Text(S.recoveryIntro, style = T.body)
             if (code == null) Text(S.unlockCardHint, style = T.small)
             else {
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Px.Card).padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    code.split(" ").chunked(4).forEach { row ->
-                        Row(Modifier.fillMaxWidth()) {
-                            row.forEach { g ->
-                                Text(g, style = codeStyle.copy(fontSize = 17.sp, fontWeight = FontWeight.SemiBold),
-                                    modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                            }
-                            repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
-                        }
-                    }
-                }
+                RecoveryCode(code)
                 PxButton(S.recoveryCopy, Modifier.fillMaxWidth(), style = BtnStyle.Ghost) {
                     val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                     cm.setPrimaryClip(android.content.ClipData.newPlainText(S.recoveryTitle, code))

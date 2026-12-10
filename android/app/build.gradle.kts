@@ -41,7 +41,7 @@ fun lanIp(): String = try {
 }
 
 // Play Store build: `gradlew :app:bundleRelease -Pplay` (an AAB signed with the upload key from keystore.properties;
-// Play re-signs it). Without -Pplay: the APK offered at /app.apk, signed with the debug key as before.
+// Play re-signs it). Without -Pplay: debug builds, and the website APK's farewell build (buildType "farewell" below).
 val play = project.hasProperty("play")
 val keystoreProps = rootProject.file("keystore.properties")     // never in the repo: storeFile, storePassword, keyAlias, keyPassword
 
@@ -76,6 +76,8 @@ android {
         buildConfigField("String", "DEFAULT_SERVER", "\"$server\"")
         // Play builds: updates come from Play (the server's APK version gate skips them, X-App-Channel: play)
         buildConfigField("boolean", "PLAY", "$play")
+        // the website APK's last build (buildType "farewell"): only the screen that sends its users to Google Play
+        buildConfigField("boolean", "FAREWELL", "false")
         // native code (WebRTC for calls) only for real phones and the x86_64 emulator: a much smaller APK
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
     }
@@ -90,6 +92,15 @@ android {
             signingConfig = if (play) signingConfigs.findByName("upload")
                 ?: throw GradleException("-Pplay needs android/keystore.properties (the upload key)")
             else signingConfigs.getByName("debug")
+        }
+        // the website APK's farewell (2026-12-10): `gradlew :app:assembleFarewell -PmomentumServer=https://momentum.mal-zeta.de`
+        // updates the installed website APKs (com.momentum.app, debug key) and shows only ui/Farewell.kt. A build type of
+        // its own: its Firebase config is app/google-services.json (src/release/ only knows the Play package).
+        if (!play) create("farewell") {
+            initWith(getByName("release"))
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += "release"
+            buildConfigField("boolean", "FAREWELL", "true")
         }
     }
 

@@ -32,9 +32,10 @@ from .db import ConversationMember, AuthToken, Database, Event, Rule, User, User
 ROOT = Path(__file__).resolve().parent.parent
 SPRITE_DIR = ROOT / "pixelart" / "out"
 WEB_DIR = ROOT / "web" / "dist"          # the PWA for iOS (built by `npm run build` in web/)
-APK_DIR = ROOT / "android" / "app" / "build" / "outputs" / "apk"
-# optimized release build preferred; debug build as fallback
-APKS = [APK_DIR / "release" / "app-release.apk", APK_DIR / "debug" / "app-debug.apk"]
+# the website APK's farewell build (2026-12-10, buildType "farewell", android/app/ui/Farewell.kt): it only sends its
+# users to Google Play. Older website APKs get 426 and download it from /app.apk. Remove the route, the gate and the
+# ./apk volume once no old website APK calls anymore (CLAUDE.md "Play Store").
+FAREWELL_APK = ROOT / "android" / "app" / "build" / "outputs" / "apk" / "release" / "app-release.apk"
 # the admin app (android/admin): not linked anywhere, only accounts with User.admin can use it
 ADMIN_APK = ROOT / "android" / "admin" / "build" / "outputs" / "apk" / "release" / "admin-release.apk"
 # what never leaves the server in an error's detail (the log keeps the full traceback)
@@ -62,15 +63,12 @@ def public_detail(e):
 
 
 def latest_app():
-    """Version of the APK offered at /app.apk (Gradle writes output-metadata.json next to it).
+    """Version of the farewell APK at /app.apk (Gradle writes output-metadata.json next to it).
 
-    Apps older than this get "426 Upgrade Required" and show the update screen. None = no
-    release build here (local dev without APK): nobody is blocked.
+    Website APKs older than this get "426 Upgrade Required" and their update screen downloads it. None = no APK here
+    (local dev, tests): nobody is blocked.
     """
-    for apk in APKS:
-        if apk.exists() and (apk.parent / "output-metadata.json").exists():
-            return apk_version(apk)
-    return None
+    return apk_version(FAREWELL_APK)
 
 
 def apk_version(apk):
@@ -217,7 +215,7 @@ def create_app(db_url=None, blobs=None, push_enabled=None, e2e_default=None, goo
         push_enabled = real
     if e2e_default is None:
         e2e_default = blobs is None
-    # clients: the Android app (APK at /app.apk) and the PWA (web/dist at /app/)
+    # clients: the Android app (Google Play) and the PWA (web/dist at /app/)
     app = App(__name__, static_folder=None)
     app.config["MAX_CONTENT_LENGTH"] = 200 * 1024 * 1024   # raw photo/video uploads (a 60 s phone video)
     app.config["E2E_DEFAULT"] = bool(e2e_default)
@@ -310,9 +308,9 @@ def create_app(db_url=None, blobs=None, push_enabled=None, e2e_default=None, goo
 
     @app.before_request
     async def require_current_app():
-        """Outdated app (X-App-Version below the APK on offer): block everything but /api/meta and the
-        read-only calls of the background (notifications, widgets) - those keep working until the
-        app is updated. Play Store builds (X-App-Channel: play) are updated by Play, not by this APK."""
+        """Website APK (X-App-Version below the farewell APK at /app.apk): block everything but /api/meta and the
+        read-only calls of the background (notifications, widgets: tapped, they open the update screen); the update is
+        the farewell build, which sends to Google Play. Play Store builds (X-App-Channel: play) aren't gated."""
         sent = request.headers.get("X-App-Version", "")
         if not request.path.startswith("/api/") or request.path == "/api/meta" or not sent.isdigit():
             return None
@@ -324,7 +322,7 @@ def create_app(db_url=None, blobs=None, push_enabled=None, e2e_default=None, goo
         if latest and int(sent) < latest["version_code"]:
             lang = request.accept_languages.best_match(["en", "de"]) or "en"
             msg = {"de": "Bitte aktualisiere die App", "en": "Please update the app"}[lang]
-            return jsonify(error=msg, update_required=True, update_url="/"), 426
+            return jsonify(error=msg, update_required=True, update_url="/app.apk"), 426
         return None
 
     @app.before_request
@@ -504,11 +502,9 @@ def create_app(db_url=None, blobs=None, push_enabled=None, e2e_default=None, goo
 
     @app.get("/")
     async def index():
-        """The welcome page; its Android button leads to Google Play once the app is public there
-        (MOMENTUM_PLAY_LIVE=1 in the server's .env), before that to the old APK."""
-        play = os.environ.get("MOMENTUM_PLAY_LIVE", "").strip() not in ("", "0")
+        """The welcome page: Android from Google Play, iPhones the web app."""
         page = (Path(__file__).parent / "landing.html").read_text(encoding="utf-8")
-        return Response(page.replace("{{ANDROID}}", "play" if play else "apk"), content_type="text/html; charset=utf-8")
+        return Response(page, content_type="text/html; charset=utf-8")
 
     # privacy policy, terms of use, account deletion (linked in both apps and the Play Store listing); the operator
     # (name, address, e-mail) comes from MOMENTUM_OPERATOR in the server's .env ("\n" = new line)
@@ -568,10 +564,11 @@ def create_app(db_url=None, blobs=None, push_enabled=None, e2e_default=None, goo
 
     @app.get("/app.apk")
     async def download_apk():
-        """Latest build of the Android app, to install it straight from the phone browser."""
-        apk = next((a for a in APKS if a.exists()), None)
-        if apk is None:
-            return Response("APK not built yet: cd android && gradlew assembleRelease", status=404)
+        """The website APK's farewell build: old website APKs' update screen downloads it (it sends to Google Play)."""
+        apk = FAREWELL_APK
+        if not apk.exists():
+            return Response("Momentum for Android: https://play.google.com/store/apps/details?id=com.scriptum_zeta.momentum",
+                            status=404)
         # unique file name + no caching, so the phone never installs a stale download
         stamp = datetime.fromtimestamp(apk.stat().st_mtime).strftime("%Y%m%d-%H%M")
         response = await send_from_directory(apk.parent, apk.name, mimetype="application/vnd.android.package-archive",
@@ -600,8 +597,8 @@ def create_app(db_url=None, blobs=None, push_enabled=None, e2e_default=None, goo
         return jsonify(
             vehicles=[dict(key=k, label=l, category=c) for k, l, c in service.VEHICLES],
             icons=icons, tab_icons=list(tablayout.tab_icons()), timezones=timezones,
-            # newest app version; older apps ask the user to update (download on the welcome page)
-            app=dict(latest_app() or {}, update_url="/"),
+            # the farewell APK's version: older website APKs ask to update and download it (it sends to Google Play)
+            app=dict(latest_app() or {}, update_url="/app.apk"),
             # sign in with Google: the web client id (Android's serverClientId); google_web = the PWA's flow works
             google_client_id=google.client_id or None, google_web=google.web,
             # e-mails with codes work: "forgot password" is offered (server/mail.py)

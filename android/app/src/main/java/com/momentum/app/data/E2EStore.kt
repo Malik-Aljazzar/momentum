@@ -170,6 +170,14 @@ object E2EStore {
 
     fun recoveryCode(): String? = me?.stored?.let { runCatching { String(unprotect(it.recovery)) }.getOrNull() }
 
+    /** The recovery key kept on this phone without starting anything (the website APK's farewell, ui/Farewell.kt):
+     *  [uid]'s, else the first one stored. */
+    fun storedRecoveryCode(c: Context, uid: Int?): String? {
+        val ids = prefs(c).all.keys.filter { it.startsWith("key_") }.mapNotNull { it.removePrefix("key_").toIntOrNull() }
+        val stored = load(c, uid?.takeIf { it in ids } ?: ids.firstOrNull() ?: return null) ?: return null
+        return runCatching { String(unprotect(stored.recovery)) }.getOrNull()
+    }
+
     fun markRecoveryNoted(c: Context) {
         val m = me ?: return
         m.stored = m.stored.copy(noted = true)

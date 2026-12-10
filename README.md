@@ -14,7 +14,7 @@ at `/app/` ("Add to Home Screen" in Safari).
 | | Android | iOS and any browser |
 |---|---|---|
 | Code | `android/` (Kotlin, Jetpack Compose) | `web/` (PWA: Vite + TypeScript + Preact) |
-| Served | `/app.apk` | `/app/` |
+| Served | Google Play | `/app/` |
 | Tests | `server/tests` + emulator | Vitest + Playwright (WebKit, iPhone) |
 
 Every feature lands in both clients in the same change. The texts live once, in

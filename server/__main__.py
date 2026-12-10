@@ -19,6 +19,5 @@ def lan_ip():
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 8000))
     print(f"\n  Momentum läuft:  http://localhost:{port}")
-    print(f"  Am Handy (gleiches WLAN):  http://{lan_ip()}:{port}")
-    print(f"  Android-App laden:         http://{lan_ip()}:{port}/app.apk\n")
+    print(f"  Am Handy (gleiches WLAN):  http://{lan_ip()}:{port}\n")
     create_app().run(host="0.0.0.0", port=port, debug=False)

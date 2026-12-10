@@ -22,6 +22,12 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // dark UI everywhere -> light status/navigation bar icons
         enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))
+        // the website APK's farewell build: only the way to Google Play, the app itself never starts
+        if (BuildConfig.FAREWELL) {
+            com.momentum.app.ui.Farewell.quiet(this)
+            setContent { MomentumTheme { com.momentum.app.ui.FarewellScreen() } }
+            return
+        }
         handleOpen(intent)
         setContent {
             MomentumTheme { MomentumApp(vm) }
@@ -49,17 +55,17 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        vm.onForegroundChanged(true)
+        if (!BuildConfig.FAREWELL) vm.onForegroundChanged(true)
     }
 
     override fun onPause() {
         super.onPause()
-        vm.onForegroundChanged(false)
+        if (!BuildConfig.FAREWELL) vm.onForegroundChanged(false)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        handleOpen(intent)
+        if (!BuildConfig.FAREWELL) handleOpen(intent)
     }
 
     /** Tapped a notification: open that chat or the activity list; a call: its screen (answer: at once); the history

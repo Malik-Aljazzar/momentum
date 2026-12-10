@@ -24,7 +24,6 @@ services:
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       MOMENTUM_OPERATOR: ${MOMENTUM_OPERATOR:-}
-      MOMENTUM_PLAY_LIVE: ${MOMENTUM_PLAY_LIVE:-}       # 1 = the welcome page sends Android users to Google Play
       # bug reports / feature requests as issues of the public repo (server/github.py) - empty = off
       GITHUB_REPO: ${GITHUB_REPO:-}
       GITHUB_TOKEN: ${GITHUB_TOKEN:-}
@@ -49,7 +48,7 @@ services:
       PROMO_PUBLIC_SECRET: ${PROMO_PUBLIC_SECRET:-}
     volumes:
       - app-data:/data
-      # the release APK offered at /app.apk (copied here on deploy)
+      # the website APK's farewell build at /app.apk (uploaded by hand once, CLAUDE.md "Play Store")
       - ./apk:/app/android/app/build/outputs/apk/release:ro
       # the admin app at /admin.apk (deploy.sh --admin)
       - ./apk-admin:/app/android/admin/build/outputs/apk/release:ro

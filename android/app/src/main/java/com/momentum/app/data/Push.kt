@@ -55,9 +55,12 @@ object Push {
 }
 
 class MomentumMessagingService : FirebaseMessagingService() {
-    override fun onNewToken(token: String) = Push.send(applicationContext, token)
+    override fun onNewToken(token: String) {
+        if (!com.momentum.app.BuildConfig.FAREWELL) Push.send(applicationContext, token)
+    }
 
     override fun onMessageReceived(message: RemoteMessage) {
+        if (com.momentum.app.BuildConfig.FAREWELL) return        // the website APK's farewell: no notifications, no calls
         val d = message.data
         // a call (server/calls.py): ringing / its end, handled on the main thread (data/Calls.kt)
         if (d["type"] == "call" || d["type"] == "call_end") {

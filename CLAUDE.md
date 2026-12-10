@@ -19,7 +19,7 @@ group rules, challenges, leaderboards). Bilingual DE/EN, dark pixel style
 | | Android | iOS (and any browser) |
 |---|---|---|
 | Where | `android/` (Kotlin, Jetpack Compose) | `web/` (PWA: Vite + TypeScript + Preact) |
-| Served | `/app.apk` (download on the landing page) | `/app/` (install via Safari → "Zum Home-Bildschirm") |
+| Served | Google Play (`com.scriptum_zeta.momentum`) | `/app/` (install via Safari → "Zum Home-Bildschirm") |
 | Tests | `server/tests` + emulator check | `web/` unit tests (Vitest) + e2e (Playwright, WebKit/iPhone) |
 
 **Parity rule:** every user-facing feature or fix lands in **both** clients in the same
@@ -314,10 +314,10 @@ cd web && npm test && npm run e2e          # Vitest + Playwright (starts its own
 
 ## Ship
 
-**Android releases only when the user explicitly says so** - since 2026-11-29 only as a Play AAB ("Play Store" below;
-`--apk` is retired and refuses). `bash deploy/deploy.sh` deploys server + PWA (the old APK on the server stays):
-builds the PWA, uploads to `sz-dev-environments:/opt/momentum`,
-`docker compose up -d --build`. Run all tests first. Old APKs get HTTP 426 (background GETs exempt).
+**Android releases only when the user explicitly says so** - since 2026-11-29 only as a Play AAB ("Play Store" below).
+`bash deploy/deploy.sh` deploys server + PWA: builds the PWA, uploads to `sz-dev-environments:/opt/momentum`,
+`docker compose up -d --build`. Run all tests first. Website APKs older than the farewell build get HTTP 426 (background
+GETs exempt; "Play Store" below).
 CI/CD: GitHub Actions `ci.yml` (tests on push/PR) and `play-release.yml` (manual: signed bundle -> Play track,
 notes from the newest CHANGELOG section); secrets and the Play service account: `docs/ci.md`.
 
@@ -344,9 +344,14 @@ notes from the newest CHANGELOG section); secrets and the Play service account: 
   passwords in `android/keystore.properties` - both never in a repo / never uploaded; losing them = Play support
   ticket). Own package `com.scriptum_zeta.momentum` (com.momentum.app was taken on Play; Play Console app created
   2026-11-29); the website APK keeps `com.momentum.app` on the debug key, both can be installed side by side.
-  Owner's call 2026-11-29: Android goes out **only via Play**; the website APK (`/app.apk`, `deploy.sh --apk`) is over.
-  The Play app is public since 2026-12-04 (https://play.google.com/store/apps/details?id=com.scriptum_zeta.momentum);
-  `MOMENTUM_PLAY_LIVE=1` is set in the server's `.env` (the welcome page's Android button leads to Play, not `/app.apk`).
+  Owner's call 2026-11-29: Android goes out **only via Play**. The Play app is public since 2026-12-04
+  (https://play.google.com/store/apps/details?id=com.scriptum_zeta.momentum); the welcome page has no APK anymore.
+  Website APK farewell (2026-12-10, owner's call: block them completely, send them to Play): buildType `farewell`
+  (`gradlew :app:assembleFarewell -PmomentumServer=https://momentum.mal-zeta.de`; debug key like the old website APKs, so
+  it installs over them) shows only `ui/Farewell.kt` (Play button + the recovery key, no pushes / calls / background
+  checks). Uploaded by hand as `/opt/momentum/apk/app-release.apk` + its `output-metadata.json` (versionCode 948820):
+  older website APKs get 426 and their update screen downloads it from `/app.apk` (`app.latest_app`, meta `update_url`).
+  Once no website APK calls anymore, remove `/app.apk`, the gate and the `./apk` volume.
   Play's reviewers log in as `playreview` (user 17, `momentum+playreview@scriptum-zeta.com`, confirmed, daily limit
   off; password only in the Play Console "Anmeldedaten") - keep that account working. Firebase: release builds (= Play) read
   `app/src/release/google-services.json` (new project `momentum-4759c` in the company's Google account, only the Play

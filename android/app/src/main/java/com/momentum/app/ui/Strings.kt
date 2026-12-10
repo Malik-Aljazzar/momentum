@@ -451,6 +451,13 @@ interface Strings {
     val updateTitle: String
     val updateText: String
     val updateButton: String
+    // the website APK's farewell build (ui/Farewell.kt): Android only from Google Play
+    val farewellTag: String
+    val farewellTitle: String
+    val farewellText: String
+    val farewellButton: String
+    val farewellKeyText: String
+    val farewellAfter: String
     // what's new after an update (CHANGELOG.md)
     val whatsNewTitle: String
     val whatsNewHint: String
@@ -1440,6 +1447,12 @@ object De : Strings {
     override val updateTitle = "Zeit für ein Update"
     override val updateText = "Es gibt eine neue Version von Momentum. Lade sie auf der Webseite herunter und installiere sie – danach geht es genau dort weiter, wo du warst."
     override val updateButton = "Zur Webseite"
+    override val farewellTag = "Umgezogen"
+    override val farewellTitle = "Momentum ist jetzt bei Google Play"
+    override val farewellText = "Diese App von der Webseite geht nicht mehr. Lade Momentum bei Google Play und melde dich dort an – dein Momentum, deine Regeln, Posts und Chats sind alle da."
+    override val farewellButton = "Zu Google Play"
+    override val farewellKeyText = "Deine verschlüsselten Chats öffnet die neue App nur mit diesem Schlüssel. Kopier ihn oder schreib ihn dir auf:"
+    override val farewellAfter = "Läuft die neue App, kannst du diese hier löschen."
     override val whatsNewTitle = "Was ist neu"
     override val whatsNewHint = "Nach jedem Update zeigt dir Momentum, was sich geändert hat."
     override val whatsNewOpen = "Alle Änderungen"
@@ -2418,6 +2431,12 @@ object En : Strings {
     override val updateTitle = "Time to update"
     override val updateText = "There's a new version of Momentum. Download it on the website and install it – you'll continue right where you left off."
     override val updateButton = "Go to website"
+    override val farewellTag = "Moved"
+    override val farewellTitle = "Momentum is on Google Play now"
+    override val farewellText = "This app from the website doesn't work anymore. Get Momentum on Google Play and log in there – your momentum, rules, posts and chats are all there."
+    override val farewellButton = "Open Google Play"
+    override val farewellKeyText = "The new app opens your encrypted chats only with this key. Copy it or write it down:"
+    override val farewellAfter = "Once the new app runs, you can delete this one."
     override val whatsNewTitle = "What's new"
     override val whatsNewHint = "After every update Momentum shows you what changed."
     override val whatsNewOpen = "All changes"
