@@ -30,7 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 @Composable
-fun StatsTab(api: Api, onLogout: () -> Unit, onAuthError: () -> Unit) {
+fun StatsTab(api: Api, onUsers: () -> Unit, onLogout: () -> Unit, onAuthError: () -> Unit) {
     var stats by remember { mutableStateOf<Stats?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var reload by remember { mutableIntStateOf(0) }
@@ -62,7 +62,7 @@ fun StatsTab(api: Api, onLogout: () -> Unit, onAuthError: () -> Unit) {
                 S.t("Aktiv 7 T.", "Active 7 d") to t["active_7d"],
                 S.t("Aktiv 30 T.", "Active 30 d") to t["active_30d"],
                 S.t("Regeln", "Rules") to t["rules"],
-            ))
+            ), taps = listOf(onUsers))          // the users tile opens the list of players (Users.kt)
             SectionTitle(S.t("Aktive Spieler · 30 Tage", "Active players · 30 days"))
             DayBars(st.days, Px.Yellow) { it.active }
             SectionTitle(S.t("Neue Konten · 30 Tage", "New accounts · 30 days"))
@@ -86,16 +86,18 @@ fun StatsTab(api: Api, onLogout: () -> Unit, onAuthError: () -> Unit) {
     }
 }
 
-/** KPI tiles: the number big, its label small. */
+/** KPI tiles: the number big, its label small; a tile with an action in [taps] opens something (label ends in ">"). */
 @Composable
-private fun Tiles(values: List<Pair<String, Int?>>, colors: List<Color> = emptyList(), columns: Int = 2) {
+private fun Tiles(values: List<Pair<String, Int?>>, colors: List<Color> = emptyList(), columns: Int = 2,
+                  taps: List<(() -> Unit)?> = emptyList()) {
     for ((r, row) in values.chunked(columns).withIndex()) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             row.forEachIndexed { i, (label, n) ->
-                PixelCard(Modifier.weight(1f)) {
+                val tap = taps.getOrNull(r * columns + i)
+                PixelCard(Modifier.weight(1f), onClick = tap) {
                     Column {
                         Text(count((n ?: 0).toLong()), style = T.number.copy(color = colors.getOrNull(r * columns + i) ?: Px.Text))
-                        Text(label.uppercase(), style = T.label, maxLines = 1)
+                        Text(label.uppercase() + if (tap != null) " >" else "", style = T.label, maxLines = 1)
                     }
                 }
             }

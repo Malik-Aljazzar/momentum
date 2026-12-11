@@ -1,5 +1,5 @@
 """API of the admin app (android/admin): reports with their status, server statistics, storage and its limit,
-the content filter's review list, the players' content reports (server/contentreports.py), the promo posts
+the content filter's review list, every player (newest first), the players' content reports (server/contentreports.py), the promo posts
 (server/promo.py), and the alerts the admin app turns into notifications (`collect_alerts`).
 
 Only accounts with `User.admin` (python -m server.admin grant <username>) get in, through their own login
@@ -15,8 +15,8 @@ from sqlalchemy import delete, func, select
 
 from . import security, storage
 from .blobs import BlobUnavailable
-from .db import (AuthToken, Challenge, ContentReport, Conversation, Media, Message, Post, PromoPost, PromoRevision,
-                 Report, Rule, Story, User, UserActivity, utcnow)
+from .db import (AuthToken, Challenge, ContentReport, Conversation, Event, Media, Message, Post, PromoPost,
+                 PromoRevision, Report, Rule, Story, User, UserActivity, utcnow)
 from .posts import page_args
 
 STATUSES = ("new", "todo", "done")
@@ -288,6 +288,27 @@ def register(app, db, api_error, quota, check_password_login, issue_token):
                 reports_done=reports.get("done", 0)),
             days=[dict(day=d, active=active.get(d, 0), signups=signups.get(d, 0), posts=posts.get(d, 0),
                        messages=messages.get(d, 0)) for d in days])
+
+    # ---- players (the stats' "users" tile)
+
+    @app.get("/api/admin/users")
+    @admin_only
+    async def admin_users():
+        """Every player, newest account first (paged): how they log in, whether they got past choosing a name, their
+        taps (acc / dec), posts + stories, momentum and last active day (Berlin)."""
+        offset, limit = page_args()
+        taps = (select(func.count()).select_from(Event)
+                .where(Event.user_id == User.id, Event.kind.in_(("acc", "dec"))).scalar_subquery())
+        last = select(func.max(UserActivity.day)).where(UserActivity.user_id == User.id).scalar_subquery()
+        rows = (await g.s.execute(select(User, taps, last).order_by(User.created_at.desc(), User.id.desc())
+                                  .offset(offset).limit(limit))).all()
+        return jsonify(
+            users=[dict(id=u.id, username=u.username, named=bool(u.username_set), created_at=iso(u.created_at),
+                        google=u.google_sub is not None, password=bool(u.password_hash),
+                        confirmed=u.email_confirmed_at is not None, admin=bool(u.admin), momentum=int(u.momentum),
+                        posts=u.posts_total or 0, taps=n or 0, last_active=str(day) if day else None)
+                   for u, n, day in rows],
+            total=await g.s.scalar(select(func.count()).select_from(User)) or 0)
 
     # ---- storage
 

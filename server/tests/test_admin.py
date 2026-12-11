@@ -84,6 +84,29 @@ def test_stats(tmp_path):
     run(tmp_path, scenario)
 
 
+def test_users_newest_first(tmp_path):
+    async def scenario(app, c):
+        ann, boss = await user(c, "ann"), await user(c, "boss")
+        await ann.req("post", "/api/posts", json={"text": "Hallo"})
+        task = next(r for r in (await ann.req("get", "/api/state"))["state"]["rules"] if r["name"] == "Task done")
+        await ann.req("post", f"/api/rules/{task['id']}/trigger")
+        # signed up, never chose a name (like Play's test devices after a release)
+        await c.post("/api/auth/register", json={"email": "x@example.com", "password": "secret1", "language": "en"})
+        await ann.req("get", "/api/admin/users", status=401)                 # a game session
+        boss = await make_admin(app, c, boss)
+
+        res = await boss.req("get", "/api/admin/users")
+        assert res["total"] == 3
+        nameless, b, a = res["users"]
+        assert not nameless["named"] and nameless["taps"] == 0 and nameless["posts"] == 0
+        assert b["username"] == "boss" and b["admin"] and b["named"]
+        assert a["username"] == "ann" and not a["admin"] and a["password"] and not a["google"]
+        assert a["posts"] == 1 and a["taps"] == 1 and a["momentum"] > 0 and a["last_active"] and a["created_at"].endswith("Z")
+        page = await boss.req("get", "/api/admin/users?offset=1&limit=1")
+        assert [u["username"] for u in page["users"]] == ["boss"]
+    run(tmp_path, scenario)
+
+
 def test_storage_by_category_and_the_limit(tmp_path):
     async def scenario(app, c):
         ann, ben, boss = await user(c, "ann"), await user(c, "ben"), await user(c, "boss")

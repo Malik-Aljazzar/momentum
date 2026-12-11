@@ -60,6 +60,7 @@ sealed interface Screen {
     data class PromoDetail(val id: Int) : Screen
     data object PromoReview : Screen
     data object PromoSettings : Screen
+    data object Users : Screen
 }
 
 class MainActivity : ComponentActivity() {
@@ -145,7 +146,7 @@ fun AdminApp(api: Api, requestedTab: Int? = null, onTabOpened: () -> Unit = {}, 
                     2 -> ContentReportsTab(api, onOpen = { open(Screen.Viewer(it)) }, onAuthError = logout)
                     3 -> FlaggedTab(api, onOpen = { open(Screen.Viewer(it)) }, onAuthError = logout)
                     4 -> StorageTab(api, onOpen = { open(Screen.CategoryDetail(it)) }, onAuthError = logout)
-                    else -> StatsTab(api, onLogout = logout, onAuthError = logout)
+                    else -> StatsTab(api, onUsers = { open(Screen.Users) }, onLogout = logout, onAuthError = logout)
                 }
             }
         }
@@ -156,6 +157,7 @@ fun AdminApp(api: Api, requestedTab: Int? = null, onTabOpened: () -> Unit = {}, 
             is Screen.PromoDetail -> Overlay { PromoPostScreen(api, top.id, onBack = ::back) }
             Screen.PromoReview -> Overlay { PromoReviewScreen(api, onBack = ::back) }
             Screen.PromoSettings -> Overlay { PromoSettingsScreen(api, onBack = ::back) }
+            Screen.Users -> Overlay { UsersScreen(api, onBack = ::back, onAuthError = logout) }
             Screen.Home, is Screen.Tab -> {}
         }
     }

@@ -210,6 +210,17 @@ data class PromoConfig(val settings: PromoSettings, val worker: PromoWorker, val
 @Serializable
 data class Stats(val totals: Map<String, Int>, val days: List<Day>)
 
+/** A player (Users.kt): how they log in, whether they chose a name ([named]), what they did; [last_active] is a day. */
+@Serializable
+data class AdminUser(
+    val id: Int, val username: String, val named: Boolean = true, val created_at: String? = null,
+    val google: Boolean = false, val password: Boolean = false, val confirmed: Boolean = false, val admin: Boolean = false,
+    val momentum: Long = 0, val posts: Int = 0, val taps: Int = 0, val last_active: String? = null,
+)
+
+@Serializable
+data class UserPage(val users: List<AdminUser>, val total: Int)
+
 /** Client for the admin endpoints under /api/admin (and the login). */
 class Api(var baseUrl: String, var token: String?) {
     val client: OkHttpClient = OkHttpClient.Builder()
@@ -286,6 +297,10 @@ class Api(var baseUrl: String, var token: String?) {
     }
 
     suspend fun stats(): Stats = json.decodeFromString(call("GET", "/admin/stats"))
+
+    /** every player, newest account first */
+    suspend fun users(offset: Int, limit: Int = 30): UserPage =
+        json.decodeFromString(call("GET", "/admin/users?offset=$offset&limit=$limit"))
 
     /** review: waiting | ok | keep */
     suspend fun flagged(review: String, offset: Int, limit: Int = 30): FlaggedPage =
