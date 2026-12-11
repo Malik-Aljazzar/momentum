@@ -50,5 +50,10 @@ Optional: in Settings -> Environments -> `play` add the owner as required review
 3. Then `git tag v1.0.1 && git push origin v1.0.1` -> production, sent to Google's review (or Run workflow ->
    `production`; status `draft` only prepares it in the Play Console). Only commits on `main` are released.
 
+In the app (`android/.../data/PlayUpdate.kt`, Play builds): a newer version on Play is offered at once (Play's download
+dialog, then a "restart" bar). Must-update = Run workflow with `mandatory` ticked (in-app update priority 5; tags are
+always 0): the apps block until it's installed. Play reports the priority of the NEWEST release only - a normal release
+right after a must-update lifts the must for players still older than it.
+
 versionCode is the build minute (always increasing); versionName = the tag's version (`1.0.1`), local builds without
 `-PappVersion` keep `1.0.<yyMMdd.HHmm>`.

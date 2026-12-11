@@ -3,7 +3,8 @@
 #  - by hand: Actions -> "Play release" -> Run workflow (track, status, optional version; afterwards the run tags the
 #    commit with that version)
 # Runs the Android unit tests, builds the signed bundle (-Pplay, versionName = the version), takes the release notes
-# from the newest CHANGELOG.md section and uploads it with the Play Developer API.
+# from the newest CHANGELOG.md section and uploads it with the Play Developer API. In-app update priority: 0 (the apps
+# offer the update), 5 with the manual input "mandatory" (the apps block until it's installed; tag releases: always 0).
 name: Play release
 
 on:
@@ -25,6 +26,10 @@ on:
         type: choice
         options: [completed, draft]
         default: completed
+      mandatory:
+        description: "Must-update: the apps can't be used until they have this version (in-app update priority 5; else 0 = the app offers it, data/PlayUpdate.kt)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write          # a manual run pushes its version tag
@@ -141,6 +146,7 @@ jobs:
           track: ${{ steps.v.outputs.track }}
           status: ${{ steps.v.outputs.status }}
           whatsNewDirectory: whatsnew
+          inAppUpdatePriority: ${{ inputs.mandatory && 5 || 0 }}
 
       - name: Tag the released commit (manual runs)
         if: github.event_name == 'workflow_dispatch'

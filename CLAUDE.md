@@ -26,7 +26,8 @@ group rules, challenges, leaderboards). Bilingual DE/EN, dark pixel style
 change, with tests on both sides, and both are deployed together by `deploy/deploy.sh`.
 Platform-only things are listed here and nowhere else:
 
-- Android only: home-screen widgets, CameraX in-app camera, Media3 on-device video
+- Android only: in-app updates from Play (`data/PlayUpdate.kt`: offer + "restart" bar; must-update = play-release.yml
+  input `mandatory`, priority 5 -> `UpdateScreen`), home-screen widgets, CameraX in-app camera, Media3 on-device video
   compression, WorkManager background checks, volume-key sound toggle; calls: the phone's ringtone, full-screen
   CallStyle ringing over the lock screen (FCM), the speaker switch, screen off at the ear, CallService (background).
 - PWA calls: 8-bit tones from Web Audio (`calltones.ts`), no speaker switch, rings only while open (else a Web Push).

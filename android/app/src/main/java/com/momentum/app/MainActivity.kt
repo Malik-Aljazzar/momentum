@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.os.Build
 import androidx.activity.result.contract.ActivityResultContracts
 import com.momentum.app.data.Notifier
+import com.momentum.app.data.PlayUpdate
 import android.os.Bundle
 import androidx.activity.SystemBarStyle
 import androidx.activity.ComponentActivity
@@ -17,6 +18,10 @@ import com.momentum.app.ui.MomentumTheme
 
 class MainActivity : ComponentActivity() {
     private val vm: AppViewModel by viewModels()
+    // Play's update screens (data/PlayUpdate.kt)
+    private val updateLauncher = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
+        PlayUpdate.onResult(it.resultCode)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -56,6 +61,12 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         if (!BuildConfig.FAREWELL) vm.onForegroundChanged(true)
+        if (BuildConfig.PLAY) PlayUpdate.check(this, updateLauncher)      // a newer version on Play?
+    }
+
+    override fun onDestroy() {
+        PlayUpdate.detach(updateLauncher)
+        super.onDestroy()
     }
 
     override fun onPause() {

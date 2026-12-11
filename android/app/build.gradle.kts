@@ -155,5 +155,6 @@ dependencies {
     implementation("androidx.credentials:credentials-play-services-auth:1.3.0")
     implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
     implementation("io.getstream:stream-webrtc-android:1.3.10")                  // calls: WebRTC (data/Calls.kt)
+    implementation("com.google.android.play:app-update:2.1.0")                   // updates from Play in the app (data/PlayUpdate.kt)
     testImplementation("junit:junit:4.13.2")       // JVM tests (the chat encryption against the shared vector)
 }

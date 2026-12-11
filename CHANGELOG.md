@@ -6,6 +6,14 @@ points. A version heading is any unique text (the date; a second release on the 
 e.g. `2026-11-02 b`) - only the order in this file matters. Rules: keep the format, every user-facing
 change gets a line, no empty versions.
 
+## 2026-12-11
+
+### DE
+- Android: Updates kommen jetzt direkt in der App. Gibt es bei Google Play eine neue Version, fragt Momentum, ob es sie laden soll, lädt sie im Hintergrund und bietet dir dann „Neu starten“ an – du musst nicht mehr selbst in den Play Store.
+
+### EN
+- Android: updates now come right in the app. When Google Play has a new version, Momentum asks whether to download it, loads it in the background and then offers you "Restart" – no more trips to the Play Store.
+
 ## 2026-12-08
 
 ### DE

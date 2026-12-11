@@ -32,6 +32,14 @@ class Prefs(context: Context) {
         get() = sp.getLong("notify_hint_until", 0L)
         set(value) = sp.edit().putLong("notify_hint_until", value).apply()
 
+    /** The Play version whose download the player turned down, and when (data/PlayUpdate.kt asks again later). */
+    var updateDeclined: Int
+        get() = sp.getInt("update_declined", 0)
+        set(value) = sp.edit().putInt("update_declined", value).apply()
+    var updateDeclinedAt: Long
+        get() = sp.getLong("update_declined_at", 0L)
+        set(value) = sp.edit().putLong("update_declined_at", value).apply()
+
     /** Newest message / notification already shown in the app or notified (no second notification). */
     var lastMessageSeen: Int
         get() = sp.getInt("last_message_seen", 0)

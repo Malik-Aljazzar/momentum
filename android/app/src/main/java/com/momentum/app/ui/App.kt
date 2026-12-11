@@ -57,6 +57,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.momentum.app.AppViewModel
 import com.momentum.app.Screen
+import com.momentum.app.data.PlayUpdate
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
@@ -69,6 +70,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.border
 import kotlinx.serialization.json.put
 import kotlin.random.Random
 
@@ -118,7 +120,7 @@ fun MomentumApp(vm: AppViewModel) {
             StoryHost(vm)                                  // stories, full screen
             MediaHost(vm)                                  // big view of photos / videos, tapped rule triggers
             if (vm.screen == Screen.Main) CallHost(vm)     // a call: its screen, or the small window when minimized
-            if (vm.updateRequired) UpdateScreen(vm)        // blocks everything until the app is updated
+            if (vm.updateRequired || PlayUpdate.mandatory) UpdateScreen(vm)     // blocks everything until the app is updated
         }
     }
 }
@@ -268,6 +270,9 @@ private fun MainScreen(vm: AppViewModel) {
                     else pager.animateScrollToPage(pages.indexOf(selected))
                 }
             }
+            // a new version from Play is downloaded: only right above the tab bar, never during a call (restart ends it)
+            if (stack.isEmpty() && PlayUpdate.ready && !PlayUpdate.mandatory && com.momentum.app.data.Calls.view == null &&
+                vm.online && vm.pending == 0) UpdateReadyBar(Modifier.align(Alignment.BottomCenter))
             stack.lastOrNull()?.let { route ->
                 // the message list and other people's profiles keep the tab bar, like Instagram
                 val keepTabs = route == Route.Chats || route is Route.UserProfile || route is Route.Leaderboard
@@ -494,11 +499,31 @@ private fun HyperspaceOverlay(vm: AppViewModel, onClose: () -> Unit) {
 }
 
 
-/** Outdated app: nothing works until the new version is installed (download on the website). */
+/** A new version from Play is downloaded (data/PlayUpdate.kt): restart = install it now; later = at the next start. */
+@Composable
+private fun UpdateReadyBar(modifier: Modifier) {
+    val S = LocalStrings.current
+    Column(
+        modifier.navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = TAB_BAR_HEIGHT + 12.dp).fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp)).background(Px.Card).border(1.dp, Px.Yellow, RoundedCornerShape(16.dp))
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(S.updateReady, style = T.bodyStrong)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PxButton(S.updateRestart, Modifier.weight(1f)) { PlayUpdate.restart() }
+            PxButton(S.notNow, Modifier.weight(1f), style = BtnStyle.Ghost) { PlayUpdate.later() }
+        }
+    }
+}
+
+/** Outdated app: nothing works until the new version is installed (website APKs: download on the website; Play: a
+ *  must-update, data/PlayUpdate.kt - the button opens Play's update screen). */
 @Composable
 private fun UpdateScreen(vm: AppViewModel) {
     val S = LocalStrings.current
     val uri = androidx.compose.ui.platform.LocalUriHandler.current
+    val play = PlayUpdate.mandatory && !vm.updateRequired
     BackHandler(enabled = true) {}                       // can't be dismissed
     Box(
         Modifier
@@ -516,11 +541,14 @@ private fun UpdateScreen(vm: AppViewModel) {
             Spacer(Modifier.height(10.dp))
             FitText(S.updateTitle, T.block, 40.sp, Modifier.fillMaxWidth())
             Spacer(Modifier.height(14.dp))
-            Text(S.updateText, style = T.body, textAlign = TextAlign.Center)
+            Text(if (play) S.updatePlayText else S.updateText, style = T.body, textAlign = TextAlign.Center)
             Spacer(Modifier.height(26.dp))
-            PxButton(S.updateButton, Modifier.width(280.dp)) { runCatching { uri.openUri(vm.updateUrl) } }
+            PxButton(if (play) S.updatePlayButton else S.updateButton, Modifier.width(280.dp)) {
+                val page = { runCatching { uri.openUri(vm.updateUrl) }; Unit }
+                if (play) PlayUpdate.updateNow(page) else page()
+            }
             Spacer(Modifier.height(10.dp))
-            Text("v" + com.momentum.app.BuildConfig.VERSION_NAME + (vm.meta?.app?.versionName?.takeIf { it.isNotEmpty() }
+            Text("v" + com.momentum.app.BuildConfig.VERSION_NAME + (vm.meta?.app?.versionName?.takeIf { it.isNotEmpty() && !play }
                 ?.let { "  →  v$it" } ?: ""), style = T.small.copy(fontSize = 12.sp))
         }
     }
