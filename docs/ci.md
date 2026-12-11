@@ -54,6 +54,8 @@ In the app (`android/.../data/PlayUpdate.kt`, Play builds): a newer version on P
 dialog, then a "restart" bar). Must-update = Run workflow with `mandatory` ticked (in-app update priority 5; tags are
 always 0): the apps block until it's installed. Play reports the priority of the NEWEST release only - a normal release
 right after a must-update lifts the must for players still older than it.
+Test it with two internal builds: install `-rc1` from Play, then tag `-rc2` - opening the app offers it (verified
+with 1.0.4-rc1 -> rc2 on 2026-12-11; don't tap "update" in the Play Store meanwhile, Play may report it with a delay).
 
 versionCode is the build minute (always increasing); versionName = the tag's version (`1.0.1`), local builds without
 `-PappVersion` keep `1.0.<yyMMdd.HHmm>`.
