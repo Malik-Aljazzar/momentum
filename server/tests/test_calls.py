@@ -21,6 +21,12 @@ async def token_of(p):
     return p.h["Authorization"].removeprefix("Bearer ")
 
 
+async def pushed():
+    """Until the pushes the server started (calls.spawn) are out - a fixed sleep was too short on a slow CI runner."""
+    while calls._tasks:
+        await asyncio.gather(*list(calls._tasks))
+
+
 class Socket:
     """One phone's call socket."""
 
@@ -151,13 +157,13 @@ def test_missed_declined_busy_and_pushes(tmp_path):
         ab = (await ann.req("post", "/api/conversations/direct", json={"username": "ben"}))["conversation"]["id"]
         # nobody answers: missed after RING_SECONDS
         call = (await ann.req("post", f"/api/conversations/{ab}/call", json={"device": "a"}))["call"]
-        await asyncio.sleep(0.2)
+        await pushed()
         assert [(t, d["type"], ttl) for t, d, ttl in fcm.sent] == [("ben-fcm", "call", calls.RING_SECONDS)]
         assert fcm.sent[0][1]["name"] == "ann" and fcm.sent[0][1]["video"] == 0
         ring = web.sent[0][1]
         assert ring["tag"] == f"call-{call['id']}" and ring["body"] == "Eingehender Sprachanruf" and ring["url"].endswith(f"call:{call['id']}")
         await calls.sweep(app, now=time.monotonic() + calls.RING_SECONDS + 1)
-        await asyncio.sleep(0.2)
+        await pushed()
         assert (fcm.sent[-1][1]["type"], fcm.sent[-1][1]["missed"]) == ("call_end", 1)
         assert web.sent[-1][1]["body"] == "Verpasster Sprachanruf" and len(fcm.sent) == 2
         line = (await ben.req("get", f"/api/conversations/{ab}/messages"))["messages"][-1]["call"]
@@ -168,7 +174,7 @@ def test_missed_declined_busy_and_pushes(tmp_path):
         pushes = len(fcm.sent)
         call = (await ann.req("post", f"/api/conversations/{ab}/call", json={"device": "a"}))["call"]
         await ben.req("post", f"/api/calls/{call['id']}/decline")
-        await asyncio.sleep(0.2)
+        await pushed()
         # ben's phones stop ringing, but no "missed" (the PWA hears nothing: iOS would have to show it)
         assert [(d["type"], d["missed"]) for _, d, _ in fcm.sent[pushes:]] == [("call", 0), ("call_end", 0)]
         assert web.sent[-1][1].get("ring")
@@ -215,14 +221,14 @@ def test_web_devices_ring_again_until_answered_unless_the_screen_shows_it(tmp_pa
         call = (await ann.req("post", f"/api/conversations/{ab}/call", json={"device": "a"}))["call"]
         ben_id = ann_id(call, "ben")
         peer = app.calls.live[call["id"]].peers[ben_id]
-        await asyncio.sleep(0.2)
+        await pushed()
         assert [d["round"] for _, d, _ in web.sent] == [0] and len(fcm.sent) == 1
 
         async def sweep_after(seconds):
             """[seconds] after the last ringing push."""
             now = peer.rung_at + seconds
             await calls.sweep(app, now=now)
-            await asyncio.sleep(0.2)
+            await pushed()
             return now
 
         await sweep_after(calls.RING_AGAIN - 1)                 # not yet
@@ -257,7 +263,7 @@ def test_web_devices_ring_again_until_answered_unless_the_screen_shows_it(tmp_pa
         # missed: the notification closes the ringing rounds (same call, sw-plugin.ts)
         call = (await ann.req("post", f"/api/conversations/{ab}/call", json={"device": "a"}))["call"]
         await calls.sweep(app, now=time.monotonic() + calls.RING_SECONDS + 1)
-        await asyncio.sleep(0.2)
+        await pushed()
         missed = web.sent[-1][1]
         assert missed["call"] == call["id"] and missed["tag"] == f"call-{call['id']}" and not missed.get("ring")
     run(tmp_path, scenario)

@@ -62,7 +62,9 @@ test("titles in the profile, the Nine tab and the Larper election", async ({ pag
   const electionTab = tab(page, "election")
   await expect(electionTab).toBeVisible()
   expect((await electionTab.boundingBox())!.height).toBeGreaterThan(20)
-  await electionTab.click()
+  // the card on my profile leads to the same tab
+  await tab(page, "profile").click()
+  await page.getByRole("button", { name: /Larper-Wahl läuft/ }).click()
   await expect(page.locator(".topbar").getByText("Larper-Wahl", { exact: true })).toBeVisible()
   await expect(page.getByText(`${before.voters} von 10 nötigen Stimmen`)).toBeVisible()
   await page.getByPlaceholder("Spieler suchen").fill(ben.name)
@@ -74,8 +76,9 @@ test("titles in the profile, the Nine tab and the Larper election", async ({ pag
   const e = (await api(request, ann.token, "GET", "/nine/election")).election
   expect(e.my_vote.username).toBe(ben.name)
   expect(e.top.find((c: { user: { username: string } }) => c.user.username === ben.name).votes).toBe(1)
-  // the card on my profile leads to the same tab
+  // voted: the card on my profile is gone at once (report #78)
   await tab(page, "profile").click()
-  await page.getByRole("button", { name: /Larper-Wahl läuft/ }).click()
+  await expect(page.getByRole("button", { name: /Larper-Wahl läuft/ })).toHaveCount(0)
+  await electionTab.click()
   await expect(page.getByText(`Deine Stimme: @${ben.name}`)).toBeVisible()
 })

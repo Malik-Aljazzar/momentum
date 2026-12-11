@@ -6,7 +6,7 @@ import { NINE_COLORS } from "../gfx/banners"
 import { pixelScale } from "../gfx/engine"
 import type { ElectionState, NineResponse, NineTitle, UserCard } from "../model"
 import { nav } from "../nav"
-import { nineLore, online, req, showToast, state } from "../store"
+import { nineLore, online, refresh, req, showToast, state } from "../store"
 import { lang, S } from "../strings"
 import { Avatar, BannerBg, Label, OfflineState, PixelIcon, PxButton, PxTextField, TopBar } from "../ui/components"
 
@@ -139,7 +139,7 @@ export function ElectionTab() {
   }, [q])
   const vote = async (u: UserCard) => {
     const r = await req<{ election: ElectionState }>("POST", "/nine/election/vote", { username: u.username })
-    if (r) { setE(r.election); showToast(s.electionVoted) }
+    if (r) { setE(r.election); showToast(s.electionVoted); void refresh() }     // the profile's election card goes
   }
   if (!e) return !online.value ? <OfflineState /> : null
   const me = state.value?.user.username

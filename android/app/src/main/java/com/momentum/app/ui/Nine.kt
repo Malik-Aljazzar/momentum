@@ -313,6 +313,7 @@ fun ElectionTab(vm: AppViewModel) {
                             vm.req<ElectionResponse>("POST", "/nine/election/vote", buildJsonObject { put("username", u.username) })?.let {
                                 e = it.election
                                 vm.showToast(S.electionVoted)
+                                vm.refresh()            // the profile's election card goes
                             }
                         }
                     }
