@@ -160,7 +160,58 @@ data class PromoPost(
     /** publishing failed (status failed with a ready revision): what the platforms said; approve again / new time = retry */
     val publish_error: String = "",
     val usage: PromoPostUsage? = null,
+    /** a posted post's newest numbers per platform (server/promo_insights.py) */
+    val numbers: Map<String, PromoNumbers> = emptyMap(),
+    /** Fable's latest analysis of it */
+    val analysis: PromoAnalysisRef? = null,
 )
+
+/** A platform's numbers of a posted post: [status] ok | private (only our account sees it) | unavailable | error;
+ *  [stage] = when they were taken ("1d", "3d", "7d", "now"). */
+@Serializable
+data class PromoNumbers(
+    val status: String = "", val error: String = "", val stage: String = "", val taken_at: String? = null,
+    val metrics: Map<String, Double> = emptyMap(), val account: Map<String, Double> = emptyMap(),
+)
+
+@Serializable
+data class PromoAnalysisRef(val id: Int, val status: String)
+
+@Serializable
+data class PromoPostRef(val id: Int, val topic: String = "", val kind: String = "", val hook: String = "", val posted_at: String? = null)
+
+/** A playbook rule the admin approved: every worker job gets the active ones. */
+@Serializable
+data class PromoRule(
+    val id: Int, val kind: String = "rule", val text: String = "", val why: String = "", val sources: List<String> = emptyList(),
+    val active: Boolean = true, val created_at: String? = null, val updated_at: String? = null,
+)
+
+/** Fable's proposal: [op] add | change | remove ([rule_text] = the rule now), [status] open | approved | rejected | stale. */
+@Serializable
+data class PromoProposal(
+    val id: Int, val analysis_id: Int, val op: String = "add", val rule_id: Int? = null, val rule_text: String = "",
+    val kind: String = "rule", val text: String = "", val why: String = "", val evidence: List<String> = emptyList(),
+    val sources: List<String> = emptyList(), val status: String = "open", val decided_at: String? = null,
+    val decided_by: String = "", val created_at: String? = null, val post: PromoPostRef? = null,
+)
+
+/** Fable's look at a posted post: queued | making | done | failed. */
+@Serializable
+data class PromoAnalysis(
+    val id: Int, val status: String, val progress: String = "", val report: String = "", val error: String = "",
+    val created_at: String? = null, val finished_at: String? = null, val usage: PromoCost? = null, val post: PromoPostRef,
+    val numbers: Map<String, PromoNumbers> = emptyMap(), val proposals: List<PromoProposal> = emptyList(),
+)
+
+@Serializable
+data class PromoLearn(
+    val proposals: List<PromoProposal> = emptyList(), val rules: List<PromoRule> = emptyList(),
+    val analyses: List<PromoAnalysis> = emptyList(), val open: Int = 0,
+)
+
+@Serializable
+data class PromoDecision(val proposal: PromoProposal, val rules: List<PromoRule>)
 
 /** An idea for a promo post ("LIFE: snooze three times"); [used_post_id] = the post the worker made from it. */
 @Serializable
@@ -404,6 +455,23 @@ class Api(var baseUrl: String, var token: String?) {
         }
         return json.decodeFromString(call("PUT", "/admin/promo/settings", body))
     }
+
+    /** Fable's open proposals, the playbook and the analyses (newest first; [before] = the last analysis id shown). */
+    suspend fun promoLearn(before: Int? = null): PromoLearn =
+        json.decodeFromString(call("GET", "/admin/promo/learn" + (before?.let { "?before=$it" } ?: "")))
+
+    /** approve (with the admin's own wording, if changed) or reject a proposal */
+    suspend fun decideProposal(id: Int, approve: Boolean, text: String? = null): PromoDecision =
+        json.decodeFromString(call("POST", "/admin/promo/proposals/$id", buildJsonObject {
+            put("decision", if (approve) "approve" else "reject")
+            text?.let { put("text", it) }
+        }))
+
+    suspend fun deletePromoRule(id: Int) { call("DELETE", "/admin/promo/rules/$id") }
+
+    /** A posted post: fresh numbers, then Fable analyzes it (answers the analysis id). */
+    suspend fun analyzePromo(id: Int): Int =
+        json.parseToJsonElement(call("POST", "/admin/promo/$id/analyze")).jsonObject["analysis_id"]!!.jsonPrimitive.content.toInt()
 
     /** week: current | next - that week's posts now (only slots still ahead) */
     suspend fun promoBatch(week: String): Int =

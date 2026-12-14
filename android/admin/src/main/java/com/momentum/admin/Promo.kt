@@ -121,8 +121,11 @@ fun PromoKind(kind: String) =
 // ---------------------------------------------------------------- the tab
 
 @Composable
-fun PromoTab(api: Api, onOpen: (Int) -> Unit, onReview: () -> Unit, onSettings: () -> Unit, onAuthError: () -> Unit) {
+fun PromoTab(api: Api, onOpen: (Int) -> Unit, onReview: () -> Unit, onSettings: () -> Unit, onLearn: () -> Unit,
+             onAuthError: () -> Unit) {
     var group by rememberSaveable { mutableStateOf("review") }
+    var learnOpen by remember { mutableIntStateOf(0) }
+    LaunchedEffect(PromoBus.version) { runCatching { api.promoLearn() }.getOrNull()?.let { learnOpen = it.open } }
     val posts = remember { mutableStateListOf<PromoPost>() }
     val counts = remember { mutableStateMapOf<String, Int>() }
     var page by remember { mutableStateOf<PromoPage?>(null) }
@@ -172,6 +175,9 @@ fun PromoTab(api: Api, onOpen: (Int) -> Unit, onReview: () -> Unit, onSettings: 
 
     Column(Modifier.fillMaxSize()) {
         Header("PROMO") {
+            Text(S.t("LERNEN", "LEARN") + if (learnOpen > 0) " $learnOpen" else "",
+                style = T.button.copy(color = if (learnOpen > 0) Px.Lime else Px.Cyan, fontSize = 11.sp),
+                modifier = Modifier.clickable(onClick = onLearn).padding(6.dp))
             Text(S.t("EINSTELLUNGEN", "SETTINGS"), style = T.button.copy(color = Px.Yellow, fontSize = 11.sp),
                 modifier = Modifier.clickable(onClick = onSettings).padding(6.dp))
         }
@@ -618,6 +624,7 @@ fun PromoPostScreen(api: Api, id: Int, onBack: () -> Unit) {
                         SectionTitle(S.t("Notiz von Claude", "Claude's note"))
                         Text(shown.notes, style = T.small)
                     }
+                    PromoNumbersSection(api, p) { scope.launch { runCatching { api.promoPost(id) }.getOrNull()?.let(::take) } }
                     UsageSection(p, shown)
                 }
                 "caption" -> {

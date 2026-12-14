@@ -584,6 +584,14 @@ TikTok's account is connected on the page `/tiktok` (`server/tiktok_connect.py`,
 verbinden" = Login Kit, redirect URI `<origin>/tiktok` must be registered in TikTok's portal; stores `promo_tt_*`, `TikTok.enabled` =
 key + secret only, a refresh token from .env is just a seed). A platform without a channel = "manual" (shared from the admin app by hand). Files under `promo/` (admin API only,
 category "promo").
+Learning loop (2026-12-14, `server/promo_insights.py`): posted posts' numbers 1/3/7 days after posting (channels'
+`insights`: Instagram media insights incl. `reels_skip_rate` + comments, one call, refused metrics dropped; TikTok
+`video/query` - SELF_ONLY posts are "private", a login without `video.list` "unavailable", `TIKTOK_SCOPES` widens the
+login once the portal has the scopes) -> `PromoMetric`; 3 days after posting an analysis for the worker's analyst (Fable,
+`CLAUDE_ANALYST_MODEL`; worker 6+ only, before revisions): every number + the media + web research + its own read-only
+platform requests (`/api/promo-worker/analyses/<id>/api`, per-analysis `api_token`, the server's tokens) -> report +
+proposals (each needs evidence or sources, else dropped); the admin approves / rejects them in the admin app (PROMO ->
+LERNEN) -> `PromoRule` = the playbook every worker job gets (`playbook`, JOB.md "What our numbers showed").
 
 ## Shared decays (`server/decays.py`, clients: `ui/Decays.kt`, `web/src/screens/Decays.tsx`)
 

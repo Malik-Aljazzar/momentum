@@ -29,6 +29,9 @@
   "manual": the admin app shares the files and marks it posted by hand. Instagram fetches the files from the signed
   public route `/api/promo-public/<rev>/<i>/<sig>.jpg|mp4` (slides converted to JPEG there, nothing extra stored).
 
+- Learn: the platforms' numbers of posted posts, Fable's analyses and the playbook the admin approves from them live in
+  promo_insights.py; every worker job gets the playbook's active rules (`playbook`).
+
 Files live under promo/<post>/r<number>/ (served only by the admin API, with Range for the video player); revisions
 that weren't posted lose their files `PURGE_DAYS` after the post is done, the posted ones after `KEEP_DAYS`.
 """
@@ -46,7 +49,7 @@ from quart import Response, g, jsonify, request
 from sqlalchemy import func, select
 
 from .blobs import BlobUnavailable, MemoryStore
-from .db import Config, PromoIdea, PromoPost, PromoRevision, utcnow
+from .db import Config, PromoAnalysis, PromoIdea, PromoPost, PromoRevision, PromoRule, utcnow
 from .limits import SERVER_TZ
 from .promo_channels import Channel, ChannelError, default_channels, instagram_jpeg  # noqa: F401
 
@@ -488,6 +491,8 @@ async def tick(s, app, now=None):
             PromoPost.slot_at > now, PromoPost.slot_at <= now + RETRY_BEFORE)):
         post.retried = True
         await new_revision(s, post, "")
+    from . import promo_insights
+    await promo_insights.tick(s, now)
     await s.commit()
     # publishing when the server stopped: pick it up again (tasks that are running are not touched)
     for post in list(await s.scalars(select(PromoPost).where(PromoPost.status == "publishing"))):
@@ -536,6 +541,8 @@ async def run(app, db):
         try:
             async with db.session() as s:
                 await tick(s, app)
+            from . import promo_insights
+            promo_insights.start_collect(app)          # the platforms' numbers: a task of its own, never waited for
         except Exception:
             log.exception("promo round failed")
         try:
@@ -600,6 +607,13 @@ async def post_json(s, post, revisions=False):
                failed=revs[0].error if revs and revs[0].status == "failed" else "",
                publish_error=publish_error(post),
                usage=post_usage(revs))
+    if post.posted_at is not None:
+        from . import promo_insights
+        nums = await promo_insights.numbers(s, [post.id], comments=False)
+        out["numbers"] = promo_insights.latest(nums.get(post.id))
+        last = await s.scalar(select(PromoAnalysis).where(PromoAnalysis.post_id == post.id)
+                              .order_by(PromoAnalysis.id.desc()).limit(1))
+        out["analysis"] = dict(id=last.id, status=last.status) if last else None
     if revisions:
         out["revisions"] = [revision_json(r) for r in revs]
     return out
@@ -1026,6 +1040,9 @@ def register(app, db, admin_only, api_error):
                 return result
         return wrapper
 
+    from . import promo_insights
+    promo_insights.register(app, db, admin_only, api_error, worker_only, get_post)
+
     async def get_revision(rev_id):
         rev = await g.s.get(PromoRevision, rev_id)
         if rev is None or rev.status != "making":
@@ -1045,9 +1062,11 @@ def register(app, db, admin_only, api_error):
         app.promo_worker["paused_until"] = str(data.get("paused_until") or "")[:40] or None
         making = list(await g.s.scalars(select(PromoRevision).where(PromoRevision.status == "making")
                                         .order_by(PromoRevision.id)))
+        analysing = list(await g.s.scalars(select(PromoAnalysis).where(PromoAnalysis.status == "making")))
         app.promo_worker["busy"] = making[0].id if making else None
         app.promo_worker["making"] = [r.id for r in making]
-        for r in making:
+        app.promo_worker["analysing"] = [a.id for a in analysing]
+        for r in making + analysing:
             r.claimed_at = utcnow()            # the (only) worker is alive and on them: not dead jobs
         try:
             most = min(max(int(data.get("max") or 1), 1), 4)
@@ -1064,8 +1083,16 @@ def register(app, db, admin_only, api_error):
         else:
             app.promo_worker["paused"] = None
         paused = app.promo_worker["paused"]
-        if len(making) >= most or not data.get("take", data.get("claude")) or paused:
+        if len(making) + len(analysing) >= most or not data.get("take", data.get("claude")) or paused:
             return jsonify(job=None, paused=paused)
+        # an analysis first (minutes, and its lessons help the posts after it) - only workers that know them (6+)
+        a = await g.s.scalar(select(PromoAnalysis).where(PromoAnalysis.status == "queued")
+                             .order_by(PromoAnalysis.id).limit(1)) if data.get("analyses") else None
+        if a is not None:
+            from . import promo_insights
+            a.status, a.claimed_at, a.progress, a.api_token = "making", utcnow(), "started", secrets.token_urlsafe(32)
+            job = await promo_insights.job_json(g.s, app, a, await g.s.get(PromoPost, a.post_id))
+            return jsonify(paused=None, job=None, analysis={**job, "api_token": a.api_token})
         row = (await g.s.execute(
             select(PromoRevision, PromoPost).join(PromoPost, PromoPost.id == PromoRevision.post_id)
             .where(PromoRevision.status == "queued", PromoPost.status == "making")
@@ -1087,9 +1114,11 @@ def register(app, db, admin_only, api_error):
                                          .order_by(PromoPost.slot_at.desc()).limit(HISTORY)))
         ideas = list(await g.s.scalars(select(PromoIdea).where(PromoIdea.used_post_id.is_(None))
                                        .order_by(PromoIdea.id).limit(IDEAS_SHOWN)))
+        rules = list(await g.s.scalars(select(PromoRule).where(PromoRule.active.is_(True)).order_by(PromoRule.id)))
         return jsonify(paused=None, job=dict(
             revision_id=rev.id, number=rev.number, feedback=rev.feedback, lang=cfg["lang"], last_error=last_error,
             ideas=[dict(id=i.id, text=i.text) for i in ideas],
+            playbook=[dict(id=r.id, kind=r.kind, text=r.text) for r in rules],
             post=dict(id=post.id, kind=post.kind, slot_at=iso(post.slot_at), slides=SLIDES if post.kind == "carousel" else 0),
             previous=dict(number=previous.number, caption=previous.caption, hashtags=previous.hashtags,
                           topic=previous.topic, look=previous.look, hook=previous.hook,
@@ -1127,6 +1156,9 @@ def register(app, db, admin_only, api_error):
         n = 0
         for rev in await g.s.scalars(select(PromoRevision).where(PromoRevision.status == "making")):
             rev.status, rev.claimed_at, rev.progress = "queued", None, "the worker restarted"
+            n += 1
+        for a in await g.s.scalars(select(PromoAnalysis).where(PromoAnalysis.status == "making")):
+            a.status, a.claimed_at, a.progress, a.api_token = "queued", None, "the worker restarted", ""
             n += 1
         app.promo_worker["busy"] = None
         return jsonify(requeued=n)

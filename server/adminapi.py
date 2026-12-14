@@ -15,8 +15,8 @@ from sqlalchemy import delete, func, select
 
 from . import security, storage
 from .blobs import BlobUnavailable
-from .db import (AuthToken, Challenge, ContentReport, Conversation, Event, Media, Message, Post, PromoPost,
-                 PromoRevision, Report, Rule, Story, User, UserActivity, utcnow)
+from .db import (AuthToken, Challenge, ContentReport, Conversation, Event, Media, Message, Post, PromoAnalysis,
+                 PromoPost, PromoProposal, PromoRevision, Report, Rule, Story, User, UserActivity, utcnow)
 from .posts import page_args
 
 STATUSES = ("new", "todo", "done")
@@ -76,6 +76,19 @@ async def collect_alerts(s, app, quota, since, lang, now=None):
         add(f"promo-publish-{post.id}-{post.approved_at:%Y%m%d%H%M%S}", "promo", "promo", post.approved_at,
             t("Promo: Veröffentlichen fehlgeschlagen", "Promo: publishing failed"),
             (post.topic or f"#{post.id}") + (": " + "; ".join(errors)[:200] if errors else ""))
+    # Fable's analyses of posted posts: done (with its proposals to approve) or failed for good
+    for a, post in (await s.execute(select(PromoAnalysis, PromoPost).join(PromoPost, PromoPost.id == PromoAnalysis.post_id)
+                                    .where(PromoAnalysis.finished_at > since,
+                                           PromoAnalysis.status.in_(("done", "failed"))))).all():
+        what = post.topic or f"#{post.id}"
+        if a.status == "done":
+            n = await s.scalar(select(func.count()).select_from(PromoProposal).where(
+                PromoProposal.analysis_id == a.id, PromoProposal.status == "open")) or 0
+            add(f"promo-analysis-{a.id}", "promo", "promo", a.finished_at, t("Fable: Analyse fertig", "Fable: analysis done"),
+                what + (t(f" · {n} Vorschlag/Vorschläge zum Freigeben", f" · {n} proposal(s) to approve") if n else ""))
+        elif (a.tries or 0) >= promo.AUTO_RETRIES:
+            add(f"promo-analysis-failed-{a.id}", "promo", "promo", a.finished_at,
+                t("Fable: Analyse fehlgeschlagen", "Fable: analysis failed"), f"{what}: {a.error}")
     waiting = await s.scalar(select(func.count()).select_from(PromoRevision).where(
         PromoRevision.status.in_(("queued", "making")))) or 0
     seen = app.promo_worker.get("seen") or app.promo_worker.setdefault("alerts_from", now)

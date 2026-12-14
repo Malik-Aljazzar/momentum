@@ -24,7 +24,9 @@ from .promo_channels import ChannelError, TT_API, _FORM, _form, _http
 log = logging.getLogger(__name__)
 
 AUTH_URL = "https://www.tiktok.com/v2/auth/authorize/"
-SCOPES = "user.info.basic,video.publish"
+# video.list + user.info.stats (the posts' numbers, server/promo_insights.py) only once they're added to the app at
+# TikTok - asking for a scope the app doesn't have makes the login fail
+SCOPES = os.environ.get("TIKTOK_SCOPES", "user.info.basic,video.publish").replace(" ", "")
 STATE_MINUTES = 10
 
 
@@ -110,6 +112,7 @@ def register(app, db, admin_only, api_error):
             await _set_config(s, "promo_tt_expires", (utcnow()
                               + timedelta(seconds=int(tok.get("expires_in") or 86400))).isoformat())
             await _set_config(s, "promo_tt_refresh", tok.get("refresh_token") or "")
+            await _set_config(s, "promo_tt_scope", str(tok.get("scope") or "")[:200])
             await _set_config(s, "promo_tt_user", json.dumps({"display_name": who.get("display_name", ""),
                                                               "avatar_url": who.get("avatar_url", "")}))
             await s.commit()
@@ -119,7 +122,8 @@ def register(app, db, admin_only, api_error):
     @admin_only
     async def tiktok_disconnect():
         s = g.s
-        for key in ("promo_tt_access", "promo_tt_expires", "promo_tt_refresh", "promo_tt_user", "promo_tt_state"):
+        for key in ("promo_tt_access", "promo_tt_expires", "promo_tt_refresh", "promo_tt_user", "promo_tt_state",
+                    "promo_tt_scope"):
             await _set_config(s, key, "")
         return jsonify(ok=True)
 

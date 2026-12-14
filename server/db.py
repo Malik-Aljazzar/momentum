@@ -613,6 +613,79 @@ class PromoIdea(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
+class PromoMetric(Base):
+    """A posted promo post's numbers on one platform (server/promo_insights.py), taken `stage` after posting ("1d",
+    "3d", "7d"; "now" = asked for by hand). status: ok (data) | private (only the account sees the post: TikTok
+    before its audit) | unavailable (no id, no permission, channel off - `error` says which) | error (the platform
+    didn't answer: tried again at next_try). data: JSON {"metrics": {...}, "comments": [...], "account": {...}}."""
+    __tablename__ = "promo_metrics"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    post_id: Mapped[int] = mapped_column(ForeignKey("promo_posts.id"), index=True)
+    platform: Mapped[str] = mapped_column(String(12))
+    stage: Mapped[str] = mapped_column(String(4))
+    status: Mapped[str] = mapped_column(String(12), default="error")
+    data: Mapped[str] = mapped_column(Text, default="{}")
+    error: Mapped[str] = mapped_column(String(300), default="")
+    tries: Mapped[int] = mapped_column(Integer, default=0)
+    next_try: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    taken_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class PromoAnalysis(Base):
+    """Fable's look at a posted promo post ~3 days after posting (server/promo_insights.py), made by the promo
+    worker: a report for the admin + proposals for the playbook. status: queued | making | done | failed.
+    api_token: lets the analyst ask the platforms for more numbers (read only, through the server) while it runs."""
+    __tablename__ = "promo_analyses"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    post_id: Mapped[int] = mapped_column(ForeignKey("promo_posts.id"), index=True)
+    status: Mapped[str] = mapped_column(String(8), default="queued", index=True)
+    progress: Mapped[str] = mapped_column(String(200), default="")
+    report: Mapped[str] = mapped_column(Text, default="")
+    error: Mapped[str] = mapped_column(Text, default="")
+    usage: Mapped[str] = mapped_column(Text, default="{}")
+    tries: Mapped[int] = mapped_column(Integer, default=0)       # automatic second tries after a failure
+    api_token: Mapped[str] = mapped_column(String(64), default="")
+    claimed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class PromoProposal(Base):
+    """A change to the playbook Fable proposed in an analysis; the admin approves it (it goes into every following
+    worker job) or rejects it. op: add | change | remove (rule_id = the rule changed / removed); kind: rule |
+    experiment. evidence / sources: JSON lists (our numbers with post ids / http(s) links) - one of them is required.
+    status: open | approved | rejected | stale (its rule went away meanwhile)."""
+    __tablename__ = "promo_proposals"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    analysis_id: Mapped[int] = mapped_column(ForeignKey("promo_analyses.id"), index=True)
+    op: Mapped[str] = mapped_column(String(8), default="add")
+    rule_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    kind: Mapped[str] = mapped_column(String(12), default="rule")
+    text: Mapped[str] = mapped_column(Text, default="")
+    why: Mapped[str] = mapped_column(Text, default="")
+    evidence: Mapped[str] = mapped_column(Text, default="[]")
+    sources: Mapped[str] = mapped_column(Text, default="[]")
+    status: Mapped[str] = mapped_column(String(10), default="open", index=True)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    decided_by: Mapped[str] = mapped_column(String(40), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class PromoRule(Base):
+    """The playbook: rules / experiments the admin approved from Fable's proposals (server/promo_insights.py); every
+    worker job gets the active ones (JOB.md "What our numbers showed")."""
+    __tablename__ = "promo_rules"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    kind: Mapped[str] = mapped_column(String(12), default="rule")
+    text: Mapped[str] = mapped_column(Text, default="")
+    why: Mapped[str] = mapped_column(Text, default="")
+    sources: Mapped[str] = mapped_column(Text, default="[]")
+    active: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
+    proposal_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
 class Config(Base):
     """Server-wide settings (e.g. daily_cap_bias)."""
     __tablename__ = "config"

@@ -8,12 +8,17 @@ live in the config table (`promo_ig_*`, `promo_tt_*`) and win from then on; each
 A channel's `publish(ctx, post, rev, files)` gets the publishing context of promo.py (config, signed file URLs, the
 post's saved progress) and returns {"id", "url"?}. It saves the platform's ids (`ctx.save`) right after they exist, so a
 restart resumes instead of posting twice: Instagram checks the container's `status_code`, TikTok's `publish_id` is kept.
+
+`insights(ctx, post, entry)` answers a posted post's numbers ({"metrics", "comments"?, "account"?}, server/promo_insights.py)
+or raises InsightsUnavailable when asking again soon won't help (a private post, no permission, no id); `read(ctx, method,
+path, params, body)` is the analyst's read-only way to the platform's API (only reading paths, the server's token).
 """
 import asyncio
 import io
 import json
 import logging
 import os
+import re
 import time
 import urllib.error
 import urllib.parse
@@ -49,6 +54,26 @@ def tiktok_chunks(size):
 
 class ChannelError(Exception):
     """A platform refused or didn't answer."""
+
+
+class InsightsUnavailable(Exception):
+    """No numbers for this post on this platform, and asking again right away won't change that: `status` "private"
+    (only the account sees the post) or "unavailable" (no id, no permission, the channel is off)."""
+
+    def __init__(self, status, reason):
+        super().__init__(reason)
+        self.status = status
+
+
+IG_REEL_METRICS = ("views", "reach", "likes", "comments", "shares", "saved", "reposts", "total_interactions",
+                   "ig_reels_avg_watch_time", "ig_reels_video_view_total_time", "reels_skip_rate")
+IG_POST_METRICS = ("views", "reach", "likes", "comments", "shares", "saved", "reposts", "total_interactions",
+                   "follows", "profile_visits", "profile_activity")
+IG_READ_PATH = re.compile(r"[A-Za-z0-9_]{1,40}(/[a-z_]{1,30})?")
+TT_FIELDS = "id,view_count,like_count,comment_count,share_count,duration,create_time"
+TT_READS = {("GET", "/v2/user/info/"), ("POST", "/v2/video/list/"), ("POST", "/v2/video/query/")}
+TT_NO_SCOPE = ("the TikTok login lacks the video.list permission - add video.list (and user.info.stats) to the app at "
+               "TikTok, then connect again on /tiktok")
 
 
 # ---------------------------------------------------------------- http (tests patch `_http`)
@@ -94,6 +119,26 @@ class Channel:
 
     async def publish(self, ctx, post, revision, files):
         raise NotImplementedError
+
+    async def insights(self, ctx, post, entry):
+        raise InsightsUnavailable("unavailable", f"{self.name} gives no numbers")
+
+    async def read(self, ctx, method, path, params, body):
+        raise ChannelError(f"{self.name} has no API to read")
+
+
+def _clean_params(params):
+    """The analyst's query parameters: short strings only, never a token of its own."""
+    if not isinstance(params, dict) or len(params) > 20:
+        raise ChannelError("params: an object of at most 20 strings")
+    out = {}
+    for k, v in params.items():
+        if not isinstance(k, str) or not re.fullmatch(r"[a-z_.]{1,40}", k) or k == "access_token":
+            raise ChannelError(f"params: {k!r} isn't allowed")
+        if not isinstance(v, (str, int, float)) or len(str(v)) > 500:
+            raise ChannelError(f"params: {k!r} must be a short string")
+        out[k] = str(v)
+    return out
 
 
 # ---------------------------------------------------------------- pictures for Instagram
@@ -212,6 +257,44 @@ class Instagram(Channel):
                                 caption=caption)
         return _need_id(made)
 
+    async def insights(self, ctx, post, entry):
+        media_id = str(entry.get("id") or "")
+        if not media_id:
+            raise InsightsUnavailable("unavailable", "no Instagram id (posted by hand?)")
+        token = await self._token(ctx)
+
+        async def get(path, **params):
+            return await self._get(path, token, **params)
+        try:
+            metrics = await _ig_metrics(get, media_id, IG_REEL_METRICS if post.kind == "video" else IG_POST_METRICS)
+        except ChannelError as e:
+            if re.search(r"does not exist|Unsupported get request", str(e)):
+                raise InsightsUnavailable("unavailable", "the post is gone on Instagram") from e
+            raise
+        out = {"metrics": metrics}
+        try:                                        # what people wrote; never at the cost of the numbers
+            data = await get(f"{media_id}/comments", fields="text,timestamp,like_count", limit="50")
+            out["comments"] = [{"text": str(c.get("text", ""))[:300], "likes": c.get("like_count") or 0,
+                                "at": c.get("timestamp", "")} for c in (data.get("data") or [])[:50]]
+        except ChannelError as e:
+            log.info("instagram comments of %s: %s", media_id, e)
+        try:
+            account = await get(self.user_id, fields="followers_count,media_count")
+            out["account"] = {k: account[k] for k in ("followers_count", "media_count") if k in account}
+        except ChannelError as e:
+            log.info("instagram account numbers: %s", e)
+        return out
+
+    async def read(self, ctx, method, path, params, body):
+        """GET only (the Graph API changes nothing on GET): <id> or <id>/<edge>, "me" = our account."""
+        if method != "GET" or not isinstance(path, str) or not IG_READ_PATH.fullmatch(path):
+            raise ChannelError("instagram: only GET <id> or GET <id>/<edge> (e.g. 1789.../insights, me/media)")
+        head, _, edge = path.partition("/")
+        if head == "me":
+            path = self.user_id + (f"/{edge}" if edge else "")
+        token = await self._token(ctx)
+        return await self._get(path, token, **_clean_params(params or {}))
+
     async def publish(self, ctx, post, rev, files):
         token = await self._token(ctx)
         state = ctx.state(self.name)
@@ -237,6 +320,36 @@ class Instagram(Channel):
         except ChannelError:
             pass
         return out
+
+
+# ---------------------------------------------------------------- numbers
+
+async def _ig_metrics(get, media_id, wanted):
+    """The media's insights in one call; a metric Instagram refuses for this kind of media (#100 "does not support
+    the X metric" / "metric[i] must be one of") is dropped and the rest asked again."""
+    wanted = list(wanted)
+    while wanted:
+        try:
+            data = await get(f"{media_id}/insights", metric=",".join(wanted))
+        except ChannelError as e:
+            text = str(e)
+            named = re.search(r"does not support the (\w+) metric", text)
+            index = re.search(r"metric\[(\d+)\]", text)
+            if named and named.group(1) in wanted:
+                wanted.remove(named.group(1))
+            elif index and int(index.group(1)) < len(wanted):
+                wanted.pop(int(index.group(1)))
+            else:
+                raise
+            continue
+        out = {}
+        for item in data.get("data") or []:
+            values = item.get("values") or []
+            value = values[0].get("value") if values else (item.get("total_value") or {}).get("value")
+            if isinstance(value, (int, float)) and item.get("name"):
+                out[item["name"]] = value
+        return out
+    return {}
 
 
 def rev_kind(files):
@@ -290,6 +403,8 @@ class TikTok(Channel):
             await ctx.set_config("promo_tt_expires", (ctx.now() + timedelta(seconds=int(data.get("expires_in") or 86400))).isoformat())
             if data.get("refresh_token"):
                 await ctx.set_config("promo_tt_refresh", data["refresh_token"])
+            if data.get("scope"):                        # what the account really granted (numbers need video.list)
+                await ctx.set_config("promo_tt_scope", str(data["scope"])[:200])
             await ctx.commit()
             return data["access_token"]
 
@@ -332,6 +447,68 @@ class TikTok(Channel):
             await _http("PUT", upload_url, data[start:end + 1], {
                 "Content-Type": "video/mp4", "Content-Length": str(end - start + 1),
                 "Content-Range": f"bytes {start}-{end}/{size}"}, UPLOAD_TIMEOUT)
+
+    async def _granted(self, ctx, scope):
+        """True / False when the login's scopes are known (stored at connecting / refreshing), None when not."""
+        granted = await ctx.config("promo_tt_scope")
+        return (scope in granted.replace(" ", ",").split(",")) if granted else None
+
+    async def insights(self, ctx, post, entry):
+        """view / like / comment / share counts (Display API, scope video.list). TikTok lists only public videos: a
+        post sent as SELF_ONLY (before the audit) or without a public id is "private", not a bad post."""
+        video_id = str(entry.get("id") or "")
+        if not video_id:
+            raise InsightsUnavailable("unavailable", "no TikTok id (posted by hand?)")
+        if "SELF_ONLY" in str(entry.get("note") or ""):
+            raise InsightsUnavailable("private", "posted as SELF_ONLY: only the account sees it until TikTok audits the app")
+        if await self._granted(ctx, "video.list") is False:
+            raise InsightsUnavailable("unavailable", TT_NO_SCOPE)
+        token = await self._access(ctx)
+        if not video_id.isdigit():                  # a publish_id: the public id comes once the post is public
+            data = await self._status(entry.get("publish_id") or video_id, token)
+            ids = data.get("publicaly_available_post_id") or data.get("publicly_available_post_id") or []
+            if not ids:
+                raise InsightsUnavailable("private", "TikTok names no public id for this post (it isn't public)")
+            video_id = str(ids[0])
+        try:
+            data = await self._api(f"/v2/video/query/?fields={TT_FIELDS}", token, {"filters": {"video_ids": [video_id]}})
+        except ChannelError as e:
+            if "scope" in str(e).lower():
+                raise InsightsUnavailable("unavailable", TT_NO_SCOPE) from e
+            raise
+        videos = data.get("videos") or []
+        if not videos:
+            raise InsightsUnavailable("private", "TikTok doesn't list this video (private or deleted)")
+        v = videos[0]
+        out = {"metrics": {k: v[k] for k in ("view_count", "like_count", "comment_count", "share_count", "duration")
+                           if isinstance(v.get(k), (int, float))}}
+        if await self._granted(ctx, "user.info.stats") is not False:
+            try:
+                _, info = await _http("GET", f"{TT_API}/v2/user/info/?fields=follower_count,likes_count,video_count",
+                                      headers={"Authorization": f"Bearer {token}"})
+                user = (info.get("data") or {}).get("user") or {}
+                if user:
+                    out["account"] = {k: user[k] for k in ("follower_count", "likes_count", "video_count") if k in user}
+            except ChannelError as e:
+                log.info("tiktok account numbers: %s", e)
+        return out
+
+    async def read(self, ctx, method, path, params, body):
+        """Only TikTok's reading endpoints: GET /v2/user/info/, POST /v2/video/list/ and /v2/video/query/."""
+        if (method, path) not in TT_READS:
+            raise ChannelError("tiktok: only " + ", ".join(f"{m} {p}" for m, p in sorted(TT_READS)))
+        if body is not None and (not isinstance(body, dict) or len(json.dumps(body)) > 4000):
+            raise ChannelError("tiktok: body must be a small JSON object")
+        token = await self._access(ctx)
+        url = f"{TT_API}{path}"
+        query = _clean_params(params or {})
+        if query:
+            url += "?" + urllib.parse.urlencode(query)
+        headers = {"Authorization": f"Bearer {token}"}
+        if method == "GET":
+            return (await _http("GET", url, headers=headers))[1]
+        return (await _http("POST", url, json.dumps(body or {}).encode(),
+                            {**headers, "Content-Type": "application/json; charset=UTF-8"}))[1]
 
     async def publish(self, ctx, post, rev, files):
         if not files or files[0].get("kind") != "video":
