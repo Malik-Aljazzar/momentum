@@ -44,6 +44,8 @@ def test_visits_and_play_taps_are_stored_each_with_its_source(tmp_path):
         r = await c.get("/?utm_source=ig&utm_medium=social&utm_content=link_in_bio&fbclid=PAb21jcAWNLb",
                         headers={"User-Agent": PHONE, "X-Real-IP": "192.0.2.9"})
         assert 'href="/go/play?src=instagram"' in await r.get_data(as_text=True)
+        r = await c.get("/?utm_source%3Dig%26utm_medium%3Dsocial%26fbclid%3DPAb", headers={"User-Agent": "curl/8"})
+        assert 'href="/go/play?src=instagram"' in await r.get_data(as_text=True)           # URL-encoded as a whole
         r = await c.get("/go/play?src=instagram", headers={"User-Agent": PHONE, "X-Real-IP": "203.0.113.5"})
         assert r.status_code == 302
         target = urlsplit(r.headers["Location"])

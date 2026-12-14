@@ -112,6 +112,17 @@ async def record(app, kind, source):
     return True
 
 
+def query():
+    """The page's query parameters - also when they arrive URL-encoded as a whole ("?utm_source%3Dig%26fbclid%3D..."),
+    as a link copied out of Instagram's redirector (l.instagram.com/?u=...) can look."""
+    args = {k: v for k, v in request.args.items()}
+    raw = request.query_string.decode("latin-1")
+    if not any(k in args for k in ("src", "utm_source", "fbclid")) and "%3d" in raw.lower():
+        decoded = urllib.parse.parse_qs(urllib.parse.unquote(raw).lstrip("?"))
+        args.update({k: v[0] for k, v in decoded.items() if v})
+    return args
+
+
 def play_url(source):
     return PLAY_URL + "&referrer=" + urllib.parse.quote(f"utm_source={source}&utm_medium=web&utm_campaign=landing")
 
@@ -169,15 +180,16 @@ def register_public(app, landing):
     app.web_recent = {}
 
     async def visit(src):
-        source = source_of(src or request.args.get("utm_source", ""), request.headers.get("Referer", ""),
-                           request.headers.get("User-Agent", ""), bool(request.args.get("fbclid")))
+        args = query()
+        source = source_of(src or args.get("utm_source", ""), request.headers.get("Referer", ""),
+                           request.headers.get("User-Agent", ""), bool(args.get("fbclid")))
         await record(app, "visit", source)
         return landing(source)
 
     @app.get("/")
     async def index():
         """The welcome page: Android from Google Play, iPhones the web app (counted, with where they came from)."""
-        return await visit(request.args.get("src", ""))
+        return await visit(query().get("src", ""))
 
     @app.get("/ig")
     async def from_instagram():
