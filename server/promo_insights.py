@@ -236,9 +236,9 @@ async def job_json(s, app, a, post):
     rev = await promo.current_revision(s, post)
     feedback = [r.feedback[:300] for r in await s.scalars(select(PromoRevision).where(
         PromoRevision.post_id == post.id, PromoRevision.feedback != "").order_by(PromoRevision.number))][-5:]
-    others = list(await s.scalars(select(PromoPost).where(PromoPost.status == "posted", PromoPost.id != post.id,
-                                                          PromoPost.posted_at.is_not(None))
-                                  .order_by(PromoPost.posted_at.desc()).limit(HISTORY)))
+    others = list(filter(counts, await s.scalars(select(PromoPost).where(
+        PromoPost.status == "posted", PromoPost.id != post.id, PromoPost.posted_at.is_not(None))
+        .order_by(PromoPost.posted_at.desc()).limit(HISTORY))))
     shown = {p.id: p.revision for p in others}
     revs = {r.post_id: r for r in await s.scalars(select(PromoRevision).where(
         PromoRevision.post_id.in_(list(shown)), PromoRevision.status == "ready")) if r.number == shown[r.post_id]}
