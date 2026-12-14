@@ -174,7 +174,9 @@ def test_outdated_app_is_asked_to_update(tmp_path, monkeypatch):
             r = await c.post("/api/auth/login", json={"login": "x", "password": "y"}, headers={"X-App-Version": "500"})
             assert r.status_code != 426                    # current app passes (login itself fails: 4xx)
             page = await (await c.get("/")).get_data(as_text=True)   # welcome page: Android only from Google Play
-            assert "details?id=com.scriptum_zeta.momentum" in page and "/app.apk" not in page and "{{" not in page
+            assert 'href="/go/play?src=direct"' in page and "/app.apk" not in page and "{{" not in page
+            r = await c.get("/go/play?src=direct")                  # the button counts the tap, then Google Play
+            assert r.status_code == 302 and "details?id=com.scriptum_zeta.momentum" in r.headers["Location"]
             # privacy policy, terms and account deletion (Play Store listing), the operator from the environment
             monkeypatch.setenv("MOMENTUM_OPERATOR", "Ann <Admin>\\nStreet 1")
             page = await (await c.get("/legal")).get_data(as_text=True)

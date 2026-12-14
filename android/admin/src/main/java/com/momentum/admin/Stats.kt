@@ -30,7 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 @Composable
-fun StatsTab(api: Api, onUsers: () -> Unit, onLogout: () -> Unit, onAuthError: () -> Unit) {
+fun StatsTab(api: Api, onUsers: () -> Unit, onWeb: () -> Unit, onLogout: () -> Unit, onAuthError: () -> Unit) {
     var stats by remember { mutableStateOf<Stats?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var reload by remember { mutableIntStateOf(0) }
@@ -63,6 +63,7 @@ fun StatsTab(api: Api, onUsers: () -> Unit, onLogout: () -> Unit, onAuthError: (
                 S.t("Aktiv 30 T.", "Active 30 d") to t["active_30d"],
                 S.t("Regeln", "Rules") to t["rules"],
             ), taps = listOf(onUsers))          // the users tile opens the list of players (Users.kt)
+            PixelButton(S.t("WEBSEITE & HERKUNFT  >", "WEBSITE & SOURCES  >"), Modifier.fillMaxWidth(), color = Px.Cyan, onClick = onWeb)
             SectionTitle(S.t("Aktive Spieler · 30 Tage", "Active players · 30 days"))
             DayBars(st.days, Px.Yellow) { it.active }
             SectionTitle(S.t("Neue Konten · 30 Tage", "New accounts · 30 days"))
@@ -88,7 +89,7 @@ fun StatsTab(api: Api, onUsers: () -> Unit, onLogout: () -> Unit, onAuthError: (
 
 /** KPI tiles: the number big, its label small; a tile with an action in [taps] opens something (label ends in ">"). */
 @Composable
-private fun Tiles(values: List<Pair<String, Int?>>, colors: List<Color> = emptyList(), columns: Int = 2,
+fun Tiles(values: List<Pair<String, Int?>>, colors: List<Color> = emptyList(), columns: Int = 2,
                   taps: List<(() -> Unit)?> = emptyList()) {
     for ((r, row) in values.chunked(columns).withIndex()) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

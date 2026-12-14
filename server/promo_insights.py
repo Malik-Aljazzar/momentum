@@ -25,7 +25,7 @@ from datetime import timedelta
 from quart import Response, g, jsonify, request
 from sqlalchemy import func, select
 
-from . import promo
+from . import promo, webstats
 from .db import PromoAnalysis, PromoMetric, PromoPost, PromoProposal, PromoRevision, PromoRule, User, utcnow
 from .promo_channels import ChannelError, InsightsUnavailable
 
@@ -256,6 +256,7 @@ async def job_json(s, app, a, post):
         numbers=nums.get(post.id, {}),
         history=[{**_post_brief(p, revs.get(p.id)), "numbers": latest(nums.get(p.id))} for p in others],
         signups=await signups(s, post.posted_at - timedelta(days=7), post.posted_at + timedelta(days=8)),
+        web=await webstats.summary(s, 14),
         playbook=[dict(id=r.id, kind=r.kind, text=r.text, why=r.why) for r in rules],
         open_proposals=[dict(id=p.id, op=p.op, rule_id=p.rule_id, kind=p.kind, text=p.text) for p in open_props],
         api=dict(calls=MAX_API_CALLS, platforms=[k for k, ch in app.promo_channels.items() if ch.enabled]))

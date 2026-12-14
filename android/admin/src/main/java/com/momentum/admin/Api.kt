@@ -4,6 +4,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -213,6 +214,23 @@ data class PromoLearn(
 @Serializable
 data class PromoDecision(val proposal: PromoProposal, val rules: List<PromoRule>)
 
+/** The website's counts of one source (server/webstats.py): visits, unique visitors, Play taps (and by how many). */
+@Serializable
+data class WebSourceCounts(val visits: Int = 0, val visitors: Int = 0, val play: Int = 0, val play_visitors: Int = 0)
+
+/** A day's / a period's counts; [rate] = % of visitors who tapped Play, [sources] = instagram | tiktok | google | other | direct. */
+@Serializable
+data class WebCounts(
+    val day: String = "", val visits: Int = 0, val visitors: Int = 0, val play: Int = 0, val play_visitors: Int = 0,
+    val rate: Double? = null, val sources: Map<String, WebSourceCounts> = emptyMap(),
+)
+
+@Serializable
+data class WebStats(
+    val days: List<WebCounts> = emptyList(), val totals: Map<String, WebCounts> = emptyMap(),
+    val referrers: List<JsonArray> = emptyList(), val links: Map<String, String> = emptyMap(),
+)
+
 /** An idea for a promo post ("LIFE: snooze three times"); [used_post_id] = the post the worker made from it. */
 @Serializable
 data class PromoIdea(val id: Int, val text: String, val used_post_id: Int? = null, val used_at: String? = null)
@@ -348,6 +366,9 @@ class Api(var baseUrl: String, var token: String?) {
     }
 
     suspend fun stats(): Stats = json.decodeFromString(call("GET", "/admin/stats"))
+
+    /** The welcome page's visits and Play taps per day and source, the totals and the bio links. */
+    suspend fun webStats(days: Int = 30): WebStats = json.decodeFromString(call("GET", "/admin/web?days=$days"))
 
     /** every player, newest account first */
     suspend fun users(offset: Int, limit: Int = 30): UserPage =

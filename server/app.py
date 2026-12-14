@@ -500,11 +500,13 @@ def create_app(db_url=None, blobs=None, push_enabled=None, e2e_default=None, goo
 
     # ---- static
 
-    @app.get("/")
-    async def index():
-        """The welcome page: Android from Google Play, iPhones the web app."""
+    def landing(source):
+        """The welcome page; its Play button counts the tap with where the visitor came from (server/webstats.py)."""
         page = (Path(__file__).parent / "landing.html").read_text(encoding="utf-8")
-        return Response(page, content_type="text/html; charset=utf-8")
+        return Response(page.replace("{{SRC}}", html.escape(source)), content_type="text/html; charset=utf-8")
+
+    from . import webstats
+    webstats.register_public(app, landing)                   # "/", "/ig", "/tt", "/go/play"
 
     # privacy policy, terms of use, account deletion (linked in both apps and the Play Store listing); the operator
     # (name, address, e-mail) comes from MOMENTUM_OPERATOR in the server's .env ("\n" = new line)

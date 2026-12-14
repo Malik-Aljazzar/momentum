@@ -686,6 +686,19 @@ class PromoRule(Base):
     updated_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
+class WebEvent(Base):
+    """A visit of the welcome page or a tap on its Google Play button (server/webstats.py), with where the visitor came
+    from (source: instagram | tiktok | google | other | direct; ref_host = the referrer's host). visitor: a hash of a
+    daily salt + IP + user agent - unique visitors per day, no IP stored, not traceable across days."""
+    __tablename__ = "web_events"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
+    kind: Mapped[str] = mapped_column(String(8))                  # visit | play
+    source: Mapped[str] = mapped_column(String(12))
+    ref_host: Mapped[str] = mapped_column(String(80), default="")
+    visitor: Mapped[str] = mapped_column(String(16), default="")
+
+
 class Config(Base):
     """Server-wide settings (e.g. daily_cap_bias)."""
     __tablename__ = "config"

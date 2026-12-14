@@ -56,8 +56,8 @@ fun numbersLine(n: PromoNumbers): String {
         whole("reach")?.let { "Reach $it" },
         m["reels_skip_rate"]?.let { "Skip ${it.toInt()} %" },
         m["ig_reels_avg_watch_time"]?.let { "Ø " + "%.1f".format(it / 1000).let { s -> if (S.lang == "de") s.replace('.', ',') else s } + " s" },
-        (whole("likes") ?: whole("like_count"))?.let { "♥ $it" },
-        (whole("shares") ?: whole("share_count"))?.let { "↗ $it" },
+        (whole("likes") ?: whole("like_count"))?.let { "Likes $it" },
+        (whole("shares") ?: whole("share_count"))?.let { "Shares $it" },
         whole("saved")?.let { S.t("Gespeichert $it", "Saved $it") },
         (whole("comments") ?: whole("comment_count"))?.let { S.t("Kommentare $it", "Comments $it") },
     )

@@ -592,6 +592,10 @@ login once the portal has the scopes) -> `PromoMetric`; 3 days after posting an 
 platform requests (`/api/promo-worker/analyses/<id>/api`, per-analysis `api_token`, the server's tokens) -> report +
 proposals (each needs evidence or sources, else dropped); the admin approves / rejects them in the admin app (PROMO ->
 LERNEN) -> `PromoRule` = the playbook every worker job gets (`playbook`, JOB.md "What our numbers showed").
+Website tracking (2026-12-14, `server/webstats.py`): the bio links `/ig` and `/tt` (and `/` by referrer / in-app browser)
+store every welcome-page visit and every Play tap (`/go/play?src=`, redirects with a UTM referrer) as a `WebEvent` with
+its source - no cookies, no IP (a daily salted hash for unique visitors), bots and reloads not counted; legal.html says
+so. Admin app Stats -> "Webseite & Herkunft" (`/api/admin/web`); the analyst gets the last 14 days (`web`).
 
 ## Shared decays (`server/decays.py`, clients: `ui/Decays.kt`, `web/src/screens/Decays.tsx`)
 
