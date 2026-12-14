@@ -25,6 +25,8 @@ from .limits import SERVER_TZ
 
 PLAY_URL = "https://play.google.com/store/apps/details?id=com.scriptum_zeta.momentum"
 LINKS = {"ig": "instagram", "tt": "tiktok"}               # short path -> source
+# ?src= / ?utm_source= values (Instagram adds utm_source=ig + fbclid to the bio link itself, owner's copy 2026-12-14)
+ALIASES = {**LINKS, "instagram": "instagram", "insta": "instagram", "tiktok": "tiktok"}
 SOURCES = ("instagram", "tiktok", "google", "other", "direct")
 KINDS = ("visit", "play")
 DEDUPE = {"visit": 30 * 60, "play": 60}                   # seconds
@@ -33,17 +35,20 @@ BOTS = re.compile(r"bot|crawl|spider|slurp|preview|facebookexternalhit|meta-exte
 MAX_DAYS = 90
 
 
-def source_of(src, referrer, agent):
-    """instagram | tiktok | google | other | direct - an explicit ?src / short link first, then the in-app browser,
-    then the referrer's host."""
-    if src in LINKS:
-        return LINKS[src]
+def source_of(src, referrer, agent, fbclid=False):
+    """instagram | tiktok | google | other | direct - an explicit ?src / ?utm_source / short link first, then the in-app
+    browser, then Meta's click id (we're only on Instagram, not Facebook), then the referrer's host."""
+    src = (src or "").strip().lower()
+    if src in ALIASES:
+        return ALIASES[src]
     if src in SOURCES:
         return src
     if re.search(r"Instagram", agent or ""):
         return "instagram"
     if re.search(r"TikTok|musical_ly|BytedanceWebview|trill", agent or "", re.I):
         return "tiktok"
+    if fbclid:
+        return "instagram"
     host = ref_host(referrer)
     if not host:
         return "direct"
@@ -164,7 +169,8 @@ def register_public(app, landing):
     app.web_recent = {}
 
     async def visit(src):
-        source = source_of(src, request.headers.get("Referer", ""), request.headers.get("User-Agent", ""))
+        source = source_of(src or request.args.get("utm_source", ""), request.headers.get("Referer", ""),
+                           request.headers.get("User-Agent", ""), bool(request.args.get("fbclid")))
         await record(app, "visit", source)
         return landing(source)
 

@@ -28,6 +28,7 @@ def test_the_source_comes_from_the_link_the_in_app_browser_or_the_referrer():
     assert webstats.source_of("", "https://news.ycombinator.com/", PHONE) == "other"
     assert webstats.source_of("", "", PHONE) == "direct"
     assert webstats.source_of("", "https://momentum.mal-zeta.de/legal", PHONE) == "direct"     # our own pages
+    assert webstats.source_of("", "", PHONE, fbclid=True) == "instagram"                       # Meta's click id
 
 
 def test_visits_and_play_taps_are_stored_each_with_its_source(tmp_path):
@@ -39,6 +40,10 @@ def test_visits_and_play_taps_are_stored_each_with_its_source(tmp_path):
         await c.get("/tt", headers={"User-Agent": PHONE, "X-Real-IP": "198.51.100.7"})
         await c.get("/", headers={"User-Agent": PHONE, "X-Real-IP": "198.51.100.8", "Referer": "https://www.google.com/"})
         await c.get("/", headers={"User-Agent": "facebookexternalhit/1.1", "X-Real-IP": "31.13.0.1"})   # link preview
+        # the bio link as Instagram hands it out, opened in another browser (owner's copy 2026-12-14)
+        r = await c.get("/?utm_source=ig&utm_medium=social&utm_content=link_in_bio&fbclid=PAb21jcAWNLb",
+                        headers={"User-Agent": PHONE, "X-Real-IP": "192.0.2.9"})
+        assert 'href="/go/play?src=instagram"' in await r.get_data(as_text=True)
         r = await c.get("/go/play?src=instagram", headers={"User-Agent": PHONE, "X-Real-IP": "203.0.113.5"})
         assert r.status_code == 302
         target = urlsplit(r.headers["Location"])
@@ -47,16 +52,16 @@ def test_visits_and_play_taps_are_stored_each_with_its_source(tmp_path):
         await c.get("/go/play?src=instagram", headers={"User-Agent": PHONE, "X-Real-IP": "203.0.113.5"})  # double tap
         await c.get("/go/play?src=nonsense", headers={"User-Agent": TT_APP, "X-Real-IP": "198.51.100.7"})
         assert await events(app) == [("visit", "instagram", ""), ("visit", "tiktok", ""), ("visit", "google", "www.google.com"),
-                                     ("play", "instagram", ""), ("play", "tiktok", "")]
+                                     ("visit", "instagram", ""), ("play", "instagram", ""), ("play", "tiktok", "")]
         # the admin sees it per day and source
         boss = await admin(app, c)
         res = await boss.req("get", "/api/admin/web?days=7")
         assert res["links"]["instagram"].endswith("/ig") and res["links"]["tiktok"].endswith("/tt")
         today = res["totals"]["today"]
-        assert today["visits"] == 3 and today["visitors"] == 3 and today["play"] == 2
-        assert today["sources"]["instagram"] == {"visits": 1, "visitors": 1, "play": 1, "play_visitors": 1}
-        assert today["sources"]["tiktok"]["play"] == 1 and today["rate"] == 66.7
-        assert len(res["days"]) == 7 and res["days"][0]["visits"] == 3 and res["days"][1]["visits"] == 0
+        assert today["visits"] == 4 and today["visitors"] == 4 and today["play"] == 2
+        assert today["sources"]["instagram"] == {"visits": 2, "visitors": 2, "play": 1, "play_visitors": 1}
+        assert today["sources"]["tiktok"]["play"] == 1 and today["rate"] == 50.0
+        assert len(res["days"]) == 7 and res["days"][0]["visits"] == 4 and res["days"][1]["visits"] == 0
         assert res["referrers"] == [["www.google.com", 1]]
         anon = await c.get("/api/admin/web")
         assert anon.status_code == 401
