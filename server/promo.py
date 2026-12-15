@@ -30,7 +30,8 @@
   public route `/api/promo-public/<rev>/<i>/<sig>.jpg|mp4` (slides converted to JPEG there, nothing extra stored).
 
 - Learn: the platforms' numbers of posted posts, Fable's analyses and the playbook the admin approves from them live in
-  promo_insights.py; every worker job gets the playbook's active rules (`playbook`).
+  promo_insights.py; every worker job gets the playbook's active rules (`playbook`, `playbook_version`), frozen in the
+  revision at its first handout (`PromoRevision.playbook`).
 
 Files live under promo/<post>/r<number>/ (served only by the admin API, with Range for the video player); revisions
 that weren't posted lose their files `PURGE_DAYS` after the post is done, the posted ones after `KEEP_DAYS`.
@@ -49,7 +50,7 @@ from quart import Response, g, jsonify, request
 from sqlalchemy import func, select
 
 from .blobs import BlobUnavailable, MemoryStore
-from .db import Config, PromoAnalysis, PromoIdea, PromoPost, PromoRevision, PromoRule, utcnow
+from .db import Config, PromoAnalysis, PromoIdea, PromoPost, PromoRevision, utcnow
 from .limits import SERVER_TZ
 from .promo_channels import Channel, ChannelError, default_channels, instagram_jpeg  # noqa: F401
 
@@ -1089,7 +1090,6 @@ def register(app, db, admin_only, api_error):
         a = await g.s.scalar(select(PromoAnalysis).where(PromoAnalysis.status == "queued")
                              .order_by(PromoAnalysis.id).limit(1)) if data.get("analyses") else None
         if a is not None:
-            from . import promo_insights
             a.status, a.claimed_at, a.progress, a.api_token = "making", utcnow(), "started", secrets.token_urlsafe(32)
             job = await promo_insights.job_json(g.s, app, a, await g.s.get(PromoPost, a.post_id))
             return jsonify(paused=None, job=None, analysis={**job, "api_token": a.api_token})
@@ -1114,11 +1114,13 @@ def register(app, db, admin_only, api_error):
                                          .order_by(PromoPost.slot_at.desc()).limit(HISTORY)))
         ideas = list(await g.s.scalars(select(PromoIdea).where(PromoIdea.used_post_id.is_(None))
                                        .order_by(PromoIdea.id).limit(IDEAS_SHOWN)))
-        rules = list(await g.s.scalars(select(PromoRule).where(PromoRule.active.is_(True)).order_by(PromoRule.id)))
+        if not rev.playbook:              # frozen at the first handout: a resumed job keeps what its maker started with
+            rev.playbook = json.dumps(await promo_insights.playbook_now(g.s))
+        book = json.loads(rev.playbook)
         return jsonify(paused=None, job=dict(
             revision_id=rev.id, number=rev.number, feedback=rev.feedback, lang=cfg["lang"], last_error=last_error,
             ideas=[dict(id=i.id, text=i.text) for i in ideas],
-            playbook=[dict(id=r.id, kind=r.kind, text=r.text) for r in rules],
+            playbook=book["rules"], playbook_version=book["version"],
             post=dict(id=post.id, kind=post.kind, slot_at=iso(post.slot_at), slides=SLIDES if post.kind == "carousel" else 0),
             previous=dict(number=previous.number, caption=previous.caption, hashtags=previous.hashtags,
                           topic=previous.topic, look=previous.look, hook=previous.hook,

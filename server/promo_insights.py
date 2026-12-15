@@ -14,7 +14,9 @@
   report for the admin + proposals for the playbook. Every proposal needs evidence (our numbers with post ids) or
   sources (links) - owner's rule: no assumptions without research; others are dropped and named in the report.
 - Playbook: the admin approves (text may be edited) / rejects proposals in the admin app; approved ones change
-  PromoRule, and every following worker job gets the active rules (JOB.md "What our numbers showed").
+  PromoRule, and every following worker job gets the active rules (JOB.md "What our numbers showed"). Every change
+  raises its version (Config `promo_playbook_version`); a revision keeps the version + rules its maker got
+  (`PromoRevision.playbook`), so the analyst knows which playbook made a post (owner's wish 2026-12-15).
 """
 import json
 import logging
@@ -47,6 +49,7 @@ OPS = ("add", "change", "remove")
 RULE_KINDS = ("rule", "experiment")
 REPORT_LANG = "de"                      # the owner reads the reports
 TEST_TOPIC = "TEST"                     # throwaway test posts ("TEST video") get no numbers and no analysis
+PLAYBOOK_VERSION = "promo_playbook_version"
 
 
 def counts(post):
@@ -230,9 +233,15 @@ def _post_brief(post, rev):
                 caption=(rev.caption if rev else "")[:300])
 
 
+def _made_with_brief(rev):
+    book = made_with(rev)
+    return dict(version=book["version"], rule_ids=[r["id"] for r in book["rules"]]) if book else None
+
+
 async def job_json(s, app, a, post):
-    """Everything the analyst gets at once: the post, every number we have (its own + our earlier posts'), the
-    playbook, open proposals, signups around the post."""
+    """Everything the analyst gets at once: the post (with the playbook it was made with), every number we have (its
+    own + our earlier posts', each with its playbook version), the playbook now, open proposals, signups around the
+    post."""
     rev = await promo.current_revision(s, post)
     feedback = [r.feedback[:300] for r in await s.scalars(select(PromoRevision).where(
         PromoRevision.post_id == post.id, PromoRevision.feedback != "").order_by(PromoRevision.number))][-5:]
@@ -252,14 +261,38 @@ async def job_json(s, app, a, post):
               "admin_feedback": feedback, "links": {k: v.get("url") for k, v in promo._result(post).items()
                                                     if isinstance(v, dict) and v.get("url")},
               "media": [dict(index=i, kind=m.get("kind"), duration=m.get("duration"), width=m.get("width"),
-                             height=m.get("height")) for i, m in enumerate(media)]},
+                             height=m.get("height")) for i, m in enumerate(media)],
+              "playbook": made_with(rev)},
         numbers=nums.get(post.id, {}),
-        history=[{**_post_brief(p, revs.get(p.id)), "numbers": latest(nums.get(p.id))} for p in others],
+        history=[{**_post_brief(p, revs.get(p.id)), "playbook": _made_with_brief(revs.get(p.id)),
+                  "numbers": latest(nums.get(p.id))} for p in others],
         signups=await signups(s, post.posted_at - timedelta(days=7), post.posted_at + timedelta(days=8)),
         web=await webstats.summary(s, 14),
-        playbook=[dict(id=r.id, kind=r.kind, text=r.text, why=r.why) for r in rules],
+        playbook=dict(version=await playbook_version(s),
+                      rules=[dict(id=r.id, kind=r.kind, text=r.text, why=r.why) for r in rules]),
         open_proposals=[dict(id=p.id, op=p.op, rule_id=p.rule_id, kind=p.kind, text=p.text) for p in open_props],
         api=dict(calls=MAX_API_CALLS, platforms=[k for k, ch in app.promo_channels.items() if ch.enabled]))
+
+
+# ---------------------------------------------------------------- the playbook's versions
+
+async def playbook_version(s):
+    return int(await promo._config(s, PLAYBOOK_VERSION, "0") or 0)
+
+
+async def playbook_changed(s):
+    await promo._set_config(s, PLAYBOOK_VERSION, str(await playbook_version(s) + 1))
+
+
+async def playbook_now(s):
+    """The playbook a maker gets now: {"version", "rules": [{"id", "kind", "text"}]} (the active rules)."""
+    rules = await s.scalars(select(PromoRule).where(PromoRule.active.is_(True)).order_by(PromoRule.id))
+    return dict(version=await playbook_version(s), rules=[dict(id=r.id, kind=r.kind, text=r.text) for r in rules])
+
+
+def made_with(rev):
+    """The playbook a revision was made with ({"version", "rules"}), None = unknown (made before versions existed)."""
+    return json.loads(rev.playbook) if rev is not None and rev.playbook else None
 
 
 def clean_proposals(raw, rule_ids):
@@ -311,6 +344,7 @@ async def apply_proposal(s, prop, who, text=None):
         rule.active, rule.updated_at = False, now
     prop.text = text if prop.op != "remove" else prop.text
     prop.status, prop.decided_at, prop.decided_by = "approved", now, who
+    await playbook_changed(s)
     return rule
 
 
@@ -402,7 +436,9 @@ def register(app, db, admin_only, api_error, worker_only, get_post):
         rule = await g.s.get(PromoRule, rule_id)
         if rule is None:
             raise api_error("Nicht gefunden", "Not found", 404)
-        rule.active, rule.updated_at = False, utcnow()
+        if rule.active:
+            rule.active, rule.updated_at = False, utcnow()
+            await playbook_changed(g.s)
         return jsonify(ok=True)
 
     @app.post("/api/admin/promo/<int:post_id>/analyze")

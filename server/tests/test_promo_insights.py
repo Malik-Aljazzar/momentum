@@ -4,8 +4,8 @@ from datetime import datetime, timedelta
 
 from sqlalchemy import select
 
-from .. import promo, promo_channels, promo_insights
-from ..db import PromoAnalysis, PromoMetric, PromoPost, PromoProposal, PromoRule, utcnow
+from .. import db, promo, promo_channels, promo_insights
+from ..db import PromoAnalysis, PromoMetric, PromoPost, PromoProposal, PromoRevision, PromoRule, utcnow
 from ..promo_channels import ChannelError
 from .test_promo import TOKEN, WORKER, Http, admin, deliver, fake_mp4, next_job, plan_week, ready_posts, tick
 from .test_social import run
@@ -185,7 +185,9 @@ def test_fable_analyzes_through_the_worker_and_the_admin_approves_the_playbook(t
         assert a["numbers"]["instagram"]["3d"]["metrics"]["reels_skip_rate"] == 56
         assert a["numbers"]["instagram"]["3d"]["comments"][0]["text"] == "lol same"
         assert [h["id"] for h in a["history"]] == [ids[0]] and a["history"][0]["numbers"]["instagram"]["metrics"]["views"] == 300
-        assert a["playbook"] == [] and a["api"]["platforms"] == ["instagram", "tiktok"] and a["api_token"]
+        assert a["playbook"] == {"version": 0, "rules": []} and a["api"]["platforms"] == ["instagram", "tiktok"]
+        assert a["api_token"] and a["post"]["playbook"] == {"version": 0, "rules": []}
+        assert a["history"][0]["playbook"] == {"version": 0, "rule_ids": []}
         r = await c.post("/api/promo-worker/next", headers=WORKER, json={"claude": True, "max": 2, "analyses": True})
         assert (await r.get_json())["job"] is None                         # two running: the worker is full
         # it looks at the video
@@ -243,6 +245,7 @@ def test_fable_analyzes_through_the_worker_and_the_admin_approves_the_playbook(t
         await deliver(c, old["job"])
         job = await next_job(c)
         assert job["playbook"] == [{"id": rule_id, "kind": "rule", "text": "Videos 15-20 s, end card 3 s."}]
+        assert job["playbook_version"] == 1
         # change / remove proposals act on the rule; one whose rule is gone is stale
         async with app.db.session() as s:
             for op, text in (("change", "Videos 12-18 s."), ("remove", ""), ("change", "too late")):
@@ -260,6 +263,88 @@ def test_fable_analyzes_through_the_worker_and_the_admin_approves_the_playbook(t
         # the post shows its numbers and its analysis
         p = (await boss.req("get", f"/api/admin/promo/{ids[1]}"))["post"]
         assert p["numbers"]["instagram"]["metrics"]["views"] == 135 and p["analysis"]["status"] == "done"
+
+    run(tmp_path, scenario)
+
+
+def test_the_analyst_knows_which_playbook_made_a_post(tmp_path, monkeypatch):
+    """Owner's wish 2026-12-15: every change raises the playbook's version; a revision keeps the version and the rules
+    its maker got (also when it resumes after a requeue), and the analyst sees them for the post and its history."""
+    monkeypatch.setenv("PROMO_WORKER_TOKEN", TOKEN)
+
+    async def scenario(app, c):
+        boss = await admin(app, c)
+        app.promo_channels = channels()
+        ids = await plan_week(app)
+        async with app.db.session() as s:
+            assert await promo_insights.playbook_now(s) == {"version": 0, "rules": []}
+            a0 = PromoAnalysis(post_id=ids[0], status="done")
+            s.add(a0)
+            await s.flush()
+            for op, text in (("add", "Hook text in frame 0."), ("change", "Hook text in frame 0, 6 words max.")):
+                s.add(PromoProposal(analysis_id=a0.id, op=op, kind="rule", text=text, evidence=json.dumps(["x"])))
+            await s.commit()
+            add, change = [p.id for p in await s.scalars(select(PromoProposal).order_by(PromoProposal.id))]
+        res = await boss.req("post", f"/api/admin/promo/proposals/{add}", json={"decision": "approve"})
+        rule_id = res["rules"][0]["id"]
+        first = await next_job(c)
+        assert first["playbook_version"] == 1
+        assert first["playbook"] == [{"id": rule_id, "kind": "rule", "text": "Hook text in frame 0."}]
+        # the worker had to stop it; meanwhile the rule changes - the resumed job keeps what its maker started with
+        r = await c.post(f"/api/promo-worker/revisions/{first['revision_id']}/requeue", headers=WORKER, json={"reason": "memory"})
+        assert r.status_code == 200
+        async with app.db.session() as s:
+            (await s.get(PromoProposal, change)).rule_id = rule_id
+            await s.commit()
+        await boss.req("post", f"/api/admin/promo/proposals/{change}", json={"decision": "approve"})
+        again = await next_job(c)
+        assert again["revision_id"] == first["revision_id"] and again["playbook_version"] == 1
+        assert again["playbook"] == first["playbook"]
+        await deliver(c, again)
+        second = await next_job(c)
+        assert second["playbook_version"] == 2 and second["playbook"][0]["text"] == "Hook text in frame 0, 6 words max."
+        await deliver(c, second)
+        now = utcnow()
+        await posted(app, first["post"]["id"], {"instagram": {"id": "m1"}}, now - timedelta(days=3))
+        await posted(app, second["post"]["id"], {"instagram": {"id": "m2"}}, now - timedelta(days=2))
+        # removing the rule is version 3 (removing it twice changes nothing)
+        await boss.req("delete", f"/api/admin/promo/rules/{rule_id}")
+        await boss.req("delete", f"/api/admin/promo/rules/{rule_id}")
+        async with app.db.session() as s:
+            a = PromoAnalysis(post_id=first["post"]["id"])
+            s.add(a)
+            await s.flush()
+            job = await promo_insights.job_json(s, app, a, await s.get(PromoPost, first["post"]["id"]))
+        assert job["post"]["playbook"] == {"version": 1, "rules": first["playbook"]}
+        assert [(h["id"], h["playbook"]) for h in job["history"]] == [(second["post"]["id"], {"version": 2, "rule_ids": [rule_id]})]
+        assert job["playbook"] == {"version": 3, "rules": []}
+
+    run(tmp_path, scenario)
+
+
+def test_old_revisions_get_the_empty_playbook_only_when_certain(tmp_path, monkeypatch):
+    """The migration of 2026-12-15: rules from before are version 1; a revision finished before the first rule was
+    made with the empty playbook (version 0), the others stay unknown."""
+    monkeypatch.setenv("PROMO_WORKER_TOKEN", TOKEN)
+
+    async def scenario(app, c):
+        ids = await plan_week(app)
+        t0 = datetime(2026, 12, 14, 20, 0)
+        async with app.db.session() as s:
+            revs = list(await s.scalars(select(PromoRevision).order_by(PromoRevision.id)))
+            revs[0].finished_at, revs[1].finished_at = t0, t0 + timedelta(hours=1)
+            s.add(PromoRule(kind="rule", text="Old rule.", created_at=t0 + timedelta(minutes=30)))
+            await s.commit()
+        async with app.db.engine.begin() as conn:
+            await conn.exec_driver_sql("DELETE FROM config WHERE key = 'promo_playbook_version'")
+            await conn.run_sync(db._promo_playbook_versions)
+            await conn.run_sync(db._promo_playbook_versions)                 # once only
+        async with app.db.session() as s:
+            revs = list(await s.scalars(select(PromoRevision).order_by(PromoRevision.id)))
+            assert [promo_insights.made_with(r) for r in revs[:3]] == [{"version": 0, "rules": []}, None, None]
+            assert await promo_insights.playbook_now(s) == {"version": 1, "rules": [
+                {"id": (await s.scalar(select(PromoRule.id))), "kind": "rule", "text": "Old rule."}]}
+        assert len(ids) == len(revs)
 
     run(tmp_path, scenario)
 

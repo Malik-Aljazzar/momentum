@@ -592,6 +592,10 @@ login once the portal has the scopes) -> `PromoMetric`; 3 days after posting an 
 platform requests (`/api/promo-worker/analyses/<id>/api`, per-analysis `api_token`, the server's tokens) -> report +
 proposals (each needs evidence or sources, else dropped); the admin approves / rejects them in the admin app (PROMO ->
 LERNEN) -> `PromoRule` = the playbook every worker job gets (`playbook`, JOB.md "What our numbers showed").
+Playbook versions (2026-12-15): every change raises Config `promo_playbook_version` (`playbook_changed`; the rules from before
+= version 1); a revision freezes version + rules at its first handout (`PromoRevision.playbook`, a resumed job keeps them), the
+analyst gets them per post (`post.playbook`, `history[].playbook`; NULL = unknown, only revisions finished before the first rule
+were backfilled with version 0). A new way to change `PromoRule` must call `playbook_changed`.
 Website tracking (2026-12-14, `server/webstats.py`): the bio links `/ig` and `/tt` (and `/` by referrer / in-app browser)
 store every welcome-page visit and every Play tap (`/go/play?src=`, redirects with a UTM referrer) as a `WebEvent` with
 its source - no cookies, no IP (a daily salted hash for unique visitors), bots and reloads not counted; legal.html says
