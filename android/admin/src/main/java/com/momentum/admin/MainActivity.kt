@@ -60,7 +60,6 @@ sealed interface Screen {
     data class PromoDetail(val id: Int) : Screen
     data object PromoReview : Screen
     data object PromoSettings : Screen
-    data object PromoLearn : Screen
     data object Web : Screen
     data object Users : Screen
 }
@@ -144,7 +143,7 @@ fun AdminApp(api: Api, requestedTab: Int? = null, onTabOpened: () -> Unit = {}, 
                 when (tab) {
                     0 -> ReportsTab(api, onOpen = { open(Screen.ReportDetail(it)) }, onAuthError = logout)
                     1 -> PromoTab(api, onOpen = { open(Screen.PromoDetail(it)) }, onReview = { open(Screen.PromoReview) },
-                        onSettings = { open(Screen.PromoSettings) }, onLearn = { open(Screen.PromoLearn) }, onAuthError = logout)
+                        onSettings = { open(Screen.PromoSettings) }, onAuthError = logout)
                     2 -> ContentReportsTab(api, onOpen = { open(Screen.Viewer(it)) }, onAuthError = logout)
                     3 -> FlaggedTab(api, onOpen = { open(Screen.Viewer(it)) }, onAuthError = logout)
                     4 -> StorageTab(api, onOpen = { open(Screen.CategoryDetail(it)) }, onAuthError = logout)
@@ -160,7 +159,6 @@ fun AdminApp(api: Api, requestedTab: Int? = null, onTabOpened: () -> Unit = {}, 
             is Screen.PromoDetail -> Overlay { PromoPostScreen(api, top.id, onBack = ::back) }
             Screen.PromoReview -> Overlay { PromoReviewScreen(api, onBack = ::back) }
             Screen.PromoSettings -> Overlay { PromoSettingsScreen(api, onBack = ::back) }
-            Screen.PromoLearn -> Overlay { PromoLearnScreen(api, onBack = ::back, onOpenPost = { open(Screen.PromoDetail(it)) }) }
             Screen.Users -> Overlay { UsersScreen(api, onBack = ::back, onAuthError = logout) }
             Screen.Web -> Overlay { WebScreen(api, onBack = ::back) }
             Screen.Home, is Screen.Tab -> {}

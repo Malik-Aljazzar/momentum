@@ -1,13 +1,16 @@
 """Posts on the app's own social-media accounts (Instagram, TikTok), planned, made, approved and published here.
 
-- Plan: every week (`batch` time, Berlin) the next week's slots become posts - by default 2 videos and 5 carousels of two
-  slides (`DEFAULT_SLOTS`; changed in the admin app, tab "Promo"). Each post gets a first revision in the queue.
+- Plan: the slots of the next PLAN_AHEAD become posts as their time comes near - by default 3 a day (`DEFAULT_SLOTS`,
+  kind "any": the maker picks video or carousel; changed in the admin app, tab "Promo"); a slot within SLOT_GAP of a
+  post that already exists that day is left out. Each post gets a first revision in the queue. Owner's wish 2026-12-15:
+  a factory for viral posts - posts are made a day or two before they go out, by makers who know every earlier post.
 - Make: the promo worker (Claude Code + the render tools in their own container on the server, not part of this repo)
-  polls `/api/promo-worker/next` with the shared `PROMO_WORKER_TOKEN`, gets one queued revision with the history of
-  earlier posts (it picks a topic / look that differs from them), renders, and uploads the files + caption. Only from
-  inside the server (requests through nginx carry X-Real-IP and are refused).
-- Ideas and winners: the admin keeps a list of ideas (the worker picks one that fits and marks it used) and stars
-  posted posts that did well (`winner`); the worker sees the stars with each post's hook and varies a winner's hook.
+  polls `/api/promo-worker/next` with the shared `PROMO_WORKER_TOKEN`, gets one queued revision, finds its own idea
+  (no ideas list, no playbook - it reads every earlier post, number and website visit itself: promo_insights), renders,
+  and uploads the files + caption once it is satisfied. Only from inside the server (requests through nginx carry
+  X-Real-IP and are refused). The maker's own requests (knowledge, platform reads, sound search) carry `job_key`, valid
+  only while its revision is being made - it never holds the worker's token. Winners: the admin stars posted posts
+  that did well (`winner`).
 - Review: the admin app plays the video / slides the carousel, then approves (goes out at the slot), approves "now"
   (goes out at once), asks for a revision with feedback (a new revision, the old ones stay) or skips it. A post with
   nothing ready `RETRY_BEFORE` its slot (its making failed) is queued once more by itself, and every failed revision
@@ -17,10 +20,9 @@
   hand over what they still see after the last fix round (`review`: "open" = the suggested revision, "minor" = smaller
   points) instead of failing the post (report #75).
 - Claude's plan limit: the worker runs on the owner's Claude subscription. It sends the plan's usage (5-hour session
-  and week, % + reset) with every poll; at `limit` % (setting, default 80) of either it gets no new job (every answer
-  says `paused`: a running job stops at its next step and goes back into the queue), and a job that hits the limit
-  itself goes back into the queue and the worker waits for the reset (`paused_until`). The admin
-  app shows both numbers, so the owner can switch the automation off to save his tokens.
+  and week, % + reset) with every poll - shown in the admin app, never a reason to stop (owner's call 2026-12-15: "no
+  limit"). Only Claude's own hard limit stops a job: it goes back into the queue and the worker waits for the reset
+  (`paused_until`). The admin's switch (`work`) stops everything.
 - Publish: at the slot an approved post goes to its platforms' channels (`promo_channels.py`: Instagram Reels / carousels,
   TikTok videos; keys in the server's .env, empty = off). Sending runs as a task of its own with its own session
   (`start_publish`), status "publishing"; the ids a platform gives are saved in `PromoPost.result` at once, so a
@@ -29,9 +31,10 @@
   "manual": the admin app shares the files and marks it posted by hand. Instagram fetches the files from the signed
   public route `/api/promo-public/<rev>/<i>/<sig>.jpg|mp4` (slides converted to JPEG there, nothing extra stored).
 
-- Learn: the platforms' numbers of posted posts, Fable's analyses and the playbook the admin approves from them live in
-  promo_insights.py; every worker job gets the playbook's active rules (`playbook`, `playbook_version`), frozen in the
-  revision at its first handout (`PromoRevision.playbook`).
+- Learn: the platforms' numbers of posted posts and the makers' knowledge (every post, revision, number, website visit /
+  Play tap, signup per day as one SQLite file; any revision's files; read-only platform requests) live in
+  promo_insights.py. Instagram sounds: a maker may pick a library track Instagram adds when the Reel goes out; it
+  delivers the video without our music (`plain`) for that and a preview with the track (`preview`) for the admin.
 
 Files live under promo/<post>/r<number>/ (served only by the admin API, with Range for the video player); revisions
 that weren't posted lose their files `PURGE_DAYS` after the post is done, the posted ones after `KEEP_DAYS`.
@@ -50,13 +53,14 @@ from quart import Response, g, jsonify, request
 from sqlalchemy import func, select
 
 from .blobs import BlobUnavailable, MemoryStore
-from .db import Config, PromoAnalysis, PromoIdea, PromoPost, PromoRevision, utcnow
+from .db import Config, PromoPost, PromoRevision, utcnow
 from .limits import SERVER_TZ
 from .promo_channels import Channel, ChannelError, default_channels, instagram_jpeg, sound_link  # noqa: F401
 
 log = logging.getLogger(__name__)
 
 KINDS = ("video", "carousel")
+SLOT_KINDS = KINDS + ("any",)       # "any": the maker picks
 PLATFORMS = ("instagram", "tiktok")
 LANGS = ("en", "de")
 SLIDES = 2                          # images of a carousel
@@ -64,15 +68,10 @@ MAX_CAPTION = 2200                  # Instagram's and TikTok's limit
 MAX_HASHTAGS = 5                    # Instagram allows at most 5 since 2025-12
 MAX_VIDEO = 150 * 1024 * 1024
 MAX_IMAGE = 15 * 1024 * 1024
-SOUND_TYPES = ("music", "original_sound")
 SOUND_VOLUME = 20                   # Instagram's sound under our voice (1-100) when the maker names none
-SOUND_KINDS = {"music": "music", "original": "original_sound", "original_sound": "original_sound"}
 MAX_SOUND_CALLS = 40                # the maker's searches per revision
-HISTORY = 40                        # earlier posts the worker sees to make something different
-MAX_IDEA = 300
 MAX_REVIEW_ITEMS = 12               # points per list in a revision's `review`
 MAX_REVIEW_TEXT = 800
-IDEAS_SHOWN = 40                    # open ideas handed to the worker with a job
 STALE_HOURS = 3                     # a revision "making" this long: the worker died - failed
 RETRY_BEFORE = timedelta(hours=12)
 AUTO_RETRIES = 2                    # a failed revision is tried again by itself this often (per post, reset by success)
@@ -83,11 +82,10 @@ KEEP_DAYS = 90
 TICK_SECONDS = 30
 PREFIX = "promo/"
 
-# (weekday 0 = Monday, "HH:MM" Berlin, kind)
-DEFAULT_SLOTS = [(0, "18:00", "carousel"), (1, "19:00", "video"), (2, "18:00", "carousel"), (3, "18:00", "carousel"),
-                 (4, "17:00", "carousel"), (5, "12:00", "video"), (6, "18:00", "carousel")]
-DEFAULT_BATCH = (6, "01:00")        # Sunday night: the coming week
-DEFAULT_LIMIT = 80                  # % of Claude's 5-hour / weekly limit from which no new job starts
+# (weekday 0 = Monday, "HH:MM" Berlin, kind) - 3 a day, the maker picks the format (owner's call 2026-12-15)
+DEFAULT_SLOTS = [(d, t, "any") for d in range(7) for t in ("12:00", "17:00", "20:30")]
+PLAN_AHEAD = timedelta(hours=48)    # slots become posts this long before they go out
+SLOT_GAP = timedelta(minutes=90)    # a slot this close to a post of the same day that already exists is left out
 
 # list filters of the admin app -> post statuses
 GROUPS = {
@@ -140,17 +138,15 @@ def _parse_slots(text):
     out = []
     for part in filter(None, (text or "").split(",")):
         d, t, k = part.split()
-        out.append((int(d), t, "video" if k == "v" else "carousel"))
+        out.append((int(d), t, {"v": "video", "c": "carousel"}.get(k, "any")))
     return out
 
 
 async def settings(s):
-    """{"on", "lang", "batch": {"day", "time"}, "slots": [{"day", "time", "kind"}]} - days 0 = Monday, Berlin time."""
+    """{"on", "work", "lang", "slots": [{"day", "time", "kind"}]} - days 0 = Monday, Berlin time."""
     slots = _parse_slots(await _config(s, "promo_slots")) or DEFAULT_SLOTS
-    bd, bt = (await _config(s, "promo_batch", f"{DEFAULT_BATCH[0]} {DEFAULT_BATCH[1]}")).split()
-    return dict(on=await _config(s, "promo_on", "0") == "1", work=await _config(s, "promo_work", "1") == "1", lang=await _config(s, "promo_lang", "en"),
-                batch=dict(day=int(bd), time=bt), limit=int(await _config(s, "promo_limit", str(DEFAULT_LIMIT))),
-                slots=[dict(day=d, time=t, kind=k) for d, t, k in sorted(slots)])
+    return dict(on=await _config(s, "promo_on", "0") == "1", work=await _config(s, "promo_work", "1") == "1",
+                lang=await _config(s, "promo_lang", "en"), slots=[dict(day=d, time=t, kind=k) for d, t, k in sorted(slots)])
 
 
 async def save_settings(s, data, api_error):
@@ -162,29 +158,15 @@ async def save_settings(s, data, api_error):
         if data["lang"] not in LANGS:
             raise api_error("Sprache ungültig", "Invalid language")
         await _set_config(s, "promo_lang", data["lang"])
-    if "limit" in data:
-        try:
-            limit = int(data["limit"])
-        except (TypeError, ValueError):
-            raise api_error("Grenze ungültig", "Invalid limit")
-        if not 10 <= limit <= 100:
-            raise api_error("Grenze: 10 bis 100 %", "Limit: 10 to 100 %")
-        await _set_config(s, "promo_limit", str(limit))
-    if "batch" in data:
-        b = data["batch"] or {}
-        day, time = b.get("day"), _hhmm(b.get("time"))
-        if not isinstance(day, int) or not 0 <= day <= 6 or time is None:
-            raise api_error("Zeitpunkt ungültig", "Invalid time")
-        await _set_config(s, "promo_batch", f"{day} {time}")
     if "slots" in data:
         slots = []
         for x in data["slots"] or []:
             day, time, kind = x.get("day"), _hhmm(x.get("time")), x.get("kind")
-            if not isinstance(day, int) or not 0 <= day <= 6 or time is None or kind not in KINDS:
+            if not isinstance(day, int) or not 0 <= day <= 6 or time is None or kind not in SLOT_KINDS:
                 raise api_error("Termin ungültig", "Invalid slot")
             slots.append((day, time, kind))
-        if not 1 <= len(slots) <= 21:
-            raise api_error("1 bis 21 Termine pro Woche", "1 to 21 slots a week")
+        if not 1 <= len(slots) <= 35:
+            raise api_error("1 bis 35 Termine pro Woche", "1 to 35 slots a week")
         await _set_config(s, "promo_slots", _slots_text(sorted(set(slots))))
     return await settings(s)
 
@@ -238,25 +220,33 @@ async def make_week(s, monday, now=None):
     return made
 
 
-async def batch_due(s, now=None):
-    """The weekly batch: once its time this week has passed, the coming week's posts are made (once per week)."""
+async def plan_ahead(s, now=None, ahead=PLAN_AHEAD, force=False):
+    """The slots of the next `ahead` that have no post yet become posts (a first revision each in the queue). A slot
+    within SLOT_GAP of a post already planned that Berlin day is left out (the old once-a-day posts keep their time).
+    Off while the automation is off (unless forced from the admin app)."""
     now = now or utcnow()
     cfg = await settings(s)
-    if not cfg["on"]:
+    if not cfg["on"] and not force:
         return []
+    slots = [(x["day"], x["time"], x["kind"]) for x in cfg["slots"]]
     local = _local(now)
-    h, m = map(int, cfg["batch"]["time"].split(":"))
-    this_monday = _monday(local)
-    run_day = this_monday + timedelta(days=cfg["batch"]["day"])
-    run_at = datetime(run_day.year, run_day.month, run_day.day, h, m, tzinfo=SERVER_TZ)
-    if local < run_at:
+    wanted = [(at, kind) for week in (0, 7) for at, kind in week_slots(_monday(local) + timedelta(days=week), slots)
+              if now < at <= now + ahead]
+    if not wanted:
         return []
-    target = this_monday + timedelta(days=7)
-    label = week_of(_utc(target + timedelta(hours=12)))
-    if await _config(s, "promo_batched") == label:
-        return []
-    await _set_config(s, "promo_batched", label)
-    return await make_week(s, target, now)
+    existing = list(await s.scalars(select(PromoPost.slot_at).where(
+        PromoPost.slot_at > now - timedelta(days=1), PromoPost.slot_at <= now + ahead + timedelta(days=1))))
+    made = []
+    for at, kind in wanted:
+        if any(abs(at - x) <= SLOT_GAP and _local(at).date() == _local(x).date() for x in existing):
+            continue
+        post = PromoPost(kind=kind, slot_at=at, week=week_of(at), status="making")
+        s.add(post)
+        await s.flush()
+        s.add(PromoRevision(post_id=post.id, number=1))
+        existing.append(at)
+        made.append(post)
+    return made
 
 
 # ---------------------------------------------------------------- publishing
@@ -472,9 +462,9 @@ async def new_revision(s, post, feedback=""):
 
 
 async def tick(s, app, now=None):
-    """One round: the weekly batch, dead worker jobs, the automatic second try, due posts, old files."""
+    """One round: the posts of the next days, dead worker jobs, the automatic second try, due posts, old files."""
     now = now or utcnow()
-    await batch_due(s, now)
+    await plan_ahead(s, now)
     # the worker stopped in the middle of a job
     for rev in await s.scalars(select(PromoRevision).where(
             PromoRevision.status == "making", PromoRevision.claimed_at < now - timedelta(hours=STALE_HOURS))):
@@ -496,8 +486,6 @@ async def tick(s, app, now=None):
             PromoPost.slot_at > now, PromoPost.slot_at <= now + RETRY_BEFORE)):
         post.retried = True
         await new_revision(s, post, "")
-    from . import promo_insights
-    await promo_insights.tick(s, now)
     await s.commit()
     # publishing when the server stopped: pick it up again (tasks that are running are not touched)
     for post in list(await s.scalars(select(PromoPost).where(PromoPost.status == "publishing"))):
@@ -531,7 +519,7 @@ async def purge(s, blobs, now):
 
 async def delete_files(blobs, rev):
     for m in json.loads(rev.media or "[]"):
-        for key in (m.get("key"), m.get("thumb"), m.get("plain")):
+        for key in (m.get("key"), m.get("thumb"), m.get("plain"), m.get("preview")):
             if key:
                 try:
                     await blobs.delete(key)
@@ -564,6 +552,7 @@ def media_json(rev, base):
     for i, m in enumerate(json.loads(rev.media or "[]")):
         out.append(dict(kind=m.get("kind", "image"), width=m.get("width", 0), height=m.get("height", 0),
                         duration=m.get("duration", 0), url=f"{base}/{rev.id}/{i}",
+                        preview=f"{base}/{rev.id}/{i}?v=preview" if m.get("preview") else None,
                         thumb=f"{base}/{rev.id}/{i}?thumb=1" if m.get("thumb") else f"{base}/{rev.id}/{i}"))
     return out
 
@@ -616,9 +605,6 @@ async def post_json(s, post, revisions=False):
         from . import promo_insights
         nums = await promo_insights.numbers(s, [post.id], comments=False)
         out["numbers"] = promo_insights.latest(nums.get(post.id))
-        last = await s.scalar(select(PromoAnalysis).where(PromoAnalysis.post_id == post.id)
-                              .order_by(PromoAnalysis.id.desc()).limit(1))
-        out["analysis"] = dict(id=last.id, status=last.status) if last else None
     if revisions:
         out["revisions"] = [revision_json(r) for r in revs]
     return out
@@ -683,8 +669,8 @@ def apply_work_usage(rev, value):
 
 
 def clean_sound(value):
-    """meta.json's "sound": an Instagram audio (from /api/promo-worker/sounds) the server attaches to the Reel when it
-    publishes it - None when it isn't one. Links: Instagram's page of the sound + the maker's research (`sources`)."""
+    """meta.json's "sound": an Instagram library track (from the maker's sound search) the server attaches to the Reel
+    when it publishes it - None when it isn't one. Links: Instagram's page of the sound + the maker's research."""
     if not isinstance(value, dict) or not re.fullmatch(r"\d{5,25}", str(value.get("audio_id") or "")):
         return None
 
@@ -695,7 +681,7 @@ def clean_sound(value):
             return default
     sources = value.get("sources") if isinstance(value.get("sources"), list) else []
     return dict(audio_id=str(value["audio_id"]),
-                type=value.get("type") if value.get("type") in SOUND_TYPES else "music",
+                type="music",
                 title=str(value.get("title") or "")[:120], artist=str(value.get("artist") or "")[:120],
                 link=sound_link(value["audio_id"]), why=str(value.get("why") or "").strip()[:500],
                 sources=[str(x).strip()[:300] for x in sources if re.fullmatch(r"https?://\S+", str(x).strip())][:5],
@@ -703,9 +689,10 @@ def clean_sound(value):
                 video_volume=volume(value.get("video_volume"), 100))
 
 
-def sound_key(worker_token, rev_id):
-    """The maker's key for its sound searches: the worker derives it from its token, the maker gets only this."""
-    return hmac.new(worker_token.encode(), f"sounds:{rev_id}".encode(), "sha256").hexdigest()
+def job_key(worker_token, rev_id):
+    """A maker's key for its own requests (knowledge, platform reads, sound search): the worker derives it from its
+    token, the maker gets only this; valid while the revision is being made."""
+    return hmac.new(worker_token.encode(), f"job:{rev_id}".encode(), "sha256").hexdigest()
 
 
 def sound_of(rev):
@@ -726,10 +713,6 @@ def clean_review(value):
     except (TypeError, ValueError):
         out["rounds"] = 0
     return out
-
-
-def limit_reached(usage, limit):
-    return bool(usage) and any(x["pct"] >= limit for x in usage.values())
 
 
 def channels_json(app):
@@ -957,43 +940,6 @@ def register(app, db, admin_only, api_error):
         post.winner = bool((await request.get_json(force=True, silent=True) or {}).get("winner"))
         return jsonify(post=await post_json(g.s, post, revisions=True))
 
-    async def ideas_json():
-        open_ = list(await g.s.scalars(select(PromoIdea).where(PromoIdea.used_post_id.is_(None)).order_by(PromoIdea.id)))
-        used = list(await g.s.scalars(select(PromoIdea).where(PromoIdea.used_post_id.is_not(None))
-                                      .order_by(PromoIdea.used_at.desc()).limit(30)))
-        return [dict(id=i.id, text=i.text, used_post_id=i.used_post_id, used_at=iso(i.used_at),
-                     created_at=iso(i.created_at)) for i in open_ + used]
-
-    @app.get("/api/admin/promo/ideas")
-    @admin_only
-    async def admin_promo_ideas():
-        """Open ideas (oldest first), then the last used ones."""
-        return jsonify(ideas=await ideas_json())
-
-    @app.post("/api/admin/promo/ideas")
-    @admin_only
-    async def admin_promo_add_ideas():
-        """{"text": "..."}: every non-empty line is one idea (e.g. "LIFE: snooze three times")."""
-        text = str((await request.get_json(force=True, silent=True) or {}).get("text") or "")
-        lines = [l.strip()[:MAX_IDEA] for l in text.splitlines() if l.strip()]
-        if not lines:
-            raise api_error("Idee fehlt", "Idea missing")
-        if len(lines) > 100:
-            raise api_error("Höchstens 100 auf einmal", "At most 100 at once")
-        for line in lines:
-            g.s.add(PromoIdea(text=line))
-        await g.s.flush()
-        return jsonify(ideas=await ideas_json())
-
-    @app.delete("/api/admin/promo/ideas/<int:idea_id>")
-    @admin_only
-    async def admin_promo_delete_idea(idea_id):
-        idea = await g.s.get(PromoIdea, idea_id)
-        if idea is not None:
-            await g.s.delete(idea)
-            await g.s.flush()
-        return jsonify(ideas=await ideas_json())
-
     @app.get("/api/admin/promo/media/<int:rev_id>/<int:index>")
     @admin_only
     async def admin_promo_media(rev_id, index):
@@ -1003,6 +949,8 @@ def register(app, db, admin_only, api_error):
             return Response(status=404)
         m = media[index]
         key = m.get("thumb") if request.args.get("thumb") and m.get("thumb") else m["key"]
+        if request.args.get("v") in ("plain", "preview") and m.get(request.args["v"]):   # Instagram's version
+            key = m[request.args["v"]]
         return await serve(app.blobs, key)
 
     @app.get("/api/promo-public/<int:rev_id>/<int:index>/<sig>.<ext>")
@@ -1053,10 +1001,14 @@ def register(app, db, admin_only, api_error):
     @app.post("/api/admin/promo/batch")
     @admin_only
     async def admin_promo_batch():
-        """{"week": "current" | "next"}: that week's posts now (only slots still ahead and not made yet)."""
+        """{"days": 1..14 (default 2)}: the posts of that many days ahead now (slots without a post yet), also while
+        the automation is off."""
         data = await request.get_json(force=True, silent=True) or {}
-        monday = _monday(_local(utcnow())) + timedelta(days=7 if data.get("week") == "next" else 0)
-        made = await make_week(g.s, monday)
+        try:
+            days = min(max(int(data.get("days") or 2), 1), 14)
+        except (TypeError, ValueError):
+            days = 2
+        made = await plan_ahead(g.s, ahead=timedelta(days=days), force=True)
         wake()
         return jsonify(made=len(made))
 
@@ -1076,8 +1028,26 @@ def register(app, db, admin_only, api_error):
                 return result
         return wrapper
 
+    def job_only(view):
+        """A maker's own requests: its revision's `job_key`, only while that revision is being made, never through
+        nginx."""
+        @functools.wraps(view)
+        async def wrapper(rev_id, *args, **kwargs):
+            key = request.headers.get("Authorization", "").removeprefix("Bearer ").strip()
+            if not worker_token or request.headers.get("X-Real-IP") or not hmac.compare_digest(key, job_key(worker_token, rev_id)):
+                return Response(status=404)
+            async with db.session() as s:
+                rev = await s.get(PromoRevision, rev_id)
+                if rev is None or rev.status != "making":
+                    return Response(status=404)
+                g.s = s
+                result = await view(rev_id, *args, **kwargs)
+                await s.commit()                         # a rotated platform token
+                return result
+        return wrapper
+
     from . import promo_insights
-    promo_insights.register(app, db, admin_only, api_error, worker_only, get_post)
+    promo_insights.register(app, db, job_only)
 
     async def get_revision(rev_id):
         rev = await g.s.get(PromoRevision, rev_id)
@@ -1098,36 +1068,24 @@ def register(app, db, admin_only, api_error):
         app.promo_worker["paused_until"] = str(data.get("paused_until") or "")[:40] or None
         making = list(await g.s.scalars(select(PromoRevision).where(PromoRevision.status == "making")
                                         .order_by(PromoRevision.id)))
-        analysing = list(await g.s.scalars(select(PromoAnalysis).where(PromoAnalysis.status == "making")))
         app.promo_worker["busy"] = making[0].id if making else None
         app.promo_worker["making"] = [r.id for r in making]
-        app.promo_worker["analysing"] = [a.id for a in analysing]
-        for r in making + analysing:
+        for r in making:
             r.claimed_at = utcnow()            # the (only) worker is alive and on them: not dead jobs
         try:
             most = min(max(int(data.get("max") or 1), 1), 4)
         except (TypeError, ValueError):
             most = 1
         cfg = await settings(g.s)
-        usage = app.promo_worker.get("usage")
         if not cfg["work"]:
             app.promo_worker["paused"] = "off"                # the admin's switch: nothing runs, a running job waits
         elif app.promo_worker["paused_until"]:
             app.promo_worker["paused"] = "limit_hit"          # Claude said "limit reached": until the reset
-        elif limit_reached(usage, cfg["limit"]):
-            app.promo_worker["paused"] = "limit"              # at the admin's limit: no new job
         else:
             app.promo_worker["paused"] = None
         paused = app.promo_worker["paused"]
-        if len(making) + len(analysing) >= most or not data.get("take", data.get("claude")) or paused:
+        if len(making) >= most or not data.get("take", data.get("claude")) or paused:
             return jsonify(job=None, paused=paused)
-        # an analysis first (minutes, and its lessons help the posts after it) - only workers that know them (6+)
-        a = await g.s.scalar(select(PromoAnalysis).where(PromoAnalysis.status == "queued")
-                             .order_by(PromoAnalysis.id).limit(1)) if data.get("analyses") else None
-        if a is not None:
-            a.status, a.claimed_at, a.progress, a.api_token = "making", utcnow(), "started", secrets.token_urlsafe(32)
-            job = await promo_insights.job_json(g.s, app, a, await g.s.get(PromoPost, a.post_id))
-            return jsonify(paused=None, job=None, analysis={**job, "api_token": a.api_token})
         row = (await g.s.execute(
             select(PromoRevision, PromoPost).join(PromoPost, PromoPost.id == PromoRevision.post_id)
             .where(PromoRevision.status == "queued", PromoPost.status == "making")
@@ -1145,56 +1103,36 @@ def register(app, db, admin_only, api_error):
         # the attempt before failed: the worker hears why (an automatic retry shouldn't run into the same wall)
         failed = before is not None and before.status == "failed" and before.error != "skipped"
         last_error = before.error[:1000] if failed else ""
-        history = list(await g.s.scalars(select(PromoPost).where(PromoPost.id != post.id, PromoPost.topic != "")
-                                         .order_by(PromoPost.slot_at.desc()).limit(HISTORY)))
-        ideas = list(await g.s.scalars(select(PromoIdea).where(PromoIdea.used_post_id.is_(None))
-                                       .order_by(PromoIdea.id).limit(IDEAS_SHOWN)))
-        if not rev.playbook:              # frozen at the first handout: a resumed job keeps what its maker started with
-            rev.playbook = json.dumps(await promo_insights.playbook_now(g.s))
-        book = json.loads(rev.playbook)
         return jsonify(paused=None, job=dict(
             revision_id=rev.id, number=rev.number, feedback=rev.feedback, lang=cfg["lang"], last_error=last_error,
-            ideas=[dict(id=i.id, text=i.text) for i in ideas],
-            playbook=book["rules"], playbook_version=book["version"],
-            post=dict(id=post.id, kind=post.kind, slot_at=iso(post.slot_at), slides=SLIDES if post.kind == "carousel" else 0),
+            key=job_key(worker_token, rev.id),
+            post=dict(id=post.id, kind=post.kind, slot_at=iso(post.slot_at), slides=SLIDES,
+                      platforms=[p for p in post.platforms.split(",") if p]),
             previous=dict(number=previous.number, caption=previous.caption, hashtags=previous.hashtags,
                           topic=previous.topic, look=previous.look, hook=previous.hook,
-                          notes=previous.notes, sound=sound_of(previous)) if previous else None,
-            history=[dict(kind=p.kind, slot_at=iso(p.slot_at), status=p.status, topic=p.topic, look=p.look,
-                          hook=p.hook, winner=p.winner) for p in history]))
+                          notes=previous.notes, sound=sound_of(previous)) if previous else None))
 
     app.promo_sound_calls = {}
 
     @app.post("/api/promo-worker/revisions/<int:rev_id>/sounds")
+    @job_only
     async def worker_sounds(rev_id):
-        """The maker's search for an Instagram sound (tools/sounds.py): {"type": "music" | "original", "q"?: words} ->
-        {"sounds": [{"audio_id", "type", "title", "artist", "duration", "link", "preview"}]} (trending ones without
-        "q") or {"error"}. Its key is `sound_key` of the revision (the maker never holds the worker's token), only
-        while the revision is being made, never through nginx, MAX_SOUND_CALLS per revision."""
-        key = request.headers.get("Authorization", "").removeprefix("Bearer ").strip()
-        if not worker_token or request.headers.get("X-Real-IP") or not hmac.compare_digest(key, sound_key(worker_token, rev_id)):
-            return Response(status=404)
-        async with db.session() as s:
-            rev = await s.get(PromoRevision, rev_id)
-            if rev is None or rev.status != "making":
-                return Response(status=404)
-            data = await request.get_json(force=True, silent=True) or {}
-            kind = SOUND_KINDS.get(str(data.get("type") or "music"))
-            ch = app.promo_channels.get("instagram")
-            if kind is None:
-                raise api_error("type: music oder original", "type: music or original")
-            if ch is None or not ch.enabled or not hasattr(ch, "sounds"):
-                return jsonify(error="instagram is not connected")
-            n = app.promo_sound_calls.get(rev_id, 0)
-            if n >= MAX_SOUND_CALLS:
-                return jsonify(error=f"at most {MAX_SOUND_CALLS} searches per post")
-            app.promo_sound_calls[rev_id] = n + 1
-            try:
-                found = await ch.sounds(Context(s, app, PromoPost(result="{}"), ""), kind, str(data.get("q") or "").strip())
-            except ChannelError as e:
-                return jsonify(error=str(e)[:1000])
-            await s.commit()                                 # a rotated token
-        return jsonify(sounds=found)
+        """The maker's search for an Instagram library track (tools/sounds.py): {"q"?: words} -> {"sounds": [{"audio_id",
+        "type", "title", "artist", "duration", "link", "preview"}]} (trending ones without "q"; only tracks with a file:
+        the maker cuts to it, the admin hears it) or {"error"}; MAX_SOUND_CALLS per revision."""
+        data = await request.get_json(force=True, silent=True) or {}
+        ch = app.promo_channels.get("instagram")
+        if ch is None or not ch.enabled or not hasattr(ch, "sounds"):
+            return jsonify(error="instagram is not connected")
+        n = app.promo_sound_calls.get(rev_id, 0)
+        if n >= MAX_SOUND_CALLS:
+            return jsonify(error=f"at most {MAX_SOUND_CALLS} searches per post")
+        app.promo_sound_calls[rev_id] = n + 1
+        try:
+            found = await ch.sounds(Context(g.s, app, PromoPost(result="{}"), ""), "music", str(data.get("q") or "").strip())
+        except ChannelError as e:
+            return jsonify(error=str(e)[:1000])
+        return jsonify(sounds=[x for x in found if x.get("preview")])
 
     @app.post("/api/promo-worker/revisions/<int:rev_id>/progress")
     @worker_only
@@ -1227,9 +1165,6 @@ def register(app, db, admin_only, api_error):
         for rev in await g.s.scalars(select(PromoRevision).where(PromoRevision.status == "making")):
             rev.status, rev.claimed_at, rev.progress = "queued", None, "the worker restarted"
             n += 1
-        for a in await g.s.scalars(select(PromoAnalysis).where(PromoAnalysis.status == "making")):
-            a.status, a.claimed_at, a.progress, a.api_token = "queued", None, "the worker restarted", ""
-            n += 1
         app.promo_worker["busy"] = None
         return jsonify(requeued=n)
 
@@ -1258,6 +1193,10 @@ def register(app, db, admin_only, api_error):
             meta = json.loads(form.get("meta") or "{}")
         except ValueError:
             raise api_error("meta: kein JSON", "meta: not JSON")
+        if post.kind == "any":                                       # the maker picked the format
+            if meta.get("kind") not in KINDS:
+                raise api_error("kind: video oder carousel", "kind: video or carousel")
+            post.kind = meta["kind"]
         want = 1 if post.kind == "video" else SLIDES
         uploads = [files.get(f"file{i}") for i in range(want)]
         if any(f is None for f in uploads) or files.get(f"file{want}") is not None:
@@ -1272,6 +1211,9 @@ def register(app, db, admin_only, api_error):
             if plain is None or plain.mimetype != "video/mp4":
                 raise api_error("Sound: plain0 fehlt (das Video ohne unsere Musik, MP4)",
                                 "Sound: plain0 missing (the video without our music, MP4)")
+        preview = files.get("preview0") if sound is not None else None
+        if preview is not None and preview.mimetype != "video/mp4":
+            raise api_error("preview0: MP4", "preview0: MP4")
         caption = str(meta.get("caption") or "").strip()
         if not caption or len(caption) > MAX_CAPTION:
             raise api_error("Caption fehlt oder zu lang", "Caption missing or too long")
@@ -1306,6 +1248,9 @@ def register(app, db, admin_only, api_error):
                     raise api_error("Video: MP4 bis 150 MB", "Video: MP4 up to 150 MB")
                 item["plain"] = f"{PREFIX}{post.id}/r{rev.number}/{i}_plain.mp4"
                 await app.blobs.put(item["plain"], data, "video/mp4")
+                if preview is not None:                 # the admin hears what Instagram will play
+                    item["preview"] = f"{PREFIX}{post.id}/r{rev.number}/{i}_preview.mp4"
+                    await app.blobs.put(item["preview"], preview.read(), "video/mp4")
             stored.append(item)
         rev.media = json.dumps(stored)
         rev.caption, rev.hashtags = caption, hashtags
@@ -1315,12 +1260,6 @@ def register(app, db, admin_only, api_error):
         rev.review = json.dumps(clean_review(meta.get("review")))
         rev.sound = json.dumps(sound) if sound else ""
         apply_work_usage(rev, meta.get("usage"))
-        try:
-            idea = await g.s.get(PromoIdea, int(meta["idea"])) if meta.get("idea") is not None else None
-        except (TypeError, ValueError):
-            idea = None
-        if idea is not None and idea.used_post_id is None:
-            idea.used_post_id, idea.used_at = post.id, utcnow()
         rev.status, rev.finished_at, rev.progress = "ready", utcnow(), ""
         if post.status in ("making", "review", "failed"):          # skipped meanwhile: stays skipped
             post.revision, post.topic, post.look, post.hook = rev.number, rev.topic, rev.look, rev.hook

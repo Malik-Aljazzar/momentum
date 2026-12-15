@@ -548,12 +548,11 @@ keep the bell + chat info up there.
 
 ## Promo posts (`server/promo.py`, admin app `admin/Promo.kt`)
 
-Posts for the app's own Instagram / TikTok: a weekly batch (Config `promo_*`, default Sunday 01:00 Berlin, 2 videos + 5
-carousels of 2 slides) queues revisions; the promo worker (Claude Code + Remotion in its own container
+Posts for the app's own Instagram / TikTok: 3 a day, planned 2 days ahead (the factory, below), each queues a revision; the promo worker (Claude Code + Remotion in its own container
 `/opt/momentum-promo` on the server, joined to `momentum_default`; its code, prompts and assets are NOT in this repo -
 owner's call 2026-12-06) polls `/api/promo-worker/*` with `PROMO_WORKER_TOKEN` (refused through nginx: X-Real-IP).
-The worker makes up to `max` posts at once (it sends `max` / `take` with every poll; owner's call 2026-12-07: Sonnet
-makes, Opus advises as a subagent and does the 3 reviews; renders take turns via a file lock). Since worker 3
+The worker makes up to `max` posts at once (it sends `max` / `take` with every poll; since 2026-12-15 Opus makes and the 3
+Opus reviewers look when the maker asks; renders take turns via a file lock). Since worker 3
 (2026-12-08) it resumes an interrupted job in its folder and Claude session instead of starting over; since worker 4
 (same day) it makes two posts at once (`PROMO_PARALLEL`, its 2 GB had OOM-killed two before): each Claude process
 starts only with room in the container, a render waits for room (`tools/heavy.py`), one guard stops only the
@@ -584,28 +583,27 @@ TikTok's account is connected on the page `/tiktok` (`server/tiktok_connect.py`,
 verbinden" = Login Kit, redirect URI `<origin>/tiktok` must be registered in TikTok's portal; stores `promo_tt_*`, `TikTok.enabled` =
 key + secret only, a refresh token from .env is just a seed). A platform without a channel = "manual" (shared from the admin app by hand). Files under `promo/` (admin API only,
 category "promo").
-Learning loop (2026-12-14, `server/promo_insights.py`): posted posts' numbers 1/3/7 days after posting (channels'
-`insights`: Instagram media insights incl. `reels_skip_rate` + comments, one call, refused metrics dropped; TikTok
-`video/query` - SELF_ONLY posts are "private", a login without `video.list` "unavailable", `TIKTOK_SCOPES` widens the
-login once the portal has the scopes) -> `PromoMetric`; 3 days after posting an analysis for the worker's analyst (Fable,
-`CLAUDE_ANALYST_MODEL`; worker 6+ only, before revisions): every number + the media + web research + its own read-only
-platform requests (`/api/promo-worker/analyses/<id>/api`, per-analysis `api_token`, the server's tokens) -> report +
-proposals (each needs evidence or sources, else dropped); the admin approves / rejects them in the admin app (PROMO ->
-LERNEN) -> `PromoRule` = the playbook every worker job gets (`playbook`, JOB.md "What our numbers showed").
-Playbook versions (2026-12-15): every change raises Config `promo_playbook_version` (`playbook_changed`; the rules from before
-= version 1); a revision freezes version + rules at its first handout (`PromoRevision.playbook`, a resumed job keeps them), the
-analyst gets them per post (`post.playbook`, `history[].playbook`; NULL = unknown, only revisions finished before the first rule
-were backfilled with version 0). A new way to change `PromoRule` must call `playbook_changed`.
-Instagram sounds (2026-12-15, owner: "viral music, linked"): a maker may pick a sound Instagram adds itself when the Reel goes
-out (Audio API `audio_configuration`; licensed by Instagram - never a downloaded song in the video). Our business account gets
-only Instagram's library music + creators' original sounds, no chart hits (tried). The maker searches with `tools/sounds.py`
--> `/api/promo-worker/revisions/<id>/sounds` (key `promo.sound_key` = HMAC of the worker token, only while it's making),
-delivers `plain0` (the video without our `<Music>`, `render.py --plain`) + meta `sound` (`PromoRevision.sound`, `media[0].plain`):
-Instagram gets plain + the sound (`?plain=1` on the public URL), TikTok the video with our music. Admin app: `SoundCard`.
+The factory (2026-12-15, owner: "a factory for viral posts, damn high quality - a mechanical AI monster"): 3 posts a day
+(`DEFAULT_SLOTS` 12:00 / 17:00 / 20:30 Berlin, kind "any" = the maker picks video or carousel, meta `kind`), planned
+`PLAN_AHEAD` (48 h) before they go out (`promo.plan_ahead`, no weekly batch; a slot within `SLOT_GAP` of a post already that
+day is skipped). No ideas list, no playbook, no analyst (Fable, proposals, `PromoRule` / `PromoAnalysis` tables are unused),
+no usage limit of our own (only Claude's hard limit pauses). The maker (Opus, worker 8) reads everything itself with its
+job key (`promo.job_key`, HMAC of the worker token, valid only while its revision is `making`; `promo_insights.register`):
+`/kb` = a fresh SQLite of every post / revision / metric / comment / website event / signups per day (no secrets, no
+players; `about` table), `/files/<rev>/<i>`, `/api` (read-only platform requests), `/sounds`. Worker side (not in git):
+`tools/kb.py`, `tools/board.py` (the running makers talk: /work/board), the archive /work/posts/p<id>/r<n>/ (session as
+text, plan, meta, frames - since 2026-12-15), the maker asks for the 3 reviewers itself (REVIEW) and delivers with DONE,
+at most 2 h (`MAKER_SECONDS`), then one last run. Numbers 1/3/7 days after posting (`promo_insights.collect`, channels'
+`insights`; TikTok SELF_ONLY = "private") stay.
+Instagram sounds (2026-12-15): only Instagram library music (it has a file): Instagram attaches it when the Reel goes out
+(Audio API `audio_configuration`, always from 0:00 - no offset; no chart hits for our business account). The maker
+(`tools/sounds.py` -> `/sounds`, `get` downloads the track) delivers `plain0` (without our `<Music>`, `render.py --plain`)
+and the worker makes `preview0` (plain + the track at its volume) - `PromoRevision.sound`, `media[0].plain/preview`:
+Instagram gets plain + the sound (`?plain=1`), TikTok the video with our music, the admin app plays the preview.
 Website tracking (2026-12-14, `server/webstats.py`): the bio links `/ig` and `/tt` (and `/` by referrer / in-app browser)
 store every welcome-page visit and every Play tap (`/go/play?src=`, redirects with a UTM referrer) as a `WebEvent` with
 its source - no cookies, no IP (a daily salted hash for unique visitors), bots and reloads not counted; legal.html says
-so. Admin app Stats -> "Webseite & Herkunft" (`/api/admin/web`); the analyst gets the last 14 days (`web`).
+so. Admin app Stats -> "Webseite & Herkunft" (`/api/admin/web`); the makers read every event (`kb`).
 
 ## Shared decays (`server/decays.py`, clients: `ui/Decays.kt`, `web/src/screens/Decays.tsx`)
 

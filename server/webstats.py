@@ -7,8 +7,7 @@ UTM referrer, so the Play Console attributes installs too).
 Privacy: no cookies, no IP stored. `visitor` = a hash of a daily salt + IP + user agent: unique visitors per day,
 nobody traceable from one day to the next (the salt is replaced every day). Bots / link-preview fetchers aren't
 counted; a reload within DEDUPE of the same visitor isn't a new visit (nor a double tap a new click).
-Admin: GET /api/admin/web (per day and source, totals); the promo analyst gets the days around a post
-(promo_insights.job_json)."""
+Admin: GET /api/admin/web (per day and source, totals); the promo makers read every event (promo_insights.kb_export)."""
 import hashlib
 import re
 import secrets

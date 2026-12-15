@@ -1,4 +1,6 @@
-"""What our promo posts did on the platforms, and what the worker's analyst learns from it (owner's wish 2026-12-14).
+"""What our promo posts did on the platforms, and everything the makers may know about our posts (owner's wish
+2026-12-15: "a factory for viral posts" - every agent reads the whole pipeline and every number itself, no playbook,
+no analyst in between).
 
 - Numbers: `collect` (a task of its own, started by promo.run - never inside a request or the publishing round) asks
   every platform a posted post went to for its numbers `STAGES` after posting (channels' `insights`,
@@ -6,50 +8,38 @@
   until TikTok audits the app) or "unavailable" (no id, no video.list permission, channel off) and asked again at the
   next stage; one that didn't answer is tried again (RETRY_AFTER, MAX_TRIES). One platform failing never holds up the
   other. A stage missed by more than the gap to the next one is skipped (the next one covers it).
-- Analysis: once the 3-day numbers are in (or ANALYZE_WAIT later with whatever came), the post gets a PromoAnalysis in
-  the worker's queue (`/api/promo-worker/next` hands it out first, as `analysis`). The worker's analyst (Fable) gets
-  every number we have - this post's stages, comments, followers, our earlier posts', signups per day - looks at the
-  video / slides (`.../analyses/<id>/media/<i>`), researches on the web, may ask the platforms for more through the
-  server (`.../analyses/<id>/api`: read only, the server's tokens, `api_token` valid while it runs) and answers with a
-  report for the admin + proposals for the playbook. Every proposal needs evidence (our numbers with post ids) or
-  sources (links) - owner's rule: no assumptions without research; others are dropped and named in the report.
-- Playbook: the admin approves (text may be edited) / rejects proposals in the admin app; approved ones change
-  PromoRule, and every following worker job gets the active rules (JOB.md "What our numbers showed"). Every change
-  raises its version (Config `promo_playbook_version`); a revision keeps the version + rules its maker got
-  (`PromoRevision.playbook`), so the analyst knows which playbook made a post (owner's wish 2026-12-15).
+- Knowledge: a running maker (key: promo.job_key, only while its revision is being made, never through nginx) gets
+  `kb` - a fresh SQLite file of every post, revision, number, comment, website visit / Play tap and signup per day
+  (`kb_export`; the `about` table explains every column; no secrets, no player's data) - any revision's files
+  (`files/<rev>/<i>`) and its own read-only line to the platforms (`api`, the server's tokens, MAX_API_CALLS per
+  revision). The worker keeps the makers' sessions and frames of every post in its own volume (promotion/worker).
 """
+import asyncio
 import json
 import logging
-import re
-import secrets
+import sqlite3
 from datetime import timedelta
 
 from quart import Response, g, jsonify, request
-from sqlalchemy import func, select
+from sqlalchemy import select
 
-from . import promo, webstats
-from .db import PromoAnalysis, PromoMetric, PromoPost, PromoProposal, PromoRevision, PromoRule, User, utcnow
+from . import promo
+from .db import PromoMetric, PromoPost, PromoRevision, User, WebEvent, utcnow
 from .promo_channels import ChannelError, InsightsUnavailable
 
 log = logging.getLogger(__name__)
 
 STAGES = (("1d", timedelta(days=1)), ("3d", timedelta(days=3)), ("7d", timedelta(days=7)))
-ANALYZE_STAGE = "3d"
-ANALYZE_WAIT = timedelta(hours=12)      # after the 3-day stage: analyze with what came, even if a platform still fails
 LOOK_BACK = timedelta(days=8)           # posts older than this get no more numbers
 RETRY_AFTER = timedelta(hours=1)
 MAX_TRIES = 6
 PER_ROUND = 6                           # numbers asked for per collecting round
 COLLECT_EVERY = 300                     # seconds between collecting rounds
-HISTORY = 40                            # earlier posts the analyst compares with
-MAX_PROPOSALS = 5
-MAX_REPORT = 8000
-MAX_API_CALLS = 80                      # the analyst's own platform requests per analysis
-OPS = ("add", "change", "remove")
-RULE_KINDS = ("rule", "experiment")
-REPORT_LANG = "de"                      # the owner reads the reports
-TEST_TOPIC = "TEST"                     # throwaway test posts ("TEST video") get no numbers and no analysis
-PLAYBOOK_VERSION = "promo_playbook_version"
+MAX_API_CALLS = 80                      # a maker's own platform requests per revision
+TEST_TOPIC = "TEST"                     # throwaway test posts ("TEST video") get no numbers
+METRICS = ("views", "reach", "likes", "comments", "shares", "saved", "reposts", "total_interactions",
+           "ig_reels_avg_watch_time", "ig_reels_video_view_total_time", "reels_skip_rate", "follows", "profile_visits",
+           "view_count", "like_count", "comment_count", "share_count")
 
 
 def counts(post):
@@ -182,395 +172,153 @@ def latest(per_platform):
     return out
 
 
-# ---------------------------------------------------------------- analyses
+# ---------------------------------------------------------------- the makers' knowledge (one SQLite file)
 
-async def tick(s, now):
-    """Part of promo.tick (database only): dead analyses fail, failed ones try again, due posts get one."""
-    for a in await s.scalars(select(PromoAnalysis).where(
-            PromoAnalysis.status == "making", PromoAnalysis.claimed_at < now - timedelta(hours=promo.STALE_HOURS))):
-        a.status, a.error, a.finished_at, a.api_token = "failed", "the worker stopped (no answer for hours)", now, ""
-    for a in await s.scalars(select(PromoAnalysis).where(
-            PromoAnalysis.status == "failed", PromoAnalysis.tries < promo.AUTO_RETRIES,
-            PromoAnalysis.finished_at <= now - promo.AUTO_RETRY_AFTER)):
-        a.status, a.tries, a.progress, a.claimed_at = "queued", (a.tries or 0) + 1, "", None
-    await queue_due(s, now)
-
-
-async def queue_due(s, now):
-    """Posts whose 3-day numbers are in (every platform answered or gave up), or ANALYZE_WAIT past that with at least
-    one platform's numbers: an analysis each (once)."""
-    done = set(await s.scalars(select(PromoAnalysis.post_id)))
-    delay = dict(STAGES)[ANALYZE_STAGE]
-    posts = [p for p in await s.scalars(select(PromoPost).where(
-        PromoPost.status == "posted", PromoPost.posted_at.is_not(None), PromoPost.posted_at <= now - delay,
-        PromoPost.posted_at > now - LOOK_BACK)) if p.id not in done and counts(p)]
-    made = []
-    for post in posts:
-        rows = {m.platform: m for m in await s.scalars(select(PromoMetric).where(
-            PromoMetric.post_id == post.id, PromoMetric.stage.in_([ANALYZE_STAGE, "7d"])))}
-        platforms = [p for p in post.platforms.split(",") if p]
-        settled = all(p in rows and (rows[p].status != "error" or rows[p].tries >= MAX_TRIES) for p in platforms)
-        waited = now >= post.posted_at + delay + ANALYZE_WAIT
-        if any(r.status == "ok" for r in rows.values()) and (settled or waited):
-            s.add(PromoAnalysis(post_id=post.id))
-            made.append(post.id)
-    return made
+ABOUT = [
+    ("posts", "", "every promo post: one per slot (3 a day), made by a maker, approved by the admin, published"),
+    ("posts", "status", "making | review (waits for the admin) | approved | publishing | posted | manual | failed | skipped | deleted"),
+    ("posts", "kind", "video | carousel | any (not made yet: the maker picks)"),
+    ("posts", "slot_at / slot_berlin", "when it goes out (UTC / Berlin local time)"),
+    ("posts", "revision", "number of the revision that is (or was) published; see revisions"),
+    ("posts", "instagram_url / tiktok_url", "the post on the platform once posted"),
+    ("posts", "winner", "1 = the admin starred it as a winner"),
+    ("revisions", "", "every version of every post: what its maker made, what the admin asked for"),
+    ("revisions", "feedback", "the admin's words that asked for this revision (empty = the first one)"),
+    ("revisions", "notes", "the maker's own words: what it made / changed, its self-assessment"),
+    ("revisions", "review", "JSON: the independent reviewers' last word {open, minor, rounds}"),
+    ("revisions", "sound", "JSON: the Instagram library sound Instagram put on the Reel (null = our own music)"),
+    ("revisions", "media", "JSON: its files [{kind, width, height, duration, plain, preview}] - `kb.py file <rev> <i>`"),
+    ("revisions", "tokens", "what making it cost (all models, cache included)"),
+    ("metrics", "", "a posted post's numbers on one platform at one stage: 1d / 3d / 7d after posting, now = asked by hand"),
+    ("metrics", "status", "ok | private (only our account sees it: TikTok until its audit) | unavailable | error - only ok has numbers"),
+    ("metrics", "reels_skip_rate", "% of plays that left within the first 3 s (Instagram Reels)"),
+    ("metrics", "ig_reels_avg_watch_time", "average watch time per play, ms"),
+    ("metrics", "followers", "our Instagram followers when the numbers were taken"),
+    ("comments", "", "what people wrote under a posted post (newest stage)"),
+    ("web_events", "", "the welcome page momentum.mal-zeta.de: every visit and every tap on its Google Play button. The bio "
+                       "links lead there: instagram = /ig or Instagram's in-app browser, tiktok = /tt"),
+    ("web_events", "visitor", "a daily hash: unique visitors per day, not traceable across days"),
+    ("web_daily", "", "web_events per Berlin day and source: visits, unique visitors, Play taps"),
+    ("signups_daily", "", "new Momentum accounts per Berlin day (many causes, not only our posts)"),
+]
 
 
-async def signups(s, start, end):
-    """New accounts per day (UTC) - what a post may have brought."""
-    day = func.date(User.created_at)
-    rows = await s.execute(select(day, func.count()).where(User.created_at >= start, User.created_at < end)
-                           .group_by(day).order_by(day))
-    return {str(d): n for d, n in rows.all()}
+def _berlin(dt):
+    return promo._local(dt).strftime("%Y-%m-%d %H:%M") if dt else None
 
 
-def _post_brief(post, rev):
-    media = json.loads(rev.media) if rev is not None else []
-    return dict(id=post.id, kind=post.kind, platforms=[p for p in post.platforms.split(",") if p],
-                posted_at=promo.iso(post.posted_at), topic=post.topic, hook=post.hook, look=post.look,
-                duration=next((m.get("duration") for m in media if m.get("kind") == "video"), None),
-                caption=(rev.caption if rev else "")[:300], sound=_sound_brief(rev))
+async def kb_export(s):
+    """The SQLite file a maker queries (bytes). Built fresh per request; only promo data, website counts and signups
+    per day - no tokens, no config, no player."""
+    posts = list(await s.scalars(select(PromoPost).order_by(PromoPost.slot_at)))
+    revs = list(await s.scalars(select(PromoRevision).order_by(PromoRevision.id)))
+    metrics = list(await s.scalars(select(PromoMetric).order_by(PromoMetric.taken_at)))
+    web = (await s.execute(select(WebEvent.at, WebEvent.kind, WebEvent.source, WebEvent.ref_host, WebEvent.visitor)
+                           .order_by(WebEvent.at))).all()
+    joined = list(await s.scalars(select(User.created_at)))
 
-
-def _sound_brief(rev):
-    """The Instagram sound the server attached (TikTok got our own music); None = our own music everywhere."""
-    sound = promo.sound_of(rev)
-    return {k: sound.get(k) for k in ("type", "title", "artist", "link", "why", "audio_volume", "video_volume")} \
-        if sound else None
-
-
-def _made_with_brief(rev):
-    book = made_with(rev)
-    return dict(version=book["version"], rule_ids=[r["id"] for r in book["rules"]]) if book else None
-
-
-async def job_json(s, app, a, post):
-    """Everything the analyst gets at once: the post (with the playbook it was made with), every number we have (its
-    own + our earlier posts', each with its playbook version), the playbook now, open proposals, signups around the
-    post."""
-    rev = await promo.current_revision(s, post)
-    feedback = [r.feedback[:300] for r in await s.scalars(select(PromoRevision).where(
-        PromoRevision.post_id == post.id, PromoRevision.feedback != "").order_by(PromoRevision.number))][-5:]
-    others = list(filter(counts, await s.scalars(select(PromoPost).where(
-        PromoPost.status == "posted", PromoPost.id != post.id, PromoPost.posted_at.is_not(None))
-        .order_by(PromoPost.posted_at.desc()).limit(HISTORY))))
-    shown = {p.id: p.revision for p in others}
-    revs = {r.post_id: r for r in await s.scalars(select(PromoRevision).where(
-        PromoRevision.post_id.in_(list(shown)), PromoRevision.status == "ready")) if r.number == shown[r.post_id]}
-    nums = await numbers(s, [post.id] + [p.id for p in others])
-    rules = list(await s.scalars(select(PromoRule).where(PromoRule.active.is_(True)).order_by(PromoRule.id)))
-    open_props = list(await s.scalars(select(PromoProposal).where(PromoProposal.status == "open").order_by(PromoProposal.id)))
-    media = json.loads(rev.media) if rev is not None else []
-    return dict(
-        id=a.id, report_lang=REPORT_LANG,
-        post={**_post_brief(post, rev), "hashtags": rev.hashtags if rev else "", "notes": (rev.notes if rev else "")[:2000],
-              "admin_feedback": feedback, "links": {k: v.get("url") for k, v in promo._result(post).items()
-                                                    if isinstance(v, dict) and v.get("url")},
-              "media": [dict(index=i, kind=m.get("kind"), duration=m.get("duration"), width=m.get("width"),
-                             height=m.get("height")) for i, m in enumerate(media)],
-              "playbook": made_with(rev)},
-        numbers=nums.get(post.id, {}),
-        history=[{**_post_brief(p, revs.get(p.id)), "playbook": _made_with_brief(revs.get(p.id)),
-                  "numbers": latest(nums.get(p.id))} for p in others],
-        signups=await signups(s, post.posted_at - timedelta(days=7), post.posted_at + timedelta(days=8)),
-        web=await webstats.summary(s, 14),
-        playbook=dict(version=await playbook_version(s),
-                      rules=[dict(id=r.id, kind=r.kind, text=r.text, why=r.why) for r in rules]),
-        open_proposals=[dict(id=p.id, op=p.op, rule_id=p.rule_id, kind=p.kind, text=p.text) for p in open_props],
-        api=dict(calls=MAX_API_CALLS, platforms=[k for k, ch in app.promo_channels.items() if ch.enabled]))
-
-
-# ---------------------------------------------------------------- the playbook's versions
-
-async def playbook_version(s):
-    return int(await promo._config(s, PLAYBOOK_VERSION, "0") or 0)
-
-
-async def playbook_changed(s):
-    await promo._set_config(s, PLAYBOOK_VERSION, str(await playbook_version(s) + 1))
-
-
-async def playbook_now(s):
-    """The playbook a maker gets now: {"version", "rules": [{"id", "kind", "text"}]} (the active rules)."""
-    rules = await s.scalars(select(PromoRule).where(PromoRule.active.is_(True)).order_by(PromoRule.id))
-    return dict(version=await playbook_version(s), rules=[dict(id=r.id, kind=r.kind, text=r.text) for r in rules])
-
-
-def made_with(rev):
-    """The playbook a revision was made with ({"version", "rules"}), None = unknown (made before versions existed)."""
-    return json.loads(rev.playbook) if rev is not None and rev.playbook else None
-
-
-def clean_proposals(raw, rule_ids):
-    """(valid proposals, why others were dropped). Valid = a known op / kind, text for add / change, an active rule
-    for change / remove, and evidence (our numbers) or sources (http(s) links) - the owner's rule: never assume."""
-    out, dropped = [], []
-    for p in raw if isinstance(raw, list) else []:
-        if not isinstance(p, dict):
-            dropped.append("not an object")
-            continue
-        op, kind = p.get("op"), p.get("kind") or "rule"
-        text = str(p.get("text") or "").strip()[:500]
-        why = str(p.get("why") or "").strip()[:1200]
-        evidence = [str(x).strip()[:300] for x in (p.get("evidence") or []) if str(x).strip()][:10] \
-            if isinstance(p.get("evidence"), list) else []
-        sources = [str(x).strip()[:500] for x in (p.get("sources") or []) if re.fullmatch(r"https?://\S+", str(x).strip())][:10] \
-            if isinstance(p.get("sources"), list) else []
-        try:
-            rule_id = int(p["rule_id"]) if p.get("rule_id") is not None else None
-        except (TypeError, ValueError):
-            rule_id = None
-        problem = ("unknown op" if op not in OPS else "unknown kind" if kind not in RULE_KINDS
-                   else "no text" if op != "remove" and not text
-                   else "no such rule" if op != "add" and rule_id not in rule_ids
-                   else "no evidence and no sources" if not evidence and not sources else "")
-        if problem:
-            dropped.append(f"{(text or str(op))[:80]}: {problem}")
-            continue
-        out.append(dict(op=op, rule_id=rule_id if op != "add" else None, kind=kind, text=text, why=why,
-                        evidence=evidence, sources=sources))
-    return out[:MAX_PROPOSALS], dropped
-
-
-async def apply_proposal(s, prop, who, text=None):
-    """An approved proposal changes the playbook; one whose rule went away meanwhile is "stale"."""
-    now = utcnow()
-    text = (text or prop.text).strip()[:500]
-    rule = await s.get(PromoRule, prop.rule_id) if prop.rule_id else None
-    if prop.op != "add" and (rule is None or not rule.active):
-        prop.status, prop.decided_at, prop.decided_by = "stale", now, who
-        return None
-    if prop.op == "add":
-        rule = PromoRule(kind=prop.kind, text=text, why=prop.why, sources=prop.sources, proposal_id=prop.id)
-        s.add(rule)
-    elif prop.op == "change":
-        rule.text, rule.why, rule.kind, rule.updated_at, rule.proposal_id = text, prop.why, prop.kind, now, prop.id
-        rule.sources = prop.sources
-    else:
-        rule.active, rule.updated_at = False, now
-    prop.text = text if prop.op != "remove" else prop.text
-    prop.status, prop.decided_at, prop.decided_by = "approved", now, who
-    await playbook_changed(s)
-    return rule
-
-
-def rule_json(r):
-    return dict(id=r.id, kind=r.kind, text=r.text, why=r.why, sources=json.loads(r.sources or "[]"), active=r.active,
-                created_at=promo.iso(r.created_at), updated_at=promo.iso(r.updated_at))
-
-
-def proposal_json(p, rules=None):
-    rule = (rules or {}).get(p.rule_id)
-    return dict(id=p.id, analysis_id=p.analysis_id, op=p.op, rule_id=p.rule_id, rule_text=rule.text if rule else "",
-                kind=p.kind, text=p.text, why=p.why, evidence=json.loads(p.evidence or "[]"),
-                sources=json.loads(p.sources or "[]"), status=p.status, decided_at=promo.iso(p.decided_at),
-                decided_by=p.decided_by, created_at=promo.iso(p.created_at))
-
-
-async def analysis_json(s, a, post, props, rules, nums):
-    return dict(id=a.id, status=a.status, progress=a.progress, report=a.report, error=a.error,
-                created_at=promo.iso(a.created_at), finished_at=promo.iso(a.finished_at),
-                usage=json.loads(a.usage or "{}"),
-                post=dict(id=post.id, kind=post.kind, topic=post.topic, hook=post.hook, posted_at=promo.iso(post.posted_at)),
-                numbers=latest(nums.get(post.id)), proposals=[proposal_json(p, rules) for p in props])
+    def build():
+        con = sqlite3.connect(":memory:")
+        con.execute("CREATE TABLE about (tbl TEXT, col TEXT, meaning TEXT)")
+        con.executemany("INSERT INTO about VALUES (?, ?, ?)", ABOUT)
+        con.execute("CREATE TABLE posts (id INTEGER PRIMARY KEY, kind TEXT, status TEXT, slot_at TEXT, slot_berlin TEXT, "
+                    "posted_at TEXT, platforms TEXT, topic TEXT, hook TEXT, look TEXT, winner INTEGER, revision INTEGER, "
+                    "instagram_url TEXT, tiktok_url TEXT, publish_error TEXT)")
+        for p in posts:
+            res = promo._result(p)
+            url = lambda k: (res.get(k) or {}).get("url") if isinstance(res.get(k), dict) else None  # noqa: E731
+            con.execute("INSERT INTO posts VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                        (p.id, p.kind, p.status, promo.iso(p.slot_at), _berlin(p.slot_at), promo.iso(p.posted_at),
+                         p.platforms, p.topic, p.hook, p.look, int(bool(p.winner)), p.revision, url("instagram"),
+                         url("tiktok"), promo.publish_error(p)))
+        con.execute("CREATE TABLE revisions (id INTEGER PRIMARY KEY, post_id INTEGER, number INTEGER, status TEXT, "
+                    "feedback TEXT, caption TEXT, hashtags TEXT, topic TEXT, look TEXT, hook TEXT, notes TEXT, review TEXT, "
+                    "sound TEXT, media TEXT, error TEXT, tokens INTEGER, created_at TEXT, finished_at TEXT)")
+        for r in revs:
+            media = [{k: m.get(k) for k in ("kind", "width", "height", "duration")}
+                     | {"plain": bool(m.get("plain")), "preview": bool(m.get("preview"))} for m in json.loads(r.media or "[]")]
+            con.execute("INSERT INTO revisions VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                        (r.id, r.post_id, r.number, r.status, r.feedback, r.caption, r.hashtags, r.topic, r.look, r.hook,
+                         r.notes, r.review, r.sound or None, json.dumps(media), r.error,
+                         json.loads(r.usage or "{}").get("tokens"), promo.iso(r.created_at), promo.iso(r.finished_at)))
+        keys = sorted({k for m in metrics for k in (_data(m).get("metrics") or {})} | set(METRICS))
+        con.execute("CREATE TABLE metrics (post_id INTEGER, platform TEXT, stage TEXT, status TEXT, error TEXT, taken_at TEXT, "
+                    "followers INTEGER, " + ", ".join(f'"{k}" REAL' for k in keys) + ")")
+        con.execute("CREATE TABLE comments (post_id INTEGER, platform TEXT, text TEXT, likes INTEGER, at TEXT)")
+        newest = {}
+        for m in metrics:
+            d = _data(m)
+            vals = d.get("metrics") or {}
+            con.execute(f"INSERT INTO metrics VALUES ({', '.join('?' * (7 + len(keys)))})",
+                        (m.post_id, m.platform, m.stage, m.status, m.error, promo.iso(m.taken_at),
+                         (d.get("account") or {}).get("followers_count"),
+                         *[vals.get(k) if isinstance(vals.get(k), (int, float)) else None for k in keys]))
+            if d.get("comments"):
+                newest[(m.post_id, m.platform)] = d["comments"]
+        for (post_id, platform), items in newest.items():
+            con.executemany("INSERT INTO comments VALUES (?,?,?,?,?)",
+                            [(post_id, platform, c.get("text"), c.get("likes"), c.get("at")) for c in items])
+        con.execute("CREATE TABLE web_events (at TEXT, berlin_day TEXT, kind TEXT, source TEXT, ref_host TEXT, visitor TEXT)")
+        con.executemany("INSERT INTO web_events VALUES (?,?,?,?,?,?)",
+                        [(promo.iso(at), _berlin(at)[:10], kind, src, host, visitor) for at, kind, src, host, visitor in web])
+        con.execute("CREATE VIEW web_daily AS SELECT berlin_day, source, SUM(kind = 'visit') AS visits, "
+                    "COUNT(DISTINCT CASE WHEN kind = 'visit' THEN visitor END) AS unique_visitors, "
+                    "SUM(kind = 'play') AS play_taps FROM web_events GROUP BY berlin_day, source")
+        con.execute("CREATE TABLE signups_daily (berlin_day TEXT PRIMARY KEY, signups INTEGER)")
+        days = {}
+        for at in joined:
+            if at is not None:
+                day = _berlin(at)[:10]
+                days[day] = days.get(day, 0) + 1
+        con.executemany("INSERT INTO signups_daily VALUES (?, ?)", sorted(days.items()))
+        con.commit()
+        data = con.serialize()
+        con.close()
+        return data
+    return await asyncio.to_thread(build)
 
 
 # ---------------------------------------------------------------- routes
 
-def register(app, db, admin_only, api_error, worker_only, get_post):
+def register(app, db, job_only):
     app.promo_api_calls = {}
 
-    # ---- admin app
+    @app.post("/api/promo-worker/revisions/<int:rev_id>/kb")
+    @job_only
+    async def maker_kb(rev_id):
+        """Everything about our posts as one SQLite file (see kb_export)."""
+        return Response(await kb_export(g.s), mimetype="application/vnd.sqlite3",
+                        headers={"Content-Disposition": 'attachment; filename="kb.sqlite"'})
 
-    @app.get("/api/admin/promo/learn")
-    @admin_only
-    async def admin_promo_learn():
-        """The open proposals, the playbook (active rules) and the analyses, newest first (?before=<id> pages)."""
-        s = g.s
-        rules = {r.id: r for r in await s.scalars(select(PromoRule))}
-        q = select(PromoAnalysis).order_by(PromoAnalysis.id.desc()).limit(20)
-        if (before := request.args.get("before", type=int)):
-            q = q.where(PromoAnalysis.id < before)
-        analyses = list(await s.scalars(q))
-        posts = {p.id: p for p in await s.scalars(select(PromoPost).where(
-            PromoPost.id.in_({a.post_id for a in analyses})))} if analyses else {}
-        props = list(await s.scalars(select(PromoProposal).where(
-            PromoProposal.analysis_id.in_([a.id for a in analyses])).order_by(PromoProposal.id))) if analyses else []
-        open_props = list(await s.scalars(select(PromoProposal).where(PromoProposal.status == "open")
-                                          .order_by(PromoProposal.id.desc())))
-        topics = {a.id: posts.get(a.post_id) for a in analyses}
-        missing = {p.analysis_id for p in open_props} - set(topics)
-        if missing:
-            for a, post in (await s.execute(select(PromoAnalysis, PromoPost).join(
-                    PromoPost, PromoPost.id == PromoAnalysis.post_id).where(PromoAnalysis.id.in_(missing)))).all():
-                topics[a.id] = post
-        nums = await numbers(s, list(posts), comments=False)
-        return jsonify(
-            proposals=[{**proposal_json(p, rules), "post": dict(id=topics[p.analysis_id].id, topic=topics[p.analysis_id].topic)
-                        if topics.get(p.analysis_id) else None} for p in open_props],
-            rules=[rule_json(r) for r in sorted(rules.values(), key=lambda r: r.id) if r.active],
-            analyses=[await analysis_json(s, a, posts[a.post_id], [p for p in props if p.analysis_id == a.id], rules, nums)
-                      for a in analyses if a.post_id in posts],
-            open=len(open_props))
-
-    @app.post("/api/admin/promo/proposals/<int:prop_id>")
-    @admin_only
-    async def admin_promo_proposal(prop_id):
-        """{"decision": "approve" | "reject", "text"?: the rule as the admin wants it}"""
-        prop = await g.s.get(PromoProposal, prop_id)
-        if prop is None:
-            raise api_error("Nicht gefunden", "Not found", 404)
-        if prop.status != "open":
-            raise api_error("Schon entschieden", "Already decided", 409)
-        data = await request.get_json(force=True, silent=True) or {}
-        who = g.user.username
-        if data.get("decision") == "approve":
-            text = str(data.get("text") or "").strip() or None
-            await apply_proposal(g.s, prop, who, text)
-        elif data.get("decision") == "reject":
-            prop.status, prop.decided_at, prop.decided_by = "rejected", utcnow(), who
-        else:
-            raise api_error("approve oder reject", "approve or reject")
-        await g.s.flush()
-        rules = {r.id: r for r in await g.s.scalars(select(PromoRule))}
-        return jsonify(proposal=proposal_json(prop, rules),
-                       rules=[rule_json(r) for r in sorted(rules.values(), key=lambda r: r.id) if r.active])
-
-    @app.delete("/api/admin/promo/rules/<int:rule_id>")
-    @admin_only
-    async def admin_promo_rule_delete(rule_id):
-        rule = await g.s.get(PromoRule, rule_id)
-        if rule is None:
-            raise api_error("Nicht gefunden", "Not found", 404)
-        if rule.active:
-            rule.active, rule.updated_at = False, utcnow()
-            await playbook_changed(g.s)
-        return jsonify(ok=True)
-
-    @app.post("/api/admin/promo/<int:post_id>/analyze")
-    @admin_only
-    async def admin_promo_analyze(post_id):
-        """An analysis now (a posted post): fresh numbers first (stage "now"), then into the worker's queue."""
-        post = await get_post(post_id)
-        if post.status != "posted" or post.posted_at is None:
-            raise api_error("Noch nicht gepostet", "Not posted yet", 409)
-        if await g.s.scalar(select(func.count()).select_from(PromoAnalysis).where(
-                PromoAnalysis.post_id == post.id, PromoAnalysis.status.in_(("queued", "making")))):
-            raise api_error("Läuft schon", "Already running", 409)
-        await g.s.commit()                                   # nothing held while the platforms answer
-        for platform in [p for p in post.platforms.split(",") if p]:
-            await snapshot(app, post.id, platform, "now")
-        a = PromoAnalysis(post_id=post.id)
-        g.s.add(a)
-        await g.s.flush()
-        app.promo_wake.set()
-        return jsonify(analysis_id=a.id)
-
-    # ---- the worker's analyst
-
-    async def get_analysis(a_id):
-        a = await g.s.get(PromoAnalysis, a_id)
-        if a is None or a.status != "making":
-            raise api_error("Keine laufende Analyse", "No running analysis", 409)
-        return a
-
-    @app.post("/api/promo-worker/analyses/<int:a_id>/media/<int:index>")
-    @worker_only
-    async def worker_analysis_media(a_id, index):
-        """The posted revision's file `index` (the video / a slide) for the analyst to look at."""
-        a = await get_analysis(a_id)
-        post = await g.s.get(PromoPost, a.post_id)
-        rev = await promo.current_revision(g.s, post)
-        media = json.loads(rev.media) if rev is not None else []
+    @app.post("/api/promo-worker/revisions/<int:rev_id>/files/<int:other>/<int:index>")
+    @job_only
+    async def maker_file(rev_id, other, index):
+        """A file of any revision (?v=plain | preview | thumb), as long as it's kept (promo.KEEP_DAYS)."""
+        rev = await g.s.get(PromoRevision, other)
+        media = json.loads(rev.media or "[]") if rev else []
         if not 0 <= index < len(media):
-            raise api_error("Keine solche Datei", "No such file", 404)
-        obj = await app.blobs.get(media[index]["key"])
-        if not obj:
-            raise api_error("Datei fehlt", "File missing", 404)
-        return Response(obj[0], mimetype="video/mp4" if media[index].get("kind") == "video" else "image/png")
-
-    @app.post("/api/promo-worker/analyses/<int:a_id>/progress")
-    @worker_only
-    async def worker_analysis_progress(a_id):
-        a = await get_analysis(a_id)
-        data = await request.get_json(force=True, silent=True) or {}
-        a.progress = str(data.get("text", ""))[:200]
-        a.claimed_at = utcnow()
-        promo.apply_work_usage(a, data.get("usage"))
-        app.promo_worker["seen"] = utcnow()
-        return jsonify(ok=True)
-
-    @app.post("/api/promo-worker/analyses/<int:a_id>/requeue")
-    @worker_only
-    async def worker_analysis_requeue(a_id):
-        a = await get_analysis(a_id)
-        data = await request.get_json(force=True, silent=True) or {}
-        promo.apply_work_usage(a, data.get("usage"))
-        a.status, a.claimed_at, a.progress, a.api_token = "queued", None, str(data.get("reason", ""))[:200], ""
-        return jsonify(ok=True)
-
-    @app.post("/api/promo-worker/analyses/<int:a_id>/fail")
-    @worker_only
-    async def worker_analysis_fail(a_id):
-        a = await get_analysis(a_id)
-        data = await request.get_json(force=True, silent=True) or {}
-        promo.apply_work_usage(a, data.get("usage"))
-        a.status, a.finished_at, a.api_token = "failed", utcnow(), ""
-        a.error = str(data.get("error", "") or "failed")[:2000]
-        return jsonify(ok=True)
-
-    @app.post("/api/promo-worker/analyses/<int:a_id>/done")
-    @worker_only
-    async def worker_analysis_done(a_id):
-        """{"report": markdown for the admin, "proposals": [{"op", "rule_id", "kind", "text", "why", "evidence": [..],
-        "sources": [..]}], "usage"} - proposals without evidence / sources (or otherwise invalid) are dropped and named
-        at the end of the report."""
-        a = await get_analysis(a_id)
-        data = await request.get_json(force=True, silent=True) or {}
-        report = str(data.get("report") or "").strip()
-        if not report:
-            raise api_error("Bericht fehlt", "Report missing")
-        rules = set(await g.s.scalars(select(PromoRule.id).where(PromoRule.active.is_(True))))
-        props, dropped = clean_proposals(data.get("proposals"), rules)
-        if dropped:
-            report += ("\n\n_Verworfen (ohne Beleg oder ungültig): " if REPORT_LANG == "de"
-                       else "\n\n_Dropped (no evidence or invalid): ") + "; ".join(dropped)[:800] + "_"
-        a.report = report[:MAX_REPORT]
-        for p in props:
-            g.s.add(PromoProposal(analysis_id=a.id, op=p["op"], rule_id=p["rule_id"], kind=p["kind"], text=p["text"],
-                                  why=p["why"], evidence=json.dumps(p["evidence"]), sources=json.dumps(p["sources"])))
-        promo.apply_work_usage(a, data.get("usage"))
-        a.status, a.finished_at, a.progress, a.api_token, a.error = "done", utcnow(), "", "", ""
-        app.promo_api_calls.pop(a.id, None)
-        return jsonify(ok=True, proposals=len(props), dropped=len(dropped))
-
-    @app.post("/api/promo-worker/analyses/<int:a_id>/api")
-    async def analysis_api(a_id):
-        """The analyst's own questions to a platform, read only, with the server's token: {"platform", "method",
-        "path", "params", "body"} -> {"data"} or {"error"}. Its key is the analysis' api_token (only while it runs,
-        never through nginx), MAX_API_CALLS per analysis."""
-        token = request.headers.get("Authorization", "").removeprefix("Bearer ").strip()
-        if request.headers.get("X-Real-IP") or not token:
             return Response(status=404)
-        async with db.session() as s:
-            a = await s.get(PromoAnalysis, a_id)
-            if a is None or a.status != "making" or not a.api_token or not secrets.compare_digest(token, a.api_token):
-                return Response(status=404)
-            n = app.promo_api_calls.get(a.id, 0)
-            if n >= MAX_API_CALLS:
-                return jsonify(error=f"at most {MAX_API_CALLS} requests per analysis")
-            app.promo_api_calls[a.id] = n + 1
-            data = await request.get_json(force=True, silent=True) or {}
-            ch = app.promo_channels.get(str(data.get("platform", "")))
-            if ch is None or not ch.enabled:
-                return jsonify(error=f"platform not connected; connected: {[k for k, c in app.promo_channels.items() if c.enabled]}")
-            post = await s.get(PromoPost, a.post_id)
-            try:
-                answer = await ch.read(promo.Context(s, app, post, ""), str(data.get("method", "GET")).upper(),
-                                       data.get("path"), data.get("params"), data.get("body"))
-            except ChannelError as e:
-                return jsonify(error=str(e)[:2000])
-            await s.commit()
-            text = json.dumps(answer)
-            return jsonify(data=answer) if len(text) <= 100_000 else jsonify(truncated=text[:100_000])
+        m = media[index]
+        key = m.get(request.args.get("v", "")) or m["key"]
+        return await promo.serve(app.blobs, key)
+
+    @app.post("/api/promo-worker/revisions/<int:rev_id>/api")
+    @job_only
+    async def maker_api(rev_id):
+        """The maker's own questions to a platform, read only, with the server's token: {"platform", "method",
+        "path", "params", "body"} -> {"data"} or {"error"}; MAX_API_CALLS per revision."""
+        n = app.promo_api_calls.get(rev_id, 0)
+        if n >= MAX_API_CALLS:
+            return jsonify(error=f"at most {MAX_API_CALLS} requests per post")
+        app.promo_api_calls[rev_id] = n + 1
+        data = await request.get_json(force=True, silent=True) or {}
+        ch = app.promo_channels.get(str(data.get("platform", "")))
+        if ch is None or not ch.enabled:
+            return jsonify(error=f"platform not connected; connected: {[k for k, c in app.promo_channels.items() if c.enabled]}")
+        try:
+            answer = await ch.read(promo.Context(g.s, app, PromoPost(result="{}"), ""), str(data.get("method", "GET")).upper(),
+                                   data.get("path"), data.get("params"), data.get("body"))
+        except ChannelError as e:
+            return jsonify(error=str(e)[:2000])
+        text = json.dumps(answer)
+        return jsonify(data=answer) if len(text) <= 100_000 else jsonify(truncated=text[:100_000])

@@ -103,11 +103,12 @@ data class ContentReportPage(val reports: List<ContentReport>, val counts: Map<S
 @Serializable
 data class Day(val day: String, val active: Int, val signups: Int, val posts: Int, val messages: Int)
 
-/** A promo post's file (server/promo.py): [url] / [thumb] are admin API paths (the video player reads ranges). */
+/** A promo post's file (server/promo.py): [url] / [thumb] are admin API paths (the video player reads ranges);
+ *  [preview] = a video with an Instagram track: what Instagram will play (our video without its music + the track). */
 @Serializable
 data class PromoMedia(
     val kind: String, val width: Int = 0, val height: Int = 0, val duration: Double = 0.0, val url: String,
-    val thumb: String = "",
+    val thumb: String = "", val preview: String? = null,
 )
 
 /** One version of a promo post: queued | making | ready | failed. */
@@ -175,8 +176,6 @@ data class PromoPost(
     val usage: PromoPostUsage? = null,
     /** a posted post's newest numbers per platform (server/promo_insights.py) */
     val numbers: Map<String, PromoNumbers> = emptyMap(),
-    /** Fable's latest analysis of it */
-    val analysis: PromoAnalysisRef? = null,
 )
 
 /** A platform's numbers of a posted post: [status] ok | private (only our account sees it) | unavailable | error;
@@ -188,43 +187,7 @@ data class PromoNumbers(
 )
 
 @Serializable
-data class PromoAnalysisRef(val id: Int, val status: String)
-
-@Serializable
 data class PromoPostRef(val id: Int, val topic: String = "", val kind: String = "", val hook: String = "", val posted_at: String? = null)
-
-/** A playbook rule the admin approved: every worker job gets the active ones. */
-@Serializable
-data class PromoRule(
-    val id: Int, val kind: String = "rule", val text: String = "", val why: String = "", val sources: List<String> = emptyList(),
-    val active: Boolean = true, val created_at: String? = null, val updated_at: String? = null,
-)
-
-/** Fable's proposal: [op] add | change | remove ([rule_text] = the rule now), [status] open | approved | rejected | stale. */
-@Serializable
-data class PromoProposal(
-    val id: Int, val analysis_id: Int, val op: String = "add", val rule_id: Int? = null, val rule_text: String = "",
-    val kind: String = "rule", val text: String = "", val why: String = "", val evidence: List<String> = emptyList(),
-    val sources: List<String> = emptyList(), val status: String = "open", val decided_at: String? = null,
-    val decided_by: String = "", val created_at: String? = null, val post: PromoPostRef? = null,
-)
-
-/** Fable's look at a posted post: queued | making | done | failed. */
-@Serializable
-data class PromoAnalysis(
-    val id: Int, val status: String, val progress: String = "", val report: String = "", val error: String = "",
-    val created_at: String? = null, val finished_at: String? = null, val usage: PromoCost? = null, val post: PromoPostRef,
-    val numbers: Map<String, PromoNumbers> = emptyMap(), val proposals: List<PromoProposal> = emptyList(),
-)
-
-@Serializable
-data class PromoLearn(
-    val proposals: List<PromoProposal> = emptyList(), val rules: List<PromoRule> = emptyList(),
-    val analyses: List<PromoAnalysis> = emptyList(), val open: Int = 0,
-)
-
-@Serializable
-data class PromoDecision(val proposal: PromoProposal, val rules: List<PromoRule>)
 
 /** The website's counts of one source (server/webstats.py): visits, unique visitors, Play taps (and by how many). */
 @Serializable
@@ -243,22 +206,13 @@ data class WebStats(
     val referrers: List<JsonArray> = emptyList(), val links: Map<String, String> = emptyMap(),
 )
 
-/** An idea for a promo post ("LIFE: snooze three times"); [used_post_id] = the post the worker made from it. */
-@Serializable
-data class PromoIdea(val id: Int, val text: String, val used_post_id: Int? = null, val used_at: String? = null)
-
-@Serializable
-data class PromoIdeas(val ideas: List<PromoIdea>)
-
+/** A weekly slot (Berlin time); [kind] video | carousel | any (the maker picks). */
 @Serializable
 data class PromoSlot(val day: Int, val time: String, val kind: String)
 
+/** [on] = the posts of the next 2 days are planned by themselves, [work] = Claude works at all. */
 @Serializable
-data class PromoBatch(val day: Int, val time: String)
-
-/** [limit] = % of Claude's 5-hour / weekly limit from which the worker starts no new post. */
-@Serializable
-data class PromoSettings(val on: Boolean, val work: Boolean = true, val lang: String, val batch: PromoBatch, val slots: List<PromoSlot>, val limit: Int = 80)
+data class PromoSettings(val on: Boolean, val work: Boolean = true, val lang: String, val slots: List<PromoSlot>)
 
 /** One window of the owner's Claude plan: how much is used and when it resets. */
 @Serializable
@@ -453,15 +407,6 @@ class Api(var baseUrl: String, var token: String?) {
     suspend fun winnerPromo(id: Int, winner: Boolean): PromoPost =
         promoPostOf(call("POST", "/admin/promo/$id/winner", buildJsonObject { put("winner", winner) }))
 
-    suspend fun promoIdeas(): List<PromoIdea> = json.decodeFromString<PromoIdeas>(call("GET", "/admin/promo/ideas")).ideas
-
-    /** every non-empty line is one idea */
-    suspend fun addPromoIdeas(text: String): List<PromoIdea> =
-        json.decodeFromString<PromoIdeas>(call("POST", "/admin/promo/ideas", buildJsonObject { put("text", text) })).ideas
-
-    suspend fun deletePromoIdea(id: Int): List<PromoIdea> =
-        json.decodeFromString<PromoIdeas>(call("DELETE", "/admin/promo/ideas/$id")).ideas
-
     suspend fun skipPromo(id: Int): PromoPost = promoPostOf(call("POST", "/admin/promo/$id/skip"))
 
     /** A posted post deleted by hand on Instagram / TikTok: it leaves the lists. */
@@ -472,14 +417,12 @@ class Api(var baseUrl: String, var token: String?) {
 
     suspend fun promoConfig(): PromoConfig = json.decodeFromString(call("GET", "/admin/promo/settings"))
 
-    suspend fun savePromoConfig(on: Boolean? = null, lang: String? = null, batch: PromoBatch? = null,
-                                slots: List<PromoSlot>? = null, limit: Int? = null, work: Boolean? = null): PromoConfig {
+    suspend fun savePromoConfig(on: Boolean? = null, lang: String? = null, slots: List<PromoSlot>? = null,
+                                work: Boolean? = null): PromoConfig {
         val body = buildJsonObject {
             on?.let { put("on", it) }
             lang?.let { put("lang", it) }
-            limit?.let { put("limit", it) }
             work?.let { put("work", it) }
-            batch?.let { b -> put("batch", buildJsonObject { put("day", b.day); put("time", b.time) }) }
             slots?.let { list ->
                 put("slots", buildJsonArray {
                     list.forEach { x -> add(buildJsonObject { put("day", x.day); put("time", x.time); put("kind", x.kind) }) }
@@ -489,26 +432,9 @@ class Api(var baseUrl: String, var token: String?) {
         return json.decodeFromString(call("PUT", "/admin/promo/settings", body))
     }
 
-    /** Fable's open proposals, the playbook and the analyses (newest first; [before] = the last analysis id shown). */
-    suspend fun promoLearn(before: Int? = null): PromoLearn =
-        json.decodeFromString(call("GET", "/admin/promo/learn" + (before?.let { "?before=$it" } ?: "")))
-
-    /** approve (with the admin's own wording, if changed) or reject a proposal */
-    suspend fun decideProposal(id: Int, approve: Boolean, text: String? = null): PromoDecision =
-        json.decodeFromString(call("POST", "/admin/promo/proposals/$id", buildJsonObject {
-            put("decision", if (approve) "approve" else "reject")
-            text?.let { put("text", it) }
-        }))
-
-    suspend fun deletePromoRule(id: Int) { call("DELETE", "/admin/promo/rules/$id") }
-
-    /** A posted post: fresh numbers, then Fable analyzes it (answers the analysis id). */
-    suspend fun analyzePromo(id: Int): Int =
-        json.parseToJsonElement(call("POST", "/admin/promo/$id/analyze")).jsonObject["analysis_id"]!!.jsonPrimitive.content.toInt()
-
-    /** week: current | next - that week's posts now (only slots still ahead) */
-    suspend fun promoBatch(week: String): Int =
-        json.parseToJsonElement(call("POST", "/admin/promo/batch", buildJsonObject { put("week", week) }))
+    /** The posts of the next [days] days now (slots without a post yet), also while the automation is off. */
+    suspend fun promoPlan(days: Int): Int =
+        json.parseToJsonElement(call("POST", "/admin/promo/batch", buildJsonObject { put("days", days) }))
             .jsonObject["made"]!!.jsonPrimitive.content.toInt()
 
     /** What changed since [since] (the last answer's `now`; null = the last day) - Alerts.kt turns it into notifications. */

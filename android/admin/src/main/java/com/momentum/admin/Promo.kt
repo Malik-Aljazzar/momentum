@@ -116,17 +116,17 @@ private val DAYS_EN = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 private fun dayName(d: Int) = (if (S.lang == "de") DAYS_DE else DAYS_EN)[d.coerceIn(0, 6)]
 
 @Composable
-fun PromoKind(kind: String) =
-    if (kind == "video") Badge("VIDEO", Px.Cyan) else Badge("2 SLIDES", Px.Yellow)
+fun PromoKind(kind: String) = when (kind) {
+    "video" -> Badge("VIDEO", Px.Cyan)
+    "carousel" -> Badge("2 SLIDES", Px.Yellow)
+    else -> Badge(S.t("FORMAT OFFEN", "FORMAT OPEN"), Px.Lime)
+}
 
 // ---------------------------------------------------------------- the tab
 
 @Composable
-fun PromoTab(api: Api, onOpen: (Int) -> Unit, onReview: () -> Unit, onSettings: () -> Unit, onLearn: () -> Unit,
-             onAuthError: () -> Unit) {
+fun PromoTab(api: Api, onOpen: (Int) -> Unit, onReview: () -> Unit, onSettings: () -> Unit, onAuthError: () -> Unit) {
     var group by rememberSaveable { mutableStateOf("review") }
-    var learnOpen by remember { mutableIntStateOf(0) }
-    LaunchedEffect(PromoBus.version) { runCatching { api.promoLearn() }.getOrNull()?.let { learnOpen = it.open } }
     val posts = remember { mutableStateListOf<PromoPost>() }
     val counts = remember { mutableStateMapOf<String, Int>() }
     var page by remember { mutableStateOf<PromoPage?>(null) }
@@ -176,9 +176,6 @@ fun PromoTab(api: Api, onOpen: (Int) -> Unit, onReview: () -> Unit, onSettings: 
 
     Column(Modifier.fillMaxSize()) {
         Header("PROMO") {
-            Text(S.t("LERNEN", "LEARN") + if (learnOpen > 0) " $learnOpen" else "",
-                style = T.button.copy(color = if (learnOpen > 0) Px.Lime else Px.Cyan, fontSize = 11.sp),
-                modifier = Modifier.clickable(onClick = onLearn).padding(6.dp))
             Text(S.t("EINSTELLUNGEN", "SETTINGS"), style = T.button.copy(color = Px.Yellow, fontSize = 11.sp),
                 modifier = Modifier.clickable(onClick = onSettings).padding(6.dp))
         }
@@ -218,7 +215,6 @@ fun PromoStatusLine(worker: PromoWorker, settings: PromoSettings, modifier: Modi
         worker.making.size > 1 -> S.t("Claude macht ${worker.making.size} Posts", "Claude is making ${worker.making.size} posts") to true
         worker.busy != null -> S.t("Claude arbeitet", "Claude is working") to true
         worker.paused == "limit_hit" -> S.t("Pause bis ", "Paused till ") + clock(worker.paused_until) to false
-        worker.paused == "limit" -> S.t("Pause ab ${settings.limit} %", "Paused at ${settings.limit} %") to false
         !settings.on -> S.t("Automatik aus", "Automatic off") to false
         else -> S.t("Claude bereit", "Claude ready") to true
     }
@@ -228,7 +224,7 @@ fun PromoStatusLine(worker: PromoWorker, settings: PromoSettings, modifier: Modi
         worker.usage?.let { u ->
             for ((label, x) in listOf("5 h" to u.session, S.t("Wo", "Wk") to u.weekly)) {
                 if (x == null) continue
-                Text("$label ${x.pct.toInt()} %", style = T.label.copy(color = if (x.pct >= settings.limit) Px.Orange else Px.Muted),
+                Text("$label ${x.pct.toInt()} %", style = T.label.copy(color = if (x.pct >= 90) Px.Orange else Px.Muted),
                     maxLines = 1)
             }
         }
@@ -298,7 +294,20 @@ fun PromoMediaView(api: Api, media: List<PromoMedia>, active: Boolean, modifier:
     }
     val first = media.first()
     if (first.kind == "video") {
-        PromoVideo(api, first, active, modifier, fitHeight)
+        val preview = first.preview
+        if (preview == null) {
+            PromoVideo(api, first, active, modifier, fitHeight)
+            return
+        }
+        var instagram by remember(first.url) { mutableStateOf(true) }
+        Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+            Segments(listOf("ig" to S.t("INSTAGRAM + SOUND", "INSTAGRAM + SOUND"), "tt" to S.t("TIKTOK (UNSERE MUSIK)", "TIKTOK (OUR MUSIC)")),
+                if (instagram) "ig" else "tt", mapOf("ig" to Px.Cyan, "tt" to Px.Yellow), Modifier.padding(bottom = 8.dp)) {
+                instagram = it == "ig"
+            }
+            PromoVideo(api, if (instagram) first.copy(url = preview) else first, active,
+                if (fitHeight) Modifier.weight(1f, fill = false) else Modifier, fitHeight)
+        }
         return
     }
     val pager = rememberPagerState { media.size }
@@ -879,10 +888,7 @@ fun PromoSettingsScreen(api: Api, onBack: () -> Unit) {
     var cfg by remember { mutableStateOf<PromoConfig?>(null) }
     var on by remember { mutableStateOf(false) }
     var lang by remember { mutableStateOf("en") }
-    var limit by remember { mutableStateOf("80") }
     var work by remember { mutableStateOf(true) }
-    var batchDay by remember { mutableIntStateOf(6) }
-    var batchTime by remember { mutableStateOf("01:00") }
     val slots = remember { mutableStateListOf<PromoSlot>() }
     var error by remember { mutableStateOf<String?>(null) }
     var info by remember { mutableStateOf<String?>(null) }
@@ -891,8 +897,7 @@ fun PromoSettingsScreen(api: Api, onBack: () -> Unit) {
 
     fun take(c: PromoConfig) {
         cfg = c
-        on = c.settings.on; work = c.settings.work; lang = c.settings.lang; limit = c.settings.limit.toString()
-        batchDay = c.settings.batch.day; batchTime = c.settings.batch.time
+        on = c.settings.on; work = c.settings.work; lang = c.settings.lang
         slots.clear(); slots += c.settings.slots
     }
     LaunchedEffect(Unit) { try { take(api.promoConfig()) } catch (e: ApiException) { error = e.message } }
@@ -928,9 +933,9 @@ fun PromoSettingsScreen(api: Api, onBack: () -> Unit) {
                 work = v == "on"
                 run { take(api.savePromoConfig(work = work)); PromoBus.version++ }
             }
-            InfoTitle(S.t("Claude-Limit (dein Abo)", "Claude limit (your plan)"),
-                S.t("Der Worker nutzt dasselbe Claude-Konto wie du. Ab dieser Grenze (5 Stunden oder Woche) hält er vor dem nächsten Schritt an; der Post wartet in der Warteschlange und macht später dort weiter, wo er stand.",
-                    "The worker uses the same Claude account as you. From this threshold (5 hours or week) it stops before its next step; the post waits in the queue and later goes on where it stopped."))
+            InfoTitle(S.t("Claude-Nutzung (dein Abo)", "Claude usage (your plan)"),
+                S.t("Der Worker nutzt dasselbe Claude-Konto wie du und arbeitet ohne eigene Grenze. Nur wenn Claude selbst sein Limit erreicht, wartet er bis zum Reset und macht dann dort weiter, wo er stand.",
+                    "The worker uses the same Claude account as you and works without a limit of its own. Only when Claude itself hits its limit it waits for the reset and then goes on where it stopped."))
             PixelCard {
                 Column {
                     val u = c.worker.usage
@@ -938,113 +943,56 @@ fun PromoSettingsScreen(api: Api, onBack: () -> Unit) {
                     u?.session?.let { KeyValue(S.t("5-Stunden-Fenster", "5-hour window"), "${it.pct.toInt()} % · Reset ${clock(it.resets_at)}") }
                     u?.weekly?.let { KeyValue(S.t("Woche", "Week"), "${it.pct.toInt()} % · Reset ${clock(it.resets_at)}") }
                     when (c.worker.paused) {
-                        "limit" -> Text(S.t("Pausiert: das Limit ist über deiner Grenze.", "Paused: the limit is above your threshold."), style = T.small.copy(color = Px.Orange))
                         "limit_hit" -> Text(S.t("Pausiert: Claude hat das Limit erreicht, weiter ab ", "Paused: Claude hit the limit, goes on from ") + clock(c.worker.paused_until), style = T.small.copy(color = Px.Orange))
                     }
                 }
             }
-            Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(S.t("Pause ab", "Pause from"), style = T.body)
-                PixelField(limit, { v -> limit = v.filter { it.isDigit() }.take(3) }, "80", Modifier.width(90.dp), number = true)
-                Text("%", style = T.body)
-            }
             InfoTitle(S.t("Automatik", "Automatic"),
-                S.t("An: jede Woche zum Wochenlauf macht Claude die Posts der nächsten Woche.",
-                    "On: every week at the batch time Claude makes the next week's posts."))
+                S.t("An: die Termine der nächsten 2 Tage werden von selbst zu Posts, und Claude macht sie (jeder Maker findet seine eigene Idee).",
+                    "On: the slots of the next 2 days become posts by themselves and Claude makes them (every maker finds its own idea)."))
             Segments(listOf("on" to S.t("AN", "ON"), "off" to S.t("AUS", "OFF")), if (on) "on" else "off",
                 mapOf("on" to Px.Lime, "off" to Px.Orange)) { on = it == "on" }
             SectionTitle(S.t("Sprache der Posts", "Language of the posts"))
             Segments(listOf("en" to "ENGLISH", "de" to "DEUTSCH"), lang) { lang = it }
-            SectionTitle(S.t("Wochenlauf (nachts)", "Weekly batch (at night)"))
-            DayPicker(batchDay) { batchDay = it }
-            Spacer(Modifier.height(8.dp))
-            PixelField(batchTime, { batchTime = it.take(5) }, "01:00", Modifier.width(110.dp))
 
-            SectionTitle(S.t("Termine pro Woche", "Slots a week") + " (${slots.count { it.kind == "video" }} Videos, " +
-                "${slots.count { it.kind != "video" }} Posts)")
+            SectionTitle(S.t("Termine pro Woche", "Slots a week") + " (${slots.size})")
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 slots.forEachIndexed { i, s ->
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         PixelButton(dayName(s.day), Modifier.width(76.dp), color = Px.Text) { slots[i] = s.copy(day = (s.day + 1) % 7) }
                         PixelField(s.time, { slots[i] = s.copy(time = it.take(5)) }, "18:00", Modifier.width(96.dp))
-                        PixelButton(if (s.kind == "video") "VIDEO" else "POST", Modifier.weight(1f),
-                            color = if (s.kind == "video") Px.Cyan else Px.Yellow) {
-                            slots[i] = s.copy(kind = if (s.kind == "video") "carousel" else "video")
+                        PixelButton(when (s.kind) { "video" -> "VIDEO"; "carousel" -> "POST"; else -> S.t("WAHL", "ANY") },
+                            Modifier.weight(1f), color = when (s.kind) { "video" -> Px.Cyan; "carousel" -> Px.Yellow; else -> Px.Lime }) {
+                            slots[i] = s.copy(kind = when (s.kind) { "any" -> "video"; "video" -> "carousel"; else -> "any" })
                         }
                         PixelButton("✕", color = Px.Muted) { slots.removeAt(i) }
                     }
                 }
-                PixelButton(S.t("+ TERMIN", "+ SLOT"), Modifier.fillMaxWidth(), color = Px.Muted) { slots += PromoSlot(0, "18:00", "carousel") }
-                InfoTip(S.t("Tag antippen = nächster Tag. Zeiten in Berliner Zeit.", "Tap the day = next day. Times in Berlin time."))
+                PixelButton(S.t("+ TERMIN", "+ SLOT"), Modifier.fillMaxWidth(), color = Px.Muted) { slots += PromoSlot(0, "18:00", "any") }
+                InfoTip(S.t("Tag antippen = nächster Tag. Zeiten in Berliner Zeit. WAHL = der Maker entscheidet Video oder Karussell.",
+                    "Tap the day = next day. Times in Berlin time. ANY = the maker picks video or carousel."))
             }
             Spacer(Modifier.height(12.dp))
             PixelButton(if (busy) "…" else S.t("SPEICHERN", "SAVE"), Modifier.fillMaxWidth(), color = Px.Yellow, filled = true, enabled = !busy) {
                 run {
-                    take(api.savePromoConfig(on, lang, PromoBatch(batchDay, batchTime), slots.toList(), limit.toIntOrNull()))
+                    take(api.savePromoConfig(on, lang, slots.toList()))
                     info = S.t("Gespeichert", "Saved")
                     PromoBus.version++
                 }
             }
-            InfoTitle(S.t("Sofort erstellen", "Make now"),
-                S.t("Legt die Posts der Woche für alle noch kommenden Termine an und gibt sie Claude.",
-                    "Creates the week's posts for all slots still ahead and hands them to Claude."))
+            InfoTitle(S.t("Sofort planen", "Plan now"),
+                S.t("Legt die Posts der kommenden Tage für alle Termine ohne Post an und gibt sie Claude (auch wenn die Automatik aus ist).",
+                    "Creates the posts of the coming days for every slot without one and hands them to Claude (also while the automatic is off)."))
             Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PixelButton(S.t("DIESE WOCHE", "THIS WEEK"), Modifier.weight(1f), color = Px.Cyan, enabled = !busy) {
-                    run { val n = api.promoBatch("current"); info = S.t("$n Posts angelegt", "$n posts created"); PromoBus.version++ }
+                PixelButton(S.t("2 TAGE", "2 DAYS"), Modifier.weight(1f), color = Px.Cyan, enabled = !busy) {
+                    run { val n = api.promoPlan(2); info = S.t("$n Posts angelegt", "$n posts created"); PromoBus.version++ }
                 }
-                PixelButton(S.t("NÄCHSTE WOCHE", "NEXT WEEK"), Modifier.weight(1f), color = Px.Cyan, enabled = !busy) {
-                    run { val n = api.promoBatch("next"); info = S.t("$n Posts angelegt", "$n posts created"); PromoBus.version++ }
+                PixelButton(S.t("7 TAGE", "7 DAYS"), Modifier.weight(1f), color = Px.Cyan, enabled = !busy) {
+                    run { val n = api.promoPlan(7); info = S.t("$n Posts angelegt", "$n posts created"); PromoBus.version++ }
                 }
             }
             info?.let { Text(it, style = T.body.copy(color = Px.Lime), modifier = Modifier.padding(top = 8.dp)) }
             error?.let { Text(it, style = T.body.copy(color = Px.Orange), modifier = Modifier.padding(top = 8.dp)) }
-            PromoIdeasSection(api)
         }
     }
-}
-
-/** The ideas Claude picks from (one per line, best with the pillar first: "LIFE: ..."); used ones stay listed dimmed. */
-@Composable
-private fun PromoIdeasSection(api: Api) {
-    val ideas = remember { mutableStateListOf<PromoIdea>() }
-    var text by remember { mutableStateOf("") }
-    var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
-    fun run(block: suspend () -> List<PromoIdea>) {
-        busy = true; error = null
-        scope.launch {
-            try { val list = block(); ideas.clear(); ideas += list } catch (e: ApiException) { error = e.message } finally { busy = false }
-        }
-    }
-    LaunchedEffect(Unit) { run { api.promoIdeas() } }
-    val open = ideas.filter { it.used_post_id == null }
-    val used = ideas.filter { it.used_post_id != null }
-    InfoTitle(S.t("Ideen", "Ideas") + " (${open.size} " + S.t("offen", "open") + ")",
-        S.t("Claude nimmt eine Idee, die zur Säule des Tages passt, und hakt sie ab. Eine Idee pro Zeile, am besten mit Säule vorne: LIFE, FEATURE, IDEAS, GAME, FRIENDS, REAL LIFE, CRAFT.",
-            "Claude takes an idea that fits the day's pillar and ticks it off. One idea per line, best with the pillar first: LIFE, FEATURE, IDEAS, GAME, FRIENDS, REAL LIFE, CRAFT."))
-    Spacer(Modifier.height(8.dp))
-    PixelField(text, { text = it }, "LIFE: …", singleLine = false, minLines = 2)
-    PixelButton(S.t("HINZUFÜGEN", "ADD"), Modifier.fillMaxWidth().padding(top = 8.dp), color = Px.Cyan, enabled = !busy && text.isNotBlank()) {
-        run { api.addPromoIdeas(text).also { text = "" } }
-    }
-    error?.let { Text(it, style = T.body.copy(color = Px.Orange), modifier = Modifier.padding(top = 8.dp)) }
-    Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        for (idea in open) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(idea.text, style = T.body.copy(fontSize = 14.sp), modifier = Modifier.weight(1f))
-                Text("✕", style = T.button.copy(color = Px.Muted), modifier = Modifier.clickable(enabled = !busy) {
-                    run { api.deletePromoIdea(idea.id) }
-                }.padding(8.dp))
-            }
-        }
-        for (idea in used) {
-            Text("✓ ${idea.text}  → #${idea.used_post_id}", style = T.small)
-        }
-    }
-}
-
-@Composable
-private fun ColumnScope.DayPicker(day: Int, onPick: (Int) -> Unit) {
-    Segments((0..6).map { it.toString() to dayName(it).uppercase() }, day.toString()) { onPick(it.toInt()) }
 }

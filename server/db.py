@@ -597,13 +597,10 @@ class PromoRevision(Base):
     # what making it cost, as the worker counted it (cumulative over every interruption): JSON {"tokens", "models":
     # {model: {"input", "output", "cache_read", "cache_write"}}, "steps": {step: tokens}, "week_start_pct", "week_pct"}
     usage: Mapped[str] = mapped_column(Text, default="{}")
-    # the playbook its maker got, frozen at the first handout (a resumed job keeps it; promo_insights.playbook_now):
-    # JSON {"version", "rules": [{"id", "kind", "text"}]}; NULL = not handed out yet, or made before playbook
-    # versions existed (2026-12-15) and unknown
-    playbook: Mapped[str | None] = mapped_column(Text, nullable=True)
-    # an Instagram sound the server attaches to the Reel when publishing (promo.clean_sound; "" = the video's own sound):
-    # JSON {"audio_id", "type": music | original_sound, "title", "artist", "link", "why", "sources", "audio_volume",
-    # "video_volume"}; the video then also has a version without its own music (media[0]["plain"]) for Instagram
+    # an Instagram library track the server attaches to the Reel when publishing (promo.clean_sound; "" = the video's
+    # own sound): JSON {"audio_id", "type", "title", "artist", "link", "why", "sources", "audio_volume", "video_volume"};
+    # the video then also has a version without our music for Instagram (media[0]["plain"]) and one with the track
+    # for the admin's ears (media[0]["preview"])
     sound: Mapped[str] = mapped_column(Text, default="")
     claimed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
@@ -822,24 +819,12 @@ def _migrate_data(conn):
         "username = 'u' || lower(hex(randomblob(6))), "
         "display_name = CASE WHEN display_name LIKE '%@%' THEN '' ELSE display_name END "
         "WHERE username LIKE '%@%'")
-    _promo_playbook_versions(conn)
-
-
-def _promo_playbook_versions(conn):
-    """One-off (2026-12-15): the promo playbook gets a version number (Config promo_playbook_version, +1 with every
-    change); the rules approved until then are version 1. A revision finished before the first rule existed was made
-    with the empty playbook (version 0); the others stay unknown (NULL) - when their maker started isn't stored."""
-    if conn.exec_driver_sql("SELECT 1 FROM config WHERE key = 'promo_playbook_version'").first():
-        return
-    first = conn.exec_driver_sql("SELECT MIN(created_at) FROM promo_rules").scalar()
-    if first is None:
-        conn.exec_driver_sql("UPDATE promo_revisions SET playbook = ? WHERE finished_at IS NOT NULL",
-                             ('{"version": 0, "rules": []}',))
-    else:
-        conn.exec_driver_sql("UPDATE promo_revisions SET playbook = ? WHERE finished_at IS NOT NULL AND finished_at < ?",
-                             ('{"version": 0, "rules": []}', first))
-    conn.exec_driver_sql("INSERT INTO config (key, value) VALUES ('promo_playbook_version', ?)",
-                         ("0" if first is None else "1",))
+    # the promo factory (2026-12-15): 3 posts a day by default, no playbook, no usage limit, no weekly batch
+    if not conn.exec_driver_sql("SELECT 1 FROM config WHERE key = 'promo_factory'").first():
+        conn.exec_driver_sql("DELETE FROM config WHERE key IN ('promo_slots', 'promo_limit', 'promo_batch', "
+                             "'promo_batched', 'promo_playbook_version')")
+        conn.exec_driver_sql("UPDATE promo_rules SET active = 0")
+        conn.exec_driver_sql("INSERT INTO config (key, value) VALUES ('promo_factory', '1')")
 
 
 _RULE_SHAPE ="kind, name, icon, mode, base, param, min_value, reset_days"
