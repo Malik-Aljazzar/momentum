@@ -635,7 +635,7 @@ fun PromoPostScreen(api: Api, id: Int, onBack: () -> Unit) {
                         SectionTitle(S.t("Notiz von Claude", "Claude's note"))
                         Text(shown.notes, style = T.small)
                     }
-                    PromoNumbersSection(api, p) { scope.launch { runCatching { api.promoPost(id) }.getOrNull()?.let(::take) } }
+                    PromoNumbersSection(p)
                     UsageSection(p, shown)
                 }
                 "caption" -> {
