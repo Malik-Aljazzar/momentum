@@ -57,6 +57,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -606,6 +607,7 @@ fun PromoPostScreen(api: Api, id: Int, onBack: () -> Unit) {
                     Modifier.padding(top = 6.dp), label = S.t("Wie nochmal versuchen?", "How to try again?"))
             }
             shown?.review?.let { ReviewCard(it, Modifier.padding(top = 10.dp)) }
+            shown?.sound?.let { SoundCard(it, Modifier.padding(top = 10.dp)) }
 
             SectionTitle(S.t("Aktionen", "Actions"))
             PromoActions(api, p, onChanged = ::take)
@@ -724,6 +726,31 @@ private fun UsageSection(p: PromoPost, shown: PromoRevision?) {
                 if (u.steps.isNotEmpty()) Text(S.t("Schritte: ", "Steps: ") + u.steps.entries.sortedByDescending { it.value }.take(6)
                     .joinToString(" · ") { "${it.key} ${it.value / 1000}k" }, style = T.small)
             }
+        }
+    }
+}
+
+/** The Instagram sound the maker picked (with its page and the maker's research) - only Instagram gets it. */
+@Composable
+private fun SoundCard(s: PromoSound, modifier: Modifier = Modifier) {
+    val uri = LocalUriHandler.current
+    PixelCard(modifier, border = Px.Cyan) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(S.t("INSTAGRAM-SOUND", "INSTAGRAM SOUND"), style = T.label.copy(color = Px.Cyan))
+            Text(s.title.ifBlank { s.audio_id } + if (s.artist.isNotBlank()) " / ${s.artist}" else "",
+                style = T.bodyStrong.copy(color = Px.Text))
+            Text((if (s.type == "original_sound") S.t("Original-Sound", "Original sound") else S.t("Musik", "Music")) +
+                S.t(" · Lautstärke ${s.audio_volume} unter der Stimme", " · volume ${s.audio_volume} under the voice"), style = T.small)
+            if (s.why.isNotBlank()) Text(s.why, style = T.small.copy(color = Px.Text))
+            if (s.link.isNotBlank()) PixelButton(S.t("SOUND ANHÖREN", "LISTEN TO THE SOUND"), Modifier.fillMaxWidth(), color = Px.Cyan) {
+                uri.openUri(s.link)
+            }
+            for (src in s.sources) Text(src, style = T.small.copy(color = Px.Muted), maxLines = 1,
+                modifier = Modifier.fillMaxWidth().clickable { uri.openUri(src) })
+            InfoTip(S.t("Instagram legt diesen Sound beim Posten über das Video ohne unsere Musik (Stimme + Effekte). " +
+                "Der Player oben spielt die TikTok-Fassung mit unserer Musik.",
+                "Instagram puts this sound over the video without our music (voice + effects) when it goes out. " +
+                "The player above plays the TikTok version with our music."))
         }
     }
 }

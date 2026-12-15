@@ -119,6 +119,18 @@ data class PromoRevision(
     val created_at: String? = null, val finished_at: String? = null, val review: PromoReview = PromoReview(),
     /** what making it cost so far (the worker's count) */
     val usage: PromoCost? = null,
+    /** an Instagram sound Instagram puts on the Reel when it goes out (null = our own music everywhere) */
+    val sound: PromoSound? = null,
+)
+
+/** The sound the maker picked for Instagram: [type] music (Instagram's library) | original_sound (another creator's);
+ *  [link] = its page on Instagram, [sources] = the maker's research, [audio_volume] = how loud under our voice (1-100).
+ *  Instagram gets the video without our music + this sound, TikTok the video as it plays here. */
+@Serializable
+data class PromoSound(
+    val audio_id: String, val type: String = "music", val title: String = "", val artist: String = "",
+    val link: String = "", val why: String = "", val sources: List<String> = emptyList(),
+    val audio_volume: Int = 20, val video_volume: Int = 100,
 )
 
 /** One revision's cost: [tokens] are exact (all models, cache included); the share of the weekly limit is only

@@ -596,6 +596,12 @@ Playbook versions (2026-12-15): every change raises Config `promo_playbook_versi
 = version 1); a revision freezes version + rules at its first handout (`PromoRevision.playbook`, a resumed job keeps them), the
 analyst gets them per post (`post.playbook`, `history[].playbook`; NULL = unknown, only revisions finished before the first rule
 were backfilled with version 0). A new way to change `PromoRule` must call `playbook_changed`.
+Instagram sounds (2026-12-15, owner: "viral music, linked"): a maker may pick a sound Instagram adds itself when the Reel goes
+out (Audio API `audio_configuration`; licensed by Instagram - never a downloaded song in the video). Our business account gets
+only Instagram's library music + creators' original sounds, no chart hits (tried). The maker searches with `tools/sounds.py`
+-> `/api/promo-worker/revisions/<id>/sounds` (key `promo.sound_key` = HMAC of the worker token, only while it's making),
+delivers `plain0` (the video without our `<Music>`, `render.py --plain`) + meta `sound` (`PromoRevision.sound`, `media[0].plain`):
+Instagram gets plain + the sound (`?plain=1` on the public URL), TikTok the video with our music. Admin app: `SoundCard`.
 Website tracking (2026-12-14, `server/webstats.py`): the bio links `/ig` and `/tt` (and `/` by referrer / in-app browser)
 store every welcome-page visit and every Play tap (`/go/play?src=`, redirects with a UTM referrer) as a `WebEvent` with
 its source - no cookies, no IP (a daily salted hash for unique visitors), bots and reloads not counted; legal.html says

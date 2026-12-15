@@ -601,6 +601,10 @@ class PromoRevision(Base):
     # JSON {"version", "rules": [{"id", "kind", "text"}]}; NULL = not handed out yet, or made before playbook
     # versions existed (2026-12-15) and unknown
     playbook: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # an Instagram sound the server attaches to the Reel when publishing (promo.clean_sound; "" = the video's own sound):
+    # JSON {"audio_id", "type": music | original_sound, "title", "artist", "link", "why", "sources", "audio_volume",
+    # "video_volume"}; the video then also has a version without its own music (media[0]["plain"]) for Instagram
+    sound: Mapped[str] = mapped_column(Text, default="")
     claimed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)

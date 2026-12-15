@@ -52,7 +52,7 @@ from sqlalchemy import func, select
 from .blobs import BlobUnavailable, MemoryStore
 from .db import Config, PromoAnalysis, PromoIdea, PromoPost, PromoRevision, utcnow
 from .limits import SERVER_TZ
-from .promo_channels import Channel, ChannelError, default_channels, instagram_jpeg  # noqa: F401
+from .promo_channels import Channel, ChannelError, default_channels, instagram_jpeg, sound_link  # noqa: F401
 
 log = logging.getLogger(__name__)
 
@@ -64,6 +64,10 @@ MAX_CAPTION = 2200                  # Instagram's and TikTok's limit
 MAX_HASHTAGS = 5                    # Instagram allows at most 5 since 2025-12
 MAX_VIDEO = 150 * 1024 * 1024
 MAX_IMAGE = 15 * 1024 * 1024
+SOUND_TYPES = ("music", "original_sound")
+SOUND_VOLUME = 20                   # Instagram's sound under our voice (1-100) when the maker names none
+SOUND_KINDS = {"music": "music", "original": "original_sound", "original_sound": "original_sound"}
+MAX_SOUND_CALLS = 40                # the maker's searches per revision
 HISTORY = 40                        # earlier posts the worker sees to make something different
 MAX_IDEA = 300
 MAX_REVIEW_ITEMS = 12               # points per list in a revision's `review`
@@ -527,7 +531,7 @@ async def purge(s, blobs, now):
 
 async def delete_files(blobs, rev):
     for m in json.loads(rev.media or "[]"):
-        for key in (m.get("key"), m.get("thumb")):
+        for key in (m.get("key"), m.get("thumb"), m.get("plain")):
             if key:
                 try:
                     await blobs.delete(key)
@@ -567,7 +571,7 @@ def media_json(rev, base):
 def revision_json(rev, base="/api/admin/promo/media"):
     return dict(id=rev.id, number=rev.number, status=rev.status, feedback=rev.feedback, progress=rev.progress,
                 caption=rev.caption, hashtags=rev.hashtags, topic=rev.topic, look=rev.look, hook=rev.hook, notes=rev.notes,
-                review=json.loads(rev.review or "{}"), error=rev.error, media=media_json(rev, base),
+                review=json.loads(rev.review or "{}"), error=rev.error, media=media_json(rev, base), sound=sound_of(rev),
                 usage=json.loads(rev.usage or "{}") or None,
                 created_at=iso(rev.created_at),
                 finished_at=iso(rev.finished_at))
@@ -676,6 +680,36 @@ def apply_work_usage(rev, value):
         if "week_start_pct" not in new and "week_start_pct" in old:
             new["week_start_pct"] = old["week_start_pct"]
         rev.usage = json.dumps(new)
+
+
+def clean_sound(value):
+    """meta.json's "sound": an Instagram audio (from /api/promo-worker/sounds) the server attaches to the Reel when it
+    publishes it - None when it isn't one. Links: Instagram's page of the sound + the maker's research (`sources`)."""
+    if not isinstance(value, dict) or not re.fullmatch(r"\d{5,25}", str(value.get("audio_id") or "")):
+        return None
+
+    def volume(v, default):
+        try:
+            return min(max(int(v), 1), 100)
+        except (TypeError, ValueError):
+            return default
+    sources = value.get("sources") if isinstance(value.get("sources"), list) else []
+    return dict(audio_id=str(value["audio_id"]),
+                type=value.get("type") if value.get("type") in SOUND_TYPES else "music",
+                title=str(value.get("title") or "")[:120], artist=str(value.get("artist") or "")[:120],
+                link=sound_link(value["audio_id"]), why=str(value.get("why") or "").strip()[:500],
+                sources=[str(x).strip()[:300] for x in sources if re.fullmatch(r"https?://\S+", str(x).strip())][:5],
+                audio_volume=volume(value.get("audio_volume"), SOUND_VOLUME),
+                video_volume=volume(value.get("video_volume"), 100))
+
+
+def sound_key(worker_token, rev_id):
+    """The maker's key for its sound searches: the worker derives it from its token, the maker gets only this."""
+    return hmac.new(worker_token.encode(), f"sounds:{rev_id}".encode(), "sha256").hexdigest()
+
+
+def sound_of(rev):
+    return json.loads(rev.sound) if rev is not None and rev.sound else None
 
 
 def clean_review(value):
@@ -984,8 +1018,9 @@ def register(app, db, admin_only, api_error):
         if not 0 <= index < len(media):
             return Response(status=404)
         m = media[index]
-        if ext == "mp4":
-            return await serve(app.blobs, m["key"], "video/mp4") if m.get("kind") == "video" else Response(status=404)
+        if ext == "mp4":                                 # ?plain=1: the version without our music (an Instagram sound)
+            key = m.get("plain") if request.args.get("plain") and m.get("plain") else m["key"]
+            return await serve(app.blobs, key, "video/mp4") if m.get("kind") == "video" else Response(status=404)
         if m.get("kind", "image") != "image":
             return Response(status=404)
         try:
@@ -1124,9 +1159,42 @@ def register(app, db, admin_only, api_error):
             post=dict(id=post.id, kind=post.kind, slot_at=iso(post.slot_at), slides=SLIDES if post.kind == "carousel" else 0),
             previous=dict(number=previous.number, caption=previous.caption, hashtags=previous.hashtags,
                           topic=previous.topic, look=previous.look, hook=previous.hook,
-                          notes=previous.notes) if previous else None,
+                          notes=previous.notes, sound=sound_of(previous)) if previous else None,
             history=[dict(kind=p.kind, slot_at=iso(p.slot_at), status=p.status, topic=p.topic, look=p.look,
                           hook=p.hook, winner=p.winner) for p in history]))
+
+    app.promo_sound_calls = {}
+
+    @app.post("/api/promo-worker/revisions/<int:rev_id>/sounds")
+    async def worker_sounds(rev_id):
+        """The maker's search for an Instagram sound (tools/sounds.py): {"type": "music" | "original", "q"?: words} ->
+        {"sounds": [{"audio_id", "type", "title", "artist", "duration", "link", "preview"}]} (trending ones without
+        "q") or {"error"}. Its key is `sound_key` of the revision (the maker never holds the worker's token), only
+        while the revision is being made, never through nginx, MAX_SOUND_CALLS per revision."""
+        key = request.headers.get("Authorization", "").removeprefix("Bearer ").strip()
+        if not worker_token or request.headers.get("X-Real-IP") or not hmac.compare_digest(key, sound_key(worker_token, rev_id)):
+            return Response(status=404)
+        async with db.session() as s:
+            rev = await s.get(PromoRevision, rev_id)
+            if rev is None or rev.status != "making":
+                return Response(status=404)
+            data = await request.get_json(force=True, silent=True) or {}
+            kind = SOUND_KINDS.get(str(data.get("type") or "music"))
+            ch = app.promo_channels.get("instagram")
+            if kind is None:
+                raise api_error("type: music oder original", "type: music or original")
+            if ch is None or not ch.enabled or not hasattr(ch, "sounds"):
+                return jsonify(error="instagram is not connected")
+            n = app.promo_sound_calls.get(rev_id, 0)
+            if n >= MAX_SOUND_CALLS:
+                return jsonify(error=f"at most {MAX_SOUND_CALLS} searches per post")
+            app.promo_sound_calls[rev_id] = n + 1
+            try:
+                found = await ch.sounds(Context(s, app, PromoPost(result="{}"), ""), kind, str(data.get("q") or "").strip())
+            except ChannelError as e:
+                return jsonify(error=str(e)[:1000])
+            await s.commit()                                 # a rotated token
+        return jsonify(sounds=found)
 
     @app.post("/api/promo-worker/revisions/<int:rev_id>/progress")
     @worker_only
@@ -1194,6 +1262,16 @@ def register(app, db, admin_only, api_error):
         uploads = [files.get(f"file{i}") for i in range(want)]
         if any(f is None for f in uploads) or files.get(f"file{want}") is not None:
             raise api_error(f"{want} Datei(en) erwartet", f"{want} file(s) expected")
+        sound, plain = None, files.get("plain0")
+        if meta.get("sound"):
+            sound = clean_sound(meta["sound"])
+            if sound is None:
+                raise api_error("sound: audio_id fehlt oder ungültig", "sound: audio_id missing or invalid")
+            if post.kind != "video":
+                raise api_error("Ein Sound nur für Videos", "A sound only for videos")
+            if plain is None or plain.mimetype != "video/mp4":
+                raise api_error("Sound: plain0 fehlt (das Video ohne unsere Musik, MP4)",
+                                "Sound: plain0 missing (the video without our music, MP4)")
         caption = str(meta.get("caption") or "").strip()
         if not caption or len(caption) > MAX_CAPTION:
             raise api_error("Caption fehlt oder zu lang", "Caption missing or too long")
@@ -1222,6 +1300,12 @@ def register(app, db, admin_only, api_error):
                 tkey = f"{PREFIX}{post.id}/r{rev.number}/{i}_thumb.jpg"
                 await app.blobs.put(tkey, thumb.read(), thumb.mimetype)
                 item["thumb"] = tkey
+            if sound is not None and i == 0:
+                data = plain.read()
+                if len(data) > MAX_VIDEO:
+                    raise api_error("Video: MP4 bis 150 MB", "Video: MP4 up to 150 MB")
+                item["plain"] = f"{PREFIX}{post.id}/r{rev.number}/{i}_plain.mp4"
+                await app.blobs.put(item["plain"], data, "video/mp4")
             stored.append(item)
         rev.media = json.dumps(stored)
         rev.caption, rev.hashtags = caption, hashtags
@@ -1229,6 +1313,7 @@ def register(app, db, admin_only, api_error):
         rev.hook = str(meta.get("hook") or "")[:200]
         rev.notes = str(meta.get("notes") or "")[:2000]
         rev.review = json.dumps(clean_review(meta.get("review")))
+        rev.sound = json.dumps(sound) if sound else ""
         apply_work_usage(rev, meta.get("usage"))
         try:
             idea = await g.s.get(PromoIdea, int(meta["idea"])) if meta.get("idea") is not None else None

@@ -7,7 +7,7 @@ from urllib.parse import parse_qs
 from sqlalchemy import select
 from werkzeug.datastructures import FileStorage
 
-from .. import promo, promo_channels
+from .. import promo, promo_channels, promo_insights
 from ..db import PromoPost, PromoRevision, utcnow
 from ..limits import SERVER_TZ
 from .test_admin import make_admin
@@ -699,6 +699,95 @@ def test_instagram_carousel_waits_for_finished_and_publishes(tmp_path, monkeypat
         assert http.form("media_publish")[0]["creation_id"] == ["parent"]
         async with app.db.session() as s:                                         # the refreshed token is the one now
             assert await promo._config(s, "promo_ig_token") == "rotated"
+
+    run(tmp_path, scenario)
+
+
+def test_a_reel_gets_an_instagram_sound_over_its_version_without_music(tmp_path, monkeypatch):
+    """Owner's wish 2026-12-15: the makers may pick a trending Instagram sound (licensed, attached by Instagram when we
+    publish) - the Reel is then the video without our music + that sound; other platforms get our own music."""
+    monkeypatch.setenv("PROMO_WORKER_TOKEN", TOKEN)
+    monkeypatch.setattr(promo_channels, "POLL_SECONDS", 0)
+    http = Http(("GET", "refresh_access_token", [{"access_token": "rotated"}]),
+                ("GET", "ig_audio", [{"audio": [{"audio_id": "1372666635060078", "title": "Breathtaker",
+                                                 "display_artist": "Giulio Cercato", "duration_in_ms": 60035,
+                                                 "audio_type": "music", "download_url": "https://cdn.example/a.m4a"},
+                                                {"audio_id": "x1", "title": "broken"}]}]),
+                ("GET", "permalink", [{"permalink": "https://www.instagram.com/reel/abc/"}]),
+                ("GET", "status_code", [{"status_code": "FINISHED"}]),
+                ("POST", "media_publish", [{"id": "m1"}]),
+                ("POST", "/media", [{"id": "r1"}]))
+    monkeypatch.setattr(promo_channels, "_http", http)
+
+    async def scenario(app, c):
+        boss = await admin(app, c)
+        ids = await plan_week(app)
+        carousel = await next_job(c)
+        rid = carousel["revision_id"]
+        key = {"Authorization": f"Bearer {promo.sound_key(TOKEN, rid)}"}
+        search = f"/api/promo-worker/revisions/{rid}/sounds"
+        r = await c.post(search, headers=key, json={"type": "music"})
+        assert (await r.get_json()) == {"error": "instagram is not connected"}
+        app.promo_channels = {"instagram": promo_channels.Instagram("17841", "seed-token")}
+        r = await c.post(search, headers=key, json={"type": "music"})
+        assert (await r.get_json())["sounds"] == [{
+            "audio_id": "1372666635060078", "type": "music", "title": "Breathtaker", "artist": "Giulio Cercato",
+            "duration": 60.0, "link": "https://www.instagram.com/reels/audio/1372666635060078/",
+            "preview": "https://cdn.example/a.m4a"}]
+        asked = [x[1] for x in http.calls if "ig_audio" in x[1]][-1]
+        assert "audio_type=music" in asked and "user_id=17841" in asked and "search_query" not in asked
+        await c.post(search, headers=key, json={"type": "original", "q": "8 bit"})
+        asked = [x[1] for x in http.calls if "ig_audio" in x[1]][-1]
+        assert "audio_type=original_sound" in asked and "search_query=8+bit" in asked
+        r = await c.post(search, headers=key, json={"type": "hits"})
+        assert r.status_code == 400
+        for headers in ({**key, "X-Real-IP": "1.2.3.4"}, WORKER,                  # never through nginx, only its key
+                        {"Authorization": f"Bearer {promo.sound_key(TOKEN, rid + 1)}"}):
+            assert (await c.post(search, headers=headers, json={})).status_code == 404
+        sound = {"audio_id": "1372666635060078", "type": "music", "title": "Breathtaker", "artist": "Giulio Cercato",
+                 "why": "trending upbeat, fits the race", "sources": ["https://www.youtube.com/watch?v=x", "not a link"]}
+        await deliver(c, carousel, meta={"caption": "c", "hashtags": [], "sound": sound}, status=400)   # videos only
+        await deliver(c, carousel)
+        assert (await c.post(search, headers=key, json={})).status_code == 404   # made: its key ended
+        video = await next_job(c)
+
+        def files(plain=True):
+            out = {"file0": FileStorage(io.BytesIO(fake_mp4()), "v.mp4", content_type="video/mp4"),
+                   "thumb0": FileStorage(io.BytesIO(png(108, 192)), "t.png", content_type="image/png")}
+            if plain:
+                out["plain0"] = FileStorage(io.BytesIO(b"no-music-mp4"), "plain.mp4", content_type="video/mp4")
+            return out
+        meta = {"caption": "Phone down.", "hashtags": [], "media": [{"width": 1080, "height": 1920, "duration": 20}]}
+        res = await deliver(c, video, files=files(False), meta={**meta, "sound": sound}, status=400)
+        assert "plain0" in res["error"]
+        await deliver(c, video, files=files(), meta={**meta, "sound": {**sound, "audio_id": "abc"}}, status=400)
+        await deliver(c, video, files=files(), meta={**meta, "sound": {**sound, "audio_volume": 500}})
+        p = await post_state(boss, ids[1])
+        assert p["current"]["sound"] == {
+            "audio_id": "1372666635060078", "type": "music", "title": "Breathtaker", "artist": "Giulio Cercato",
+            "link": "https://www.instagram.com/reels/audio/1372666635060078/", "why": "trending upbeat, fits the race",
+            "sources": ["https://www.youtube.com/watch?v=x"], "audio_volume": 100, "video_volume": 100}
+        await set_platforms(boss, ids[1], ["instagram"])
+        await boss.req("post", f"/api/admin/promo/{ids[1]}/approve", json={"now": True})
+        await promo.settle(app)
+        p = await post_state(boss, ids[1])
+        assert p["status"] == "posted" and p["result"]["instagram"]["id"] == "m1"
+        reel = http.form("/media")[0]
+        assert reel["media_type"] == ["REELS"] and reel["video_url"][0].endswith(".mp4?plain=1")
+        assert json.loads(reel["audio_configuration"][0]) == {"audio_id": "1372666635060078", "audio_volume": 100,
+                                                              "video_volume": 100}
+        url = reel["video_url"][0]
+        r = await c.get(url[url.index("/api/promo-public/"):])
+        assert await r.get_data() == b"no-music-mp4"                       # Instagram fetches the version without music
+        r = await c.get(url[url.index("/api/promo-public/"):url.index("?")])
+        assert await r.get_data() == fake_mp4()
+        async with app.db.session() as s:                                    # the file goes with the revision's others
+            rev = await s.scalar(select(PromoRevision).where(PromoRevision.post_id == ids[1]))
+            brief = promo_insights._post_brief(await s.get(PromoPost, ids[1]), rev)     # what the analyst reads
+            assert brief["sound"]["title"] == "Breathtaker" and brief["sound"]["link"].endswith("/1372666635060078/")
+            plain = json.loads(rev.media)[0]["plain"]
+            await promo.delete_files(app.blobs, rev)
+            assert await app.blobs.get(plain) is None
 
     run(tmp_path, scenario)
 

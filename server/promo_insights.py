@@ -230,7 +230,14 @@ def _post_brief(post, rev):
     return dict(id=post.id, kind=post.kind, platforms=[p for p in post.platforms.split(",") if p],
                 posted_at=promo.iso(post.posted_at), topic=post.topic, hook=post.hook, look=post.look,
                 duration=next((m.get("duration") for m in media if m.get("kind") == "video"), None),
-                caption=(rev.caption if rev else "")[:300])
+                caption=(rev.caption if rev else "")[:300], sound=_sound_brief(rev))
+
+
+def _sound_brief(rev):
+    """The Instagram sound the server attached (TikTok got our own music); None = our own music everywhere."""
+    sound = promo.sound_of(rev)
+    return {k: sound.get(k) for k in ("type", "title", "artist", "link", "why", "audio_volume", "video_volume")} \
+        if sound else None
 
 
 def _made_with_brief(rev):

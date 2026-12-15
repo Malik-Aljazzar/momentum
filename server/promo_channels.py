@@ -107,6 +107,11 @@ def _form(params):
 _FORM = {"Content-Type": "application/x-www-form-urlencoded"}
 
 
+def sound_link(audio_id):
+    """Instagram's page of an audio (listen to it, see the Reels using it)."""
+    return f"https://www.instagram.com/reels/audio/{audio_id}/"
+
+
 # ---------------------------------------------------------------- the channels' base
 
 class Channel:
@@ -240,8 +245,16 @@ class Instagram(Channel):
     async def _build(self, ctx, rev, files, token):
         caption = ctx.caption(rev)
         if rev_kind(files) == "video":
-            made = await self._post(f"{self.user_id}/media", token, media_type="REELS", video_url=ctx.url(rev, 0, "mp4"),
-                                    caption=caption, share_to_feed="true")
+            sound = json.loads(rev.sound) if getattr(rev, "sound", "") else None
+            if sound and files[0].get("plain"):         # the version without our music + Instagram's sound on top
+                made = await self._post(
+                    f"{self.user_id}/media", token, media_type="REELS", video_url=ctx.url(rev, 0, "mp4") + "?plain=1",
+                    caption=caption, share_to_feed="true", audio_configuration=json.dumps(
+                        {"audio_id": sound["audio_id"], "audio_volume": sound["audio_volume"],
+                         "video_volume": sound["video_volume"]}))
+            else:
+                made = await self._post(f"{self.user_id}/media", token, media_type="REELS",
+                                        video_url=ctx.url(rev, 0, "mp4"), caption=caption, share_to_feed="true")
             return _need_id(made)
         images = [i for i, m in enumerate(files) if m.get("kind", "image") == "image"]
         if len(images) < 2:
@@ -283,6 +296,27 @@ class Instagram(Channel):
             out["account"] = {k: account[k] for k in ("followers_count", "media_count") if k in account}
         except ChannelError as e:
             log.info("instagram account numbers: %s", e)
+        return out
+
+    async def sounds(self, ctx, kind, query=""):
+        """Instagram's audio a Reel can get when published (Audio API): trending ones without a query. Our business
+        account gets the licensed library's music (no chart hits - tried 2026-12-15) and other creators' original
+        sounds."""
+        token = await self._token(ctx)
+        params = {"audio_type": kind, "user_id": self.user_id}
+        if query:
+            params["search_query"] = query[:100]
+        data = await self._get("ig_audio", token, **params)
+        out = []
+        for a in data.get("audio") or data.get("data") or []:
+            if not isinstance(a, dict) or not str(a.get("audio_id") or "").isdigit():
+                continue
+            out.append(dict(audio_id=str(a["audio_id"]), type=a.get("audio_type") or kind,
+                            title=str(a.get("title") or "")[:120],
+                            artist=str(a.get("display_artist") or a.get("ig_username") or "")[:120],
+                            duration=round((a.get("duration_in_ms") or 0) / 1000, 1),
+                            link=a.get("on_platform_audio_preview_link") or sound_link(a["audio_id"]),
+                            preview=a.get("download_url") or ""))
         return out
 
     async def read(self, ctx, method, path, params, body):
