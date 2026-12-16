@@ -1,8 +1,9 @@
 """Posts on the app's own social-media accounts (Instagram, TikTok), planned, made, approved and published here.
 
-- Plan: the slots of the next PLAN_AHEAD become posts as their time comes near - by default 3 a day (`DEFAULT_SLOTS`,
-  kind "any": the maker picks video or carousel; changed in the admin app, tab "Promo"); a slot within SLOT_GAP of a
-  post that already exists that day is left out. Each post gets a first revision in the queue. Owner's wish 2026-12-15:
+- Plan: the slots of the next PLAN_AHEAD become posts as their time comes near - by default 3 videos a day
+  (`DEFAULT_SLOTS`, owner's call 2026-12-16: no carousels; "any" = the maker picks; changed in the admin app, tab
+  "Promo"); a slot within SLOT_GAP of a post that already exists that day is left out. Each post gets a first
+  revision in the queue. Owner's wish 2026-12-15:
   a factory for viral posts - posts are made a day or two before they go out, by makers who know every earlier post.
 - Make: the promo worker (Claude Code + the render tools in their own container on the server, not part of this repo)
   polls `/api/promo-worker/next` with the shared `PROMO_WORKER_TOKEN`, gets one queued revision, finds its own idea
@@ -83,7 +84,7 @@ TICK_SECONDS = 30
 PREFIX = "promo/"
 
 # (weekday 0 = Monday, "HH:MM" Berlin, kind) - 3 a day, the maker picks the format (owner's call 2026-12-15)
-DEFAULT_SLOTS = [(d, t, "any") for d in range(7) for t in ("12:00", "17:00", "20:30")]
+DEFAULT_SLOTS = [(d, t, "video") for d in range(7) for t in ("12:00", "17:00", "20:30")]   # only videos (2026-12-16)
 PLAN_AHEAD = timedelta(hours=48)    # slots become posts this long before they go out
 SLOT_GAP = timedelta(minutes=90)    # a slot this close to a post of the same day that already exists is left out
 CALENDAR_DAYS = 62                  # the longest range the calendar answers (the admin app asks for a month's 6 weeks)

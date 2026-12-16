@@ -584,7 +584,7 @@ verbinden" = Login Kit, redirect URI `<origin>/tiktok` must be registered in Tik
 key + secret only, a refresh token from .env is just a seed). A platform without a channel = "manual" (shared from the admin app by hand). Files under `promo/` (admin API only,
 category "promo").
 The factory (2026-12-15, owner: "a factory for viral posts, damn high quality - a mechanical AI monster"): 3 posts a day
-(`DEFAULT_SLOTS` 12:00 / 17:00 / 20:30 Berlin, kind "any" = the maker picks video or carousel, meta `kind`), planned
+(`DEFAULT_SLOTS` 12:00 / 17:00 / 20:30 Berlin, kind "video" - owner's call 2026-12-16: no carousels), planned
 `PLAN_AHEAD` (48 h) before they go out (`promo.plan_ahead`, no weekly batch; a slot within `SLOT_GAP` of a post already that
 day is skipped - `free_slots`, also used by the admin app's calendar `admin/PromoCalendar.kt` = `/api/admin/promo/calendar`,
 which shows the slots still to come as outlined squares). The worker gets the nearest slot first (feedback only breaks
@@ -593,7 +593,8 @@ no usage limit of our own (only Claude's hard limit pauses). The maker (Opus, wo
 job key (`promo.job_key`, HMAC of the worker token, valid only while its revision is `making`; `promo_insights.register`):
 `/kb` = a fresh SQLite of every post / revision / metric / comment / website event / signups per day (no secrets, no
 players; `about` table), `/files/<rev>/<i>`, `/api` (read-only platform requests), `/sounds`. Worker side (not in git):
-`tools/kb.py`, `tools/board.py` (the running makers talk: /work/board), the archive /work/posts/p<id>/r<n>/ (session as
+`tools/kb.py`, `tools/board.py` (the running makers talk: /work/board), `tools/voices.py` (since 2026-12-16 any studio
+voice: the ElevenLabs library's "High Quality" ones, tts.py refuses others), the archive /work/posts/p<id>/r<n>/ (session as
 text, plan, meta, frames - since 2026-12-15), the maker asks for the 3 reviewers itself (REVIEW) and delivers with DONE,
 at most 2 h (`MAKER_SECONDS`), then one last run. Numbers 1/3/7 days after posting (`promo_insights.collect`, channels'
 `insights`; TikTok SELF_ONLY = "private") stay.

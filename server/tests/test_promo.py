@@ -67,7 +67,7 @@ async def tick(app, now):
 
 
 def test_three_posts_a_day_are_planned_two_days_ahead(tmp_path, monkeypatch):
-    """Owner's call 2026-12-15: 3 posts a day (12:00, 17:00, 20:30 Berlin), the maker picks the format; posts are made
+    """Owner's call 2026-12-15: 3 posts a day (12:00, 17:00, 20:30 Berlin), videos (2026-12-16); posts are made
     shortly before they go out; a day that already has a post keeps it and gets the others around it."""
     monkeypatch.setenv("PROMO_WORKER_TOKEN", TOKEN)
 
@@ -75,7 +75,7 @@ def test_three_posts_a_day_are_planned_two_days_ahead(tmp_path, monkeypatch):
         boss = await admin(app, c)
         cfg = (await boss.req("get", "/api/admin/promo/settings"))["settings"]
         assert cfg["on"] is False and cfg["lang"] == "en" and "batch" not in cfg and "limit" not in cfg
-        assert len(cfg["slots"]) == 21 and {x["kind"] for x in cfg["slots"]} == {"any"}
+        assert len(cfg["slots"]) == 21 and {x["kind"] for x in cfg["slots"]} == {"video"}
         assert [x["time"] for x in cfg["slots"][:3]] == ["12:00", "17:00", "20:30"]
         await boss.req("put", "/api/admin/promo/settings", json={"lang": "fr"}, status=400)
         await boss.req("put", "/api/admin/promo/settings", json={"slots": [{"day": 7, "time": "18:00", "kind": "video"}]}, status=400)
@@ -94,7 +94,7 @@ def test_three_posts_a_day_are_planned_two_days_ahead(tmp_path, monkeypatch):
         res = await boss.req("get", "/api/admin/promo?group=making")
         berlin = sorted(promo._local(datetime.fromisoformat(p["slot_at"][:-1])).strftime("%a %H:%M") for p in res["posts"])
         assert berlin == sorted(["Mon 12:00", "Mon 17:00", "Mon 20:30", "Tue 12:00", "Tue 20:30"])   # 48 h ahead
-        assert {p["kind"] for p in res["posts"]} == {"any"}
+        assert {p["kind"] for p in res["posts"]} == {"video"}
         assert all(p["working"]["status"] == "queued" and p["current"] is None for p in res["posts"])
         await tick(app, monday_morning + timedelta(minutes=30))           # nothing twice
         assert (await boss.req("get", "/api/admin/promo?group=making"))["counts"]["making"] == 5
@@ -969,7 +969,7 @@ def test_the_calendar_shows_every_post_and_the_slots_still_to_come(tmp_path, mon
         res = await boss.req("get", f"/api/admin/promo/calendar?{week}")
         made = [berlin(p["slot_at"]) for p in res["posts"]]
         assert made == ["Mon 12:00", "Mon 17:00", "Mon 20:30", "Tue 12:00", "Tue 18:00", "Tue 20:30", "Thu 17:00"]
-        assert res["posts"][0]["working"]["status"] == "queued" and res["posts"][0]["kind"] == "any"
+        assert res["posts"][0]["working"]["status"] == "queued" and res["posts"][0]["kind"] == "video"
         later = [berlin(x["slot_at"]) for x in res["slots"]]
         assert "Thu 17:00" not in later and "Fri 17:00" not in later   # a skipped / deleted post keeps its time
         assert later[:3] == ["Wed 12:00", "Wed 17:00", "Wed 20:30"] and len(later) == 3 + 2 + 2 + 3 + 3
