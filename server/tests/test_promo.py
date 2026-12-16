@@ -939,3 +939,87 @@ def test_a_post_deleted_by_hand_leaves_every_list(tmp_path, monkeypatch):
             assert ids[0] not in [x["id"] for x in listed]
 
     run(tmp_path, scenario)
+
+
+def test_the_calendar_shows_every_post_and_the_slots_still_to_come(tmp_path, monkeypatch):
+    """Owner's wish 2026-12-16: a calendar in the admin app. Days past the 48 h get their posts later - the calendar
+    shows those slots (`slots`, with when they are made) exactly as plan_ahead will make them."""
+    monkeypatch.setenv("PROMO_WORKER_TOKEN", TOKEN)
+
+    def utc(*a):
+        return datetime(*a, tzinfo=SERVER_TZ).astimezone(timezone.utc).replace(tzinfo=None)
+
+    def berlin(iso_text):
+        return promo._local(datetime.fromisoformat(iso_text[:-1])).strftime("%a %H:%M")
+
+    async def scenario(app, c):
+        boss = await admin(app, c)
+        week = f"from={promo.iso(utc(2030, 1, 7))}&to={promo.iso(utc(2030, 1, 14))}"
+        async with app.db.session() as s:
+            for at, status in ((utc(2030, 1, 8, 18), "approved"), (utc(2030, 1, 10, 17), "skipped"),
+                               (utc(2030, 1, 11, 17), "deleted")):
+                s.add(PromoPost(kind="video", slot_at=at, week=promo.week_of(at), status=status, revision=1))
+            await s.commit()
+        res = await boss.req("get", f"/api/admin/promo/calendar?{week}")
+        assert res["slots"] == []                                        # automation off: nothing comes by itself
+        assert [(berlin(p["slot_at"]), p["status"]) for p in res["posts"]] == [("Tue 18:00", "approved"),
+                                                                              ("Thu 17:00", "skipped")]
+        await boss.req("put", "/api/admin/promo/settings", json={"on": True})
+        await tick(app, utc(2030, 1, 7, 8))                              # Monday morning: 48 h ahead
+        res = await boss.req("get", f"/api/admin/promo/calendar?{week}")
+        made = [berlin(p["slot_at"]) for p in res["posts"]]
+        assert made == ["Mon 12:00", "Mon 17:00", "Mon 20:30", "Tue 12:00", "Tue 18:00", "Tue 20:30", "Thu 17:00"]
+        assert res["posts"][0]["working"]["status"] == "queued" and res["posts"][0]["kind"] == "any"
+        later = [berlin(x["slot_at"]) for x in res["slots"]]
+        assert "Thu 17:00" not in later and "Fri 17:00" not in later   # a skipped / deleted post keeps its time
+        assert later[:3] == ["Wed 12:00", "Wed 17:00", "Wed 20:30"] and len(later) == 3 + 2 + 2 + 3 + 3
+        assert all(x["plans_at"] == promo.iso(datetime.fromisoformat(x["slot_at"][:-1]) - promo.PLAN_AHEAD)
+                   for x in res["slots"])
+        # exactly what the plan makes when their time comes
+        async with app.db.session() as s:
+            planned = await promo.plan_ahead(s, now=utc(2030, 1, 7, 8), ahead=timedelta(days=7), force=True)
+            assert [p.slot_at for p in planned if p.slot_at < utc(2030, 1, 14)] == \
+                [datetime.fromisoformat(x["slot_at"][:-1]) for x in res["slots"]]
+            await s.commit()
+        assert (await boss.req("get", f"/api/admin/promo/calendar?{week}"))["slots"] == []
+        await boss.req("get", "/api/admin/promo/calendar?from=2030-01-07T00:00:00Z&to=2030-04-07T00:00:00Z", status=400)
+        await boss.req("get", "/api/admin/promo/calendar?from=2030-01-07T00:00:00Z&to=2030-01-01T00:00:00Z", status=400)
+        await boss.req("get", "/api/admin/promo/calendar?from=yesterday&to=2030-01-01T00:00:00Z", status=400)
+        assert (await c.get(f"/api/admin/promo/calendar?{week}")).status_code == 401
+
+    run(tmp_path, scenario)
+
+
+def test_free_slots_keep_berlin_time_across_the_clock_change():
+    slots = [(d, t, "any") for d in range(7) for t in ("12:00", "20:30")]
+    start = datetime(2030, 3, 29, 12, 0)                                 # Friday; Sunday 31.03. clocks go forward
+    got = promo.free_slots(slots, [], start, start + timedelta(days=4))
+    local = [promo._local(at).strftime("%a %H:%M") for at, _ in got]
+    assert local == ["Fri 20:30", "Sat 12:00", "Sat 20:30", "Sun 12:00", "Sun 20:30", "Mon 12:00", "Mon 20:30",
+                     "Tue 12:00"]
+    assert got[0][0] == datetime(2030, 3, 29, 19, 30) and got[-1][0] == datetime(2030, 4, 2, 10, 0)
+
+
+def test_the_nearest_slot_is_made_first(tmp_path, monkeypatch):
+    """A revision of a post next week waits behind the first revisions of the next days' posts."""
+    monkeypatch.setenv("PROMO_WORKER_TOKEN", TOKEN)
+
+    async def scenario(app, c):
+        boss = await admin(app, c)
+        ids = await plan_week(app)                                      # Monday .. Sunday, one a day
+        for _ in ids:
+            await deliver(c, await next_job(c))
+        await boss.req("post", f"/api/admin/promo/{ids[-1]}/revise", json={"feedback": "Bolder hook"})
+        await boss.req("post", f"/api/admin/promo/{ids[2]}/revise", json={"feedback": "Shorter"})
+        async with app.db.session() as s:
+            s.add(PromoRevision(post_id=ids[1], number=2))              # a first-try-like job without feedback
+            (await s.get(PromoPost, ids[1])).status = "making"
+            await s.commit()
+        order = []
+        for _ in range(3):
+            job = await next_job(c)
+            order.append(job["post"]["id"])
+            await deliver(c, job)
+        assert order == [ids[1], ids[2], ids[-1]] and await next_job(c) is None
+
+    run(tmp_path, scenario)

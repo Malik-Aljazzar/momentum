@@ -242,6 +242,14 @@ data class PromoPage(
 @Serializable
 data class PromoConfig(val settings: PromoSettings, val worker: PromoWorker, val channels: Map<String, PromoChannel>)
 
+/** A slot the plan makes a post for later: at [plans_at] (PLAN_AHEAD before [slot_at]). */
+@Serializable
+data class PromoLater(val slot_at: String, val kind: String, val plans_at: String? = null)
+
+/** The calendar's range: its posts (all but the deleted ones) and the slots still to come. */
+@Serializable
+data class PromoCalendar(val posts: List<PromoPost>, val slots: List<PromoLater> = emptyList())
+
 @Serializable
 data class Stats(val totals: Map<String, Int>, val days: List<Day>)
 
@@ -375,6 +383,10 @@ class Api(var baseUrl: String, var token: String?) {
     /** group: review | making | planned | posted */
     suspend fun promo(group: String, offset: Int, limit: Int = 30): PromoPage =
         json.decodeFromString(call("GET", "/admin/promo?group=$group&offset=$offset&limit=$limit"))
+
+    /** Every post with a slot in [from, to) (ISO instants) and the slots the plan still makes a post for. */
+    suspend fun promoCalendar(from: String, to: String): PromoCalendar =
+        json.decodeFromString(call("GET", "/admin/promo/calendar?from=$from&to=$to"))
 
     private fun promoPostOf(text: String): PromoPost =
         json.decodeFromJsonElement(PromoPost.serializer(), json.parseToJsonElement(text).jsonObject["post"]!!)

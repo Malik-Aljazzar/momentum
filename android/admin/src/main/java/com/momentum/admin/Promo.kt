@@ -74,7 +74,7 @@ import java.util.Locale
 
 /*
  * Promo: the posts for the app's own Instagram / TikTok (server/promo.py). The promo worker (Claude on the server)
- * makes them every week; here they are watched (video with sound, slides swiped), approved for their slot or "now",
+ * makes them a day or two before their slot (3 a day); here they are watched (video with sound, slides swiped), approved for their slot or "now",
  * revised with feedback (every revision stays viewable), skipped or - while no channel is connected - shared by hand.
  */
 
@@ -113,7 +113,7 @@ fun slot(iso: String?): String = iso?.let {
 
 private val DAYS_DE = listOf("Mo", "Di", "Mi", "Do", "Fr", "Sa", "So")
 private val DAYS_EN = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
-private fun dayName(d: Int) = (if (S.lang == "de") DAYS_DE else DAYS_EN)[d.coerceIn(0, 6)]
+fun dayName(d: Int) = (if (S.lang == "de") DAYS_DE else DAYS_EN)[d.coerceIn(0, 6)]
 
 @Composable
 fun PromoKind(kind: String) = when (kind) {
@@ -125,7 +125,8 @@ fun PromoKind(kind: String) = when (kind) {
 // ---------------------------------------------------------------- the tab
 
 @Composable
-fun PromoTab(api: Api, onOpen: (Int) -> Unit, onReview: () -> Unit, onSettings: () -> Unit, onAuthError: () -> Unit) {
+fun PromoTab(api: Api, onOpen: (Int) -> Unit, onReview: () -> Unit, onCalendar: () -> Unit, onSettings: () -> Unit,
+             onAuthError: () -> Unit) {
     var group by rememberSaveable { mutableStateOf("review") }
     val posts = remember { mutableStateListOf<PromoPost>() }
     val counts = remember { mutableStateMapOf<String, Int>() }
@@ -176,6 +177,8 @@ fun PromoTab(api: Api, onOpen: (Int) -> Unit, onReview: () -> Unit, onSettings: 
 
     Column(Modifier.fillMaxSize()) {
         Header("PROMO") {
+            Text(S.t("KALENDER", "CALENDAR"), style = T.button.copy(color = Px.Lime, fontSize = 11.sp),
+                modifier = Modifier.clickable(onClick = onCalendar).padding(6.dp))
             Text(S.t("EINSTELLUNGEN", "SETTINGS"), style = T.button.copy(color = Px.Yellow, fontSize = 11.sp),
                 modifier = Modifier.clickable(onClick = onSettings).padding(6.dp))
         }
@@ -249,7 +252,7 @@ fun shortError(error: String): String = error.trim().let { e ->
 }
 
 @Composable
-private fun PromoRow(api: Api, p: PromoPost, onClick: () -> Unit) {
+fun PromoRow(api: Api, p: PromoPost, onClick: () -> Unit) {
     val shown = p.current
     PixelCard(onClick = onClick) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {

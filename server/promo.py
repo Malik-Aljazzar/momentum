@@ -86,6 +86,7 @@ PREFIX = "promo/"
 DEFAULT_SLOTS = [(d, t, "any") for d in range(7) for t in ("12:00", "17:00", "20:30")]
 PLAN_AHEAD = timedelta(hours=48)    # slots become posts this long before they go out
 SLOT_GAP = timedelta(minutes=90)    # a slot this close to a post of the same day that already exists is left out
+CALENDAR_DAYS = 62                  # the longest range the calendar answers (the admin app asks for a month's 6 weeks)
 
 # list filters of the admin app -> post statuses
 GROUPS = {
@@ -220,6 +221,27 @@ async def make_week(s, monday, now=None):
     return made
 
 
+def free_slots(slots, existing, start, end):
+    """[(slot_at UTC, kind)] of the weekly `slots` in (start, end] that get a post: none within SLOT_GAP of an
+    `existing` post's slot (or of an earlier free one) on the same Berlin day."""
+    taken, out = list(existing), []
+    monday = _monday(_local(start))
+    while _utc(monday) <= end:
+        for at, kind in week_slots(monday, slots):
+            if start < at <= end and not any(abs(at - x) <= SLOT_GAP and _local(at).date() == _local(x).date()
+                                             for x in taken):
+                taken.append(at)
+                out.append((at, kind))
+        monday = _monday(monday + timedelta(days=7, hours=12))       # DST: a week isn't always 168 h
+    return out
+
+
+async def slots_near(s, start, end):
+    """The slot times of every post around (start, end] - the ones free_slots keeps clear."""
+    return list(await s.scalars(select(PromoPost.slot_at).where(
+        PromoPost.slot_at > start - timedelta(days=1), PromoPost.slot_at <= end + timedelta(days=1))))
+
+
 async def plan_ahead(s, now=None, ahead=PLAN_AHEAD, force=False):
     """The slots of the next `ahead` that have no post yet become posts (a first revision each in the queue). A slot
     within SLOT_GAP of a post already planned that Berlin day is left out (the old once-a-day posts keep their time).
@@ -229,22 +251,12 @@ async def plan_ahead(s, now=None, ahead=PLAN_AHEAD, force=False):
     if not cfg["on"] and not force:
         return []
     slots = [(x["day"], x["time"], x["kind"]) for x in cfg["slots"]]
-    local = _local(now)
-    wanted = [(at, kind) for week in (0, 7) for at, kind in week_slots(_monday(local) + timedelta(days=week), slots)
-              if now < at <= now + ahead]
-    if not wanted:
-        return []
-    existing = list(await s.scalars(select(PromoPost.slot_at).where(
-        PromoPost.slot_at > now - timedelta(days=1), PromoPost.slot_at <= now + ahead + timedelta(days=1))))
     made = []
-    for at, kind in wanted:
-        if any(abs(at - x) <= SLOT_GAP and _local(at).date() == _local(x).date() for x in existing):
-            continue
+    for at, kind in free_slots(slots, await slots_near(s, now, now + ahead), now, now + ahead):
         post = PromoPost(kind=kind, slot_at=at, week=week_of(at), status="making")
         s.add(post)
         await s.flush()
         s.add(PromoRevision(post_id=post.id, number=1))
-        existing.append(at)
         made.append(post)
     return made
 
@@ -589,18 +601,7 @@ def publish_error(post):
 async def post_json(s, post, revisions=False):
     revs = list(await s.scalars(select(PromoRevision).where(PromoRevision.post_id == post.id)
                                 .order_by(PromoRevision.number.desc())))
-    current = next((r for r in revs if r.number == post.revision and r.status == "ready"), None)
-    working = next((r for r in revs if r.status in ("queued", "making")), None)
-    out = dict(id=post.id, kind=post.kind, slot_at=iso(post.slot_at), week=post.week, status=post.status,
-               topic=post.topic, look=post.look, hook=post.hook, winner=post.winner,
-               platforms=[p for p in post.platforms.split(",") if p],
-               approved_at=iso(post.approved_at), approved_by=post.approved_by, posted_at=iso(post.posted_at),
-               result=json.loads(post.result or "{}"), revisions_count=len(revs),
-               current=revision_json(current) if current else None,
-               working=revision_json(working) if working else None,
-               failed=revs[0].error if revs and revs[0].status == "failed" else "",
-               publish_error=publish_error(post),
-               usage=post_usage(revs))
+    out = post_row(post, revs)
     if post.posted_at is not None:
         from . import promo_insights
         nums = await promo_insights.numbers(s, [post.id], comments=False)
@@ -608,6 +609,22 @@ async def post_json(s, post, revisions=False):
     if revisions:
         out["revisions"] = [revision_json(r) for r in revs]
     return out
+
+
+def post_row(post, revs):
+    """A post as the lists show it, from its revisions (newest first)."""
+    current = next((r for r in revs if r.number == post.revision and r.status == "ready"), None)
+    working = next((r for r in revs if r.status in ("queued", "making")), None)
+    return dict(id=post.id, kind=post.kind, slot_at=iso(post.slot_at), week=post.week, status=post.status,
+                topic=post.topic, look=post.look, hook=post.hook, winner=post.winner,
+                platforms=[p for p in post.platforms.split(",") if p],
+                approved_at=iso(post.approved_at), approved_by=post.approved_by, posted_at=iso(post.posted_at),
+                result=json.loads(post.result or "{}"), revisions_count=len(revs),
+                current=revision_json(current) if current else None,
+                working=revision_json(working) if working else None,
+                failed=revs[0].error if revs and revs[0].status == "failed" else "",
+                publish_error=publish_error(post),
+                usage=post_usage(revs))
 
 
 def worker_json(app):
@@ -794,6 +811,34 @@ def register(app, db, admin_only, api_error):
         return jsonify(posts=[await post_json(g.s, p) for p in rows],
                        counts=counts,
                        worker=worker_json(app), channels=channels_json(app), settings=await settings(g.s))
+
+    @app.get("/api/admin/promo/calendar")
+    @admin_only
+    async def admin_promo_calendar():
+        """?from=&to= (ISO times, at most CALENDAR_DAYS apart): every post in [from, to) but the deleted ones, and
+        `slots` = the times plan_ahead will still make a post for (`plans_at`: when) - none while the automation is off."""
+        try:
+            start, end = (datetime.fromisoformat(request.args[k].replace("Z", "+00:00")).astimezone(timezone.utc)
+                          .replace(tzinfo=None) for k in ("from", "to"))
+        except (KeyError, ValueError):
+            raise api_error("Zeitraum ungültig", "Invalid range")
+        if not timedelta(0) < end - start <= timedelta(days=CALENDAR_DAYS):
+            raise api_error("Zeitraum ungültig", "Invalid range")
+        posts = list(await g.s.scalars(select(PromoPost).where(PromoPost.slot_at >= start, PromoPost.slot_at < end,
+                                                               PromoPost.status != "deleted")
+                                       .order_by(PromoPost.slot_at, PromoPost.id)))
+        revs = {}
+        for r in await g.s.scalars(select(PromoRevision).where(PromoRevision.post_id.in_([p.id for p in posts]))
+                                   .order_by(PromoRevision.number.desc())):
+            revs.setdefault(r.post_id, []).append(r)
+        cfg, now = await settings(g.s), utcnow()
+        later = []
+        if cfg["on"] and end > now:
+            first = max(start - timedelta(seconds=1), now)
+            slots = [(x["day"], x["time"], x["kind"]) for x in cfg["slots"]]
+            later = [dict(slot_at=iso(at), kind=kind, plans_at=iso(max(at - PLAN_AHEAD, now)))
+                     for at, kind in free_slots(slots, await slots_near(g.s, first, end), first, end) if at < end]
+        return jsonify(posts=[post_row(p, revs.get(p.id, [])) for p in posts], slots=later)
 
     @app.get("/api/admin/promo/<int:post_id>")
     @admin_only
@@ -1059,7 +1104,8 @@ def register(app, db, admin_only, api_error):
     @worker_only
     async def worker_next():
         """{"claude": bool, "version"}: the worker is alive; answers the next job ({"job": null} = nothing to do).
-        Revisions with the admin's feedback first, then by slot. "take" (default: "claude") = it wants a job now,
+        The nearest slot first, the admin's feedback first among equal slots (since 2026-12-16: a revision of next
+        week's post waits behind tomorrow's posts). "take" (default: "claude") = it wants a job now,
         "max" (default 1) = how many it makes at once (worker 2 makes two posts at the same time)."""
         data = await request.get_json(force=True, silent=True) or {}
         app.promo_worker.update(seen=utcnow(), claude=bool(data.get("claude")), version=str(data.get("version", ""))[:40])
@@ -1089,7 +1135,7 @@ def register(app, db, admin_only, api_error):
         row = (await g.s.execute(
             select(PromoRevision, PromoPost).join(PromoPost, PromoPost.id == PromoRevision.post_id)
             .where(PromoRevision.status == "queued", PromoPost.status == "making")
-            .order_by((PromoRevision.feedback == "").asc(), PromoPost.slot_at.asc(), PromoRevision.id.asc())
+            .order_by(PromoPost.slot_at.asc(), (PromoRevision.feedback == "").asc(), PromoRevision.id.asc())
             .limit(1))).first()
         if row is None:
             return jsonify(job=None, paused=None)

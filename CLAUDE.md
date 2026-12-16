@@ -586,7 +586,9 @@ category "promo").
 The factory (2026-12-15, owner: "a factory for viral posts, damn high quality - a mechanical AI monster"): 3 posts a day
 (`DEFAULT_SLOTS` 12:00 / 17:00 / 20:30 Berlin, kind "any" = the maker picks video or carousel, meta `kind`), planned
 `PLAN_AHEAD` (48 h) before they go out (`promo.plan_ahead`, no weekly batch; a slot within `SLOT_GAP` of a post already that
-day is skipped). No ideas list, no playbook, no analyst (Fable, proposals, `PromoRule` / `PromoAnalysis` tables are unused),
+day is skipped - `free_slots`, also used by the admin app's calendar `admin/PromoCalendar.kt` = `/api/admin/promo/calendar`,
+which shows the slots still to come as outlined squares). The worker gets the nearest slot first (feedback only breaks
+ties, since 2026-12-16). No ideas list, no playbook, no analyst (Fable, proposals, `PromoRule` / `PromoAnalysis` tables are unused),
 no usage limit of our own (only Claude's hard limit pauses). The maker (Opus, worker 8) reads everything itself with its
 job key (`promo.job_key`, HMAC of the worker token, valid only while its revision is `making`; `promo_insights.register`):
 `/kb` = a fresh SQLite of every post / revision / metric / comment / website event / signups per day (no secrets, no
