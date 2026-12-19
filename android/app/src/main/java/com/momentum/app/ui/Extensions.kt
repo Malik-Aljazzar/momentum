@@ -445,7 +445,9 @@ fun ExtensionTab(vm: AppViewModel, id: String, tab: String?, visible: Boolean, e
                             settings.setSupportMultipleWindows(false)
                             settings.setGeolocationEnabled(false)
                             // a drag that goes up or down belongs to the page: the tab pager mustn't take it over halfway (a
-                            // thumb never moves straight - the page hardly scrolled, owner 2026-12-20); sideways still switches tabs
+                            // thumb never moves straight - the page hardly scrolled, owner 2026-12-20); sideways still switches
+                            // tabs. Not in an extension's screen: there the screen itself scrolls over the settings
+                            if (!embedded) {
                             val slop = android.view.ViewConfiguration.get(c).scaledTouchSlop
                             var downX = 0f
                             var downY = 0f
@@ -466,6 +468,7 @@ fun ExtensionTab(vm: AppViewModel, id: String, tab: String?, visible: Boolean, e
                                     android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> TabSwipe.hold(dragging, false)
                                 }
                                 false
+                            }
                             }
                             // the page stays where it is: no links out, no other pages in this WebView
                             webViewClient = object : WebViewClient() {
