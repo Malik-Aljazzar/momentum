@@ -90,7 +90,7 @@ internal object TodoLogic {
     data class Task(
         val id: String, val name: String = "", val icon: String? = null, val type: String = "days", val every: Int = 1,
         val days: List<Int> = emptyList(), val day: Int? = null, val date: String? = null, val start: String? = null,
-        val times: Int = 1, val taps: List<Pair<Int, Int>> = emptyList(), val done: String? = null,
+        val times: Int = 1, val taps: List<Pair<Int, Int>> = emptyList(), val done: String? = null, val created: String = "",
     )
     data class Entry(val n: Int = 0, val done: String? = null, val gain: Double = 0.0, val name: String? = null, val ev: List<Int> = emptyList())
 
@@ -104,9 +104,12 @@ internal object TodoLogic {
             (r["days"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.intOrNull }.orEmpty(), r.int("day"), r.str("date"),
             v.str("start"), v.int("times") ?: 1,
             (v["taps"] as? JsonArray)?.mapNotNull { l -> (l as? JsonObject)?.let { o -> o.int("rule")?.let { it to (o.int("n") ?: 1) } } }.orEmpty(),
-            v.str("done"),
+            v.str("done"), v.str("created").orEmpty(),
         )
     }
+
+    /** the list's order (= the page's sort when it loads the tasks): recurring before one-off ones, then the oldest first */
+    fun ordered(tasks: List<Task>) = tasks.sortedWith(compareBy({ it.type == "once" }, { it.created }))
 
     fun entry(o: JsonObject) = Entry(o.int("n") ?: 0, o.str("done"), (o["gain"] as? JsonPrimitive)?.content?.toDoubleOrNull() ?: 0.0,
         o.str("name"), (o["ev"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.intOrNull }.orEmpty())
@@ -192,7 +195,7 @@ internal object TodoCache {
         val o = LocalStore(ctx, json).read(CACHE)?.let { runCatching { json.parseToJsonElement(it).jsonObject }.getOrNull() } ?: return null
         val tasks = (o["tasks"] as? JsonArray)?.mapNotNull { d ->
             (d as? JsonObject)?.let { doc -> (doc["key"] as? JsonPrimitive)?.content?.let { k -> (doc["value"] as? JsonObject)?.let { TodoLogic.task(k, it) } } }
-        }.orEmpty()
+        }.orEmpty().let(TodoLogic::ordered)
         val days = (o["days"] as? JsonArray)?.mapNotNull { d ->
             (d as? JsonObject)?.let { doc -> (doc["key"] as? JsonPrimitive)?.content?.let { it to TodoLogic.day(doc["value"] as? JsonObject) } }
         }?.toMap().orEmpty()

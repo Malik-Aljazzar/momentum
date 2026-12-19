@@ -50,4 +50,16 @@ class TodoLogicTest {
         assertEquals(emptyMap<String, TodoLogic.Entry>(), TodoLogic.day(null))
         assertEquals(false, TodoLogic.isOpen(TodoLogic.task("o", Json.parseToJsonElement("""{"repeat": {"type": "once"}}""").jsonObject), emptyMap(), "2026-12-16"))
     }
+
+    @Test
+    fun orderLikeThePage() {
+        fun t(id: String, v: String) = TodoLogic.task(id, Json.parseToJsonElement(v).jsonObject)
+        val tasks = listOf(
+            t("aaa", """{"repeat": {"type": "once", "date": "2026-12-01"}, "created": "2026-12-01T08:00:00Z"}"""),
+            t("bbb", """{"repeat": {"type": "days", "every": 1}, "created": "2026-12-03T08:00:00Z"}"""),
+            t("ccc", """{"repeat": {"type": "days", "every": 1}}"""),
+            t("ddd", """{"repeat": {"type": "weekdays", "days": [1]}, "created": "2026-12-02T08:00:00Z"}"""),
+        )
+        assertEquals(listOf("ccc", "ddd", "bbb", "aaa"), TodoLogic.ordered(tasks).map { it.id })
+    }
 }
