@@ -41,3 +41,4 @@ web/src/strings/strings.gen.ts
 # pixel-art previews (pixelart/generate.py writes them next to the sprites; the apps don't use them)
 pixelart/out/**/*.gif
 pixelart/out/_uebersicht.png
+pixelart/out/_ext_covers.png

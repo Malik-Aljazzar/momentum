@@ -24,6 +24,8 @@ services:
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       MOMENTUM_OPERATOR: ${MOMENTUM_OPERATOR:-}
+      # extensions for players (server/extensions.py): 1 = on (since 2026-12-19), empty = "coming soon"
+      MOMENTUM_EXTENSIONS: ${MOMENTUM_EXTENSIONS:-}
       # bug reports / feature requests as issues of the public repo (server/github.py) - empty = off
       GITHUB_REPO: ${GITHUB_REPO:-}
       GITHUB_TOKEN: ${GITHUB_TOKEN:-}
