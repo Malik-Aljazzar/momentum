@@ -1078,6 +1078,44 @@ def create_app(db_url=None, blobs=None, push_enabled=None, e2e_default=None, goo
         # the tap's event: what an extension remembers to take it back later (rules.undo)
         return await state_response(**result, event_id=last.id)
 
+    @app.post("/api/extensions/<ext_id>/gain")
+    @authed
+    async def extension_gain(ext_id):
+        """An extension gives the player momentum of its own (manifest permission "momentum", the bridge's gain.add:
+        a to-do task's value). Body {"amount": 1..MAX_GAIN, "label", "icon", "op_id"} - like a constant accelerator's
+        tap (service.gain): daily limit, milestones, undo; answers its event_id (a repeated op_id answers the first)."""
+        if not extensions.enabled():
+            raise ApiError("Extensions kommen bald", "Extensions are coming soon", 404)
+        ext = await g.s.get(extensions.Extension, ext_id)
+        if ext is None or ext.status != "published":
+            raise ApiError("Extension nicht gefunden", "Extension not found", 404)
+        if await g.s.get(extensions.UserExtension, (g.user.id, ext_id)) is None:
+            raise ApiError("Extension nicht installiert", "Extension not installed", 409)
+        manifest = extensions.manifest_of(ext)
+        if "momentum" not in manifest.get("permissions", []):
+            raise ApiError("Diese Extension darf kein Momentum geben", "This extension may not give momentum", 403)
+        data = await request.get_json(silent=True) or {}
+        amount = data.get("amount")
+        if isinstance(amount, bool) or not isinstance(amount, (int, float)) or not 1 <= amount <= extensions.MAX_GAIN:
+            raise ApiError(f"amount: 1 bis {extensions.MAX_GAIN}", f"amount: 1 to {extensions.MAX_GAIN}", 422)
+        op_id = str(data.get("op_id") or "")[:40] or None
+        seen = op_id and await g.s.scalar(select(Event).where(Event.user_id == g.user.id, Event.op_id == op_id))
+        if seen:          # sent again (a retry): nothing new - its event still answers
+            return await state_response(delta=0, free_delta=0, milestone=False, capped=False, duplicate=True, event_id=seen.id)
+        label = " ".join(str(data.get("label") or "").split())[:60] or manifest["name"][lang_of_request()]
+        icon = data.get("icon")
+        try:
+            icon = extensions._icon(icon, "icon")[:32]
+        except extensions.Invalid:
+            icon = manifest["icon"]                 # none / not one of ours: the extension's own
+        try:
+            result, event = await service.gain(g.s, g.user, amount, label, icon, ext_id)
+        except limits.LimitReached:
+            raise ApiError("Tageslimit erreicht – morgen geht's weiter", "Daily limit reached – more tomorrow", 409)
+        event.op_id = op_id
+        await g.s.flush()
+        return await state_response(**result, event_id=event.id)
+
     @app.get("/api/events")
     @authed
     async def history():

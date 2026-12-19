@@ -125,14 +125,19 @@
   .actions { display: flex; gap: 10px; margin-top: 10px; }
   .actions .m-button { flex: 1; }
   input[type=date].m-field { color-scheme: dark; }
+  .amountrow { display: flex; align-items: center; gap: 6px; }
+  .amountrow .amount { flex: 1; min-width: 0; text-align: center; font: 700 15px Silkscreen; color: var(--lime); -moz-appearance: textfield; }
+  .amountrow .amount::-webkit-outer-spin-button, .amountrow .amount::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+  .amountrow .mini { flex: none; }
 </style>
 <script id="todo-logic">
 /* The rules of the list - pure functions, no page, no bridge (tested in web/tests/unit/todo.test.ts; the Android widget
    has the same in widget/TodoWidget.kt TodoLogic, both checked against web/tests/unit/todo-vector.json).
-   A task: {id, name, icon?, repeat, start?, times?, taps: [{rule, n}], done?}; repeat.type: "once" {date} (from that day
+   A task: {id, name, icon?, repeat, start?, times?, momentum?, taps: [{rule, n}], done?}; repeat.type: "once" {date} (from that day
    until done), "days" {every} (counted from `start`), "weekdays" {days: 1 = Monday .. 7}, "week" / "month" (once in it),
    "monthday" {day: 1..31, 0 = the last}. days: {"YYYY-MM-DD": {t: {<task id>: {n, done?, ev?, gain?, name?}}}} - `n`
-   taps that day, `done` = when it got done (a recurring one counts as done for its period: the day, week or month). */
+   taps that day, `done` = when it got done (a recurring one counts as done for its period: the day, week or month), `ev`
+   the events it made (its own momentum's and its rules' taps: undone together), `gain` what they brought. */
 var TodoLogic = (function () {
   function pad(n) { return (n < 10 ? "0" : "") + n }
   function isoDay(d) { return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) }
@@ -196,9 +201,9 @@ var TodoLogic = (function () {
     var v = Math.round((r.value || 0) * 1e6) / 1e6
     return r.kind === "dec" ? -Math.floor(v) : Math.ceil(v)
   }
-  /** what its taps bring (rules: id -> {kind, value}; gone ones count nothing) */
+  /** what it brings: its own momentum and its rules' taps (rules: id -> {kind, value}; gone ones count nothing) */
   function gainOf(task, rules) {
-    var g = 0
+    var g = Math.max(0, Math.ceil(task.momentum || 0))
     ;(task.taps || []).forEach(function (l) { var r = rules[l.rule]; if (r) g += ruleGain(r) * l.n })
     return g
   }
@@ -245,6 +250,12 @@ var TodoLogic = (function () {
       noneDone: "Heute ist noch nichts erledigt.", doneSum: function (n) { return n + " erledigt" },
       offline: "To-do braucht eine Verbindung – bist du online?", ruleGone: "Regel gelöscht",
       icon: "Icon wählen", noIcon: "Ohne Icon", iconOld: "Icons wählen geht erst mit der neuesten Version der App.",
+      momentum: "Momentum beim Erledigen", momentumNote: "Bekommst du direkt, sobald die Aufgabe erledigt ist – wie von einem Beschleuniger, aufs Tageslimit angerechnet. In deinem Verlauf steht es „durch To-do“. 0 = keins.",
+      gainOld: "Momentum für Aufgaben geht erst mit der neuesten Version der App.",
+      settings: "Einstellungen", defMomentum: "Momentum für neue Aufgaben",
+      defMomentumNote: "So viel bringt eine neue Aufgabe von selbst – bei jeder Aufgabe kannst du es ändern.",
+      upcomingShow: "„Demnächst“ in der Liste", upcomingNote: "Aufgaben, die erst später dran sind, unter den heutigen.",
+      show: "Zeigen", hide: "Ausblenden", saved: "Gespeichert",
     },
     en: {
       tag: "To-do", today: "Today", done: "Done", upcoming: "Coming up", open: "Open", add: "New",
@@ -277,11 +288,19 @@ var TodoLogic = (function () {
       noneDone: "Nothing done yet today.", doneSum: function (n) { return n + " done" },
       offline: "To-do needs a connection – are you online?", ruleGone: "Rule deleted",
       icon: "Choose an icon", noIcon: "No icon", iconOld: "Choosing icons needs the latest version of the app.",
+      momentum: "Momentum when done", momentumNote: "You get it as soon as the task is done – like from an accelerator, counted against the daily limit. Your history says \"via To-do\". 0 = none.",
+      gainOld: "Momentum for tasks needs the latest version of the app.",
+      settings: "Settings", defMomentum: "Momentum for new tasks",
+      defMomentumNote: "What a new task brings by itself – you can change it on every task.",
+      upcomingShow: "\"Coming up\" in the list", upcomingNote: "Tasks that are due later, below today's.",
+      show: "Show", hide: "Hide", saved: "Saved",
     },
   }
   var t = T.de, lang = "de"
-  var mode = "all"               // the tab: "list", "done"; none (older apps) = everything on one page
-  var view = "list"              // list | task (the editor)
+  var mode = "all"               // the tab: "list", "done", "settings" (the extension's details); none (older apps) = all
+  var view = "list"              // list | task (the editor) | settings
+  var settings = { momentum: 0, upcoming: true }      // the settings screen's (collection "settings", doc "main")
+  var sdraft = null
   var tasks = [], byId = {}, rules = {}, ruleList = [], days = {}
   var today = L.isoDay(new Date())
   var draft = null, picking = false, sure = false
@@ -339,7 +358,13 @@ var TodoLogic = (function () {
         days = {}
         r.docs.forEach(function (d) { days[d.key] = d.value })
       }),
+      loadSettings(),
     ])
+  }
+  function loadSettings() {
+    return momentum.data.get("settings", "main").catch(function () { return null }).then(function (v) {
+      settings = { momentum: (v && v.momentum) || 0, upcoming: !v || v.upcoming !== false }
+    })
   }
   function loadAll(col, offset, acc) {
     offset = offset || 0
@@ -399,9 +424,16 @@ var TodoLogic = (function () {
   function complete(task) {
     busy[task.id] = true
     render()
-    var ev = [], gain = 0, problem = null
+    var ev = [], gain = 0, problem = null, old = false
     var links = (task.taps || []).filter(function (l) { return rules[l.rule] })
     var chain = Promise.resolve()
+    if (task.momentum > 0) chain = momentum.gain.add(task.momentum, task.name, task.icon || null).then(function (r) {
+      if (r.event) ev.push(r.event)
+      gain += r.delta || 0
+    }, function (e) {
+      if (e && e.status === 400) old = true          // an app from before gain: done all the same, without it
+      else problem = e
+    })
     links.forEach(function (l) {
       for (var i = 0; i < l.n; i++) chain = chain.then(function () {
         if (problem) return
@@ -419,7 +451,7 @@ var TodoLogic = (function () {
     }).then(function () {
       if (task.repeat.type === "once") { task.done = today; return saveTask(task) }
     }).then(function () {
-      if (problem) fail(problem); else momentum.toast(t.doneToast(task.name, gain))
+      if (problem) fail(problem); else momentum.toast(old ? t.gainOld : t.doneToast(task.name, gain))
       justDone = task.id
       if (gain) pop = { id: task.id, text: sign(gain), neg: gain < 0 }
     }, fail).then(function () {
@@ -433,7 +465,7 @@ var TodoLogic = (function () {
     changeDay(today, function (x) { if (x[task.id]) x[task.id].n = Math.max(0, (x[task.id].n || 0) - 1) })
       .catch(fail).then(function () { busy[task.id] = false; render() })
   }
-  /** a done task back into the list: its taps are taken back, its last tap with them */
+  /** a done task back into the list: its momentum and taps are taken back (any event: rules.undo), its last tap with them */
   function undoDone(id) {
     var e = L.entry(days, today, id)
     if (!e || busy[id]) return
@@ -635,7 +667,7 @@ var TodoLogic = (function () {
       if (!items.length) out.push(h("div", { class: "hint", id: "allDone" }, h("b", { text: t.allDone }), h("br"), t.allDoneSub))
       else out.push(h("div", { class: "list", id: "open" }, items.map(openCard)))
       if (done.length) out.push(section(t.done, done.length, "doneTitle"), doneList(done))
-      if (later.length) out.push(section(t.upcoming, later.length, "laterTitle"), h("div", { class: "list", id: "later" }, later.map(upcomingCard)))
+      if (later.length && settings.upcoming) out.push(section(t.upcoming, later.length, "laterTitle"), h("div", { class: "list", id: "later" }, later.map(upcomingCard)))
     }
     return out
   }
@@ -652,7 +684,8 @@ var TodoLogic = (function () {
 
   // the editor: one task
   function openTask(task) {
-    draft = task ? JSON.parse(JSON.stringify(task)) : { id: null, name: "", repeat: { type: "once", date: today }, times: 1, taps: [] }
+    draft = task ? JSON.parse(JSON.stringify(task))
+      : { id: null, name: "", repeat: { type: "once", date: today }, times: 1, momentum: settings.momentum || 0, taps: [] }
     picking = false
     sure = false
     view = "task"
@@ -720,6 +753,10 @@ var TodoLogic = (function () {
     out.push(h("div", { class: "field" }, h("span", { class: "m-label", text: t.times }),
       stepper("times", d.times || 1, t.timesN(d.times || 1), 1, 99, function (v) { d.times = v; render() }),
       h("span", { class: "note", text: t.timesNote(d.times || 1) })))
+    // its own momentum
+    out.push(h("div", { class: "field" }, h("span", { class: "m-label", text: t.momentum }),
+      amountField("momentum", d.momentum || 0, function (v) { d.momentum = v; var b = app.querySelector("#brings"); if (b) b.textContent = t.brings(L.gainOf(d, rules)) }),
+      h("span", { class: "note", text: t.momentumNote })))
     // the taps
     var linked = d.taps.map(function (l) {
       var rule = rules[l.rule]
@@ -734,7 +771,7 @@ var TodoLogic = (function () {
     var free = ruleList.filter(function (x) { return !d.taps.some(function (l) { return l.rule === x.id }) })
     var g = L.gainOf(d, rules)
     out.push(h("div", { class: "field" },
-      h("div", { class: "lab" }, h("span", { class: "m-label", text: t.taps }), g ? h("span", { class: "total" + (g < 0 ? " neg" : ""), id: "brings", text: t.brings(g) }) : null),
+      h("div", { class: "lab" }, h("span", { class: "m-label", text: t.taps }), h("span", { class: "total" + (g < 0 ? " neg" : ""), id: "brings", text: g ? t.brings(g) : "" })),
       h("span", { class: "note", text: t.tapsHint }),
       linked.length ? h("div", { class: "links", id: "linked" }, linked) : null,
       !ruleList.length ? h("span", { class: "note", text: t.noRules })
@@ -760,6 +797,35 @@ var TodoLogic = (function () {
       h("button", { class: "m-button", id: "saveTask", onclick: save }, t.save)))
     return out
   }
+  /** a whole amount of momentum (0 .. 1,000,000): typed, or -/+ by tens */
+  function amountField(id, value, onset) {
+    function clamp(v) { v = Math.round(+v || 0); return Math.max(0, Math.min(1000000, v)) }
+    var input = h("input", { class: "m-field amount", id: id, type: "number", inputmode: "numeric", min: 0, max: 1000000, step: 10,
+      value: value || "", placeholder: "0", oninput: function () { onset(clamp(input.value)) },
+      onblur: function () { var v = clamp(input.value); input.value = v || ""; onset(v) } })
+    function step(by) { var v = clamp(clamp(input.value) + by); input.value = v || ""; onset(v) }
+    return h("div", { class: "amountrow" },
+      h("button", { class: "mini minus", "aria-label": "−10", onclick: function () { step(-10) } }, "−"), input,
+      h("button", { class: "mini plus", "aria-label": "+10", onclick: function () { step(10) } }, "+"))
+  }
+
+  /** the settings screen (the extension's details in the app show the page with the tab "settings") */
+  function settingsView() {
+    var d = sdraft = sdraft || { momentum: settings.momentum, upcoming: settings.upcoming }
+    return [h("div", { class: "field" }, h("span", { class: "m-label", text: t.defMomentum }),
+      amountField("defMomentum", d.momentum, function (v) { d.momentum = v }),
+      h("span", { class: "note", text: t.defMomentumNote })),
+    h("div", { class: "field" }, h("span", { class: "m-label", text: t.upcomingShow }),
+      h("div", { class: "seg", id: "upcoming" },
+        h("button", { class: d.upcoming ? "on" : "", "data-v": "show", onclick: function () { d.upcoming = true; render() } }, t.show),
+        h("button", { class: d.upcoming ? "" : "on", "data-v": "hide", onclick: function () { d.upcoming = false; render() } }, t.hide)),
+      h("span", { class: "note", text: t.upcomingNote })),
+    h("div", { class: "actions" }, h("button", { class: "m-button", id: "saveSettings", onclick: function () {
+      var v = { momentum: d.momentum || 0, upcoming: d.upcoming }
+      momentum.data.put("settings", "main", v).then(function () { settings = v; momentum.toast(t.saved) }, fail)
+    } }, t.save))]
+  }
+
   /** the app's icon picker - the same icons and emojis as a rule's */
   function chooseIcon() {
     var d = draft
@@ -777,6 +843,7 @@ var TodoLogic = (function () {
     var old = d.id ? byId[d.id] : null
     var task = { id: d.id || newId(), name: d.name, repeat: d.repeat, times: d.times || 1, taps: d.taps,
       created: (old && old.created) || new Date().toISOString() }
+    if (d.momentum > 0) task.momentum = d.momentum
     if (d.icon) task.icon = d.icon
     // "every n days" counts from the day it was set up (or changed)
     task.start = old && old.start && JSON.stringify(old.repeat) === JSON.stringify(d.repeat) ? old.start : today
@@ -790,7 +857,7 @@ var TodoLogic = (function () {
   }
 
   function render() {
-    var nodes = view === "task" ? taskView() : mode === "done" ? doneView() : listView()
+    var nodes = view === "settings" ? settingsView() : view === "task" ? taskView() : mode === "done" ? doneView() : listView()
     app.innerHTML = ""
     nodes.forEach(function (n) { if (n) app.appendChild(n) })
     slideNames()
@@ -806,13 +873,18 @@ var TodoLogic = (function () {
   }
 
   function refresh() {
+    if (view === "settings") return Promise.resolve()          // what's being typed there stays
     return load().then(function () { if (view !== "task") render() }, function (e) { fail(e); render() })
   }
   momentum.ready.then(function (ctx) {
     lang = ctx.lang === "en" ? "en" : "de"
     t = T[lang]
     document.documentElement.lang = lang
-    mode = ctx.tab === "list" || ctx.tab === "done" ? ctx.tab : "all"
+    mode = ctx.tab === "list" || ctx.tab === "done" || ctx.tab === "settings" ? ctx.tab : "all"
+    if (mode === "settings") {
+      view = "settings"
+      return loadSettings().then(render)
+    }
     return refresh().then(tidy)
   })
   // back on the tab: the other tab, the widget or another phone may have changed things; a new day may have begun

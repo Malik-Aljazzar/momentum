@@ -12,6 +12,7 @@ import { ChatInfoScreen, RecoveryScreen, UnlockScreen } from "./Secure"
 import { ConfirmEmailScreen } from "./Login"
 import { ElectionScreen } from "./Nine"
 import { SettingsPage } from "./Settings"
+import { ExtensionScreen } from "./Extensions"
 
 export function TabScreen({ tab }: { tab: Tab }) {
   const st = state.value
@@ -51,5 +52,6 @@ export function RouteScreen({ route }: { route: Route }) {
     case "e2eRecovery": return <RecoveryScreen />
     case "e2eUnlock": return <UnlockScreen />
     case "confirmEmail": return <ConfirmEmailScreen opened />
+    case "extension": return <ExtensionScreen id={route.id} />
   }
 }

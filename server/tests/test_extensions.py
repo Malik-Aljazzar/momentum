@@ -26,7 +26,10 @@ def test_catalog_download_and_tab_in_the_state(tmp_path):
         cat = (await ann.req("get", "/api/extensions"))
         todo = next(e for e in cat["extensions"] if e["id"] == "todo")
         assert todo["official"] and not todo["installed"] and not todo["enabled"]
-        assert todo["name"] == {"de": "To-do", "en": "To-do"} and todo["permissions"] == ["rules"]
+        assert todo["name"] == {"de": "To-do", "en": "To-do"} and todo["permissions"] == ["rules", "momentum"]
+        assert todo["settings"] is True and todo["tile"].startswith("/api/extensions/todo/tile.png?v=")
+        tile = await c.get(todo["tile"])
+        assert tile.status_code == 200 and (await tile.get_data()).startswith(b"\x89PNG")
         assert [t["key"] for t in todo["tabs"]] == ["list", "done"]
         # Android apps from before tab layouts show `tab`: the first tab's name, the extension's own icon
         assert todo["tab"] == {"title": {"de": "To-do", "en": "To-do"}, "icon": "check"}
@@ -49,7 +52,8 @@ def test_catalog_download_and_tab_in_the_state(tmp_path):
         assert page.index("Content-Security-Policy") < page.index("<script>") < page.index("momentum.rules.tap(")
         st = (await ann.req("get", "/api/state"))["state"]
         assert st["extensions"] == [dict(id="todo", version=todo["version"], name=todo["name"], icon="check",
-                                         tabs=todo["tabs"], tab=todo["tab"], permissions=["rules"], enabled=True)]
+                                         tabs=todo["tabs"], tab=todo["tab"], permissions=["rules", "momentum"], settings=True,
+                                         enabled=True)]
         assert st["settings"]["tabs"] is None              # its tabs wait in the choice (settings -> tabs)
         # downloaded again (a new phone): the same page
         assert (await ann.req("get", "/api/extensions/todo/page"))["page"] == page
@@ -165,9 +169,10 @@ def test_max_docs_and_account_deletion(tmp_path, monkeypatch):
 
 def test_every_shipped_extension_is_valid():
     shipped = ext.shipped()
-    assert {m["id"] for m, _, _ in shipped} >= {"todo"}
-    for m, page, cover in shipped:
-        assert cover is None or (cover.startswith(b"\x89PNG") and len(cover) <= ext.COVER_BYTES)
+    assert {m["id"] for m, *_ in shipped} >= {"todo"}
+    for m, page, cover, tile in shipped:
+        for pic in (cover, tile):
+            assert pic is None or (pic.startswith(b"\x89PNG") and len(pic) <= ext.COVER_BYTES)
         assert all(set(t["name"]) == {"de", "en"} and t["icon"].startswith("tab_") for t in m["tabs"])
         assert len(page.encode()) <= ext.PAGE_BYTES
 
@@ -182,6 +187,13 @@ def test_manifest_and_schema_checks():
     two = ext.check_manifest({**good, "tabs": [tab, {**tab, "key": "stats", "icon": "tab_chart"}]}, "x")
     assert [t["key"] for t in two["tabs"]] == ["list", "stats"] and ext.legacy_tab(two) == {"title": tab["name"], "icon": "note"}
     assert ext.check_manifest({**good, "permissions": ["rules"]}, "x")["permissions"] == ["rules"]
+    assert ext.check_manifest({**good, "permissions": ["momentum"]}, "x")["permissions"] == ["momentum"]
+    # its square tile for the catalog's grid, its settings screen (the page with tab "settings": no tab may be called that)
+    both = ext.check_manifest({**good, "tile": "tile.png", "settings": True}, "x")
+    assert both["tile"] == "tile.png" and both["settings"] is True and "settings" not in m
+    for bad in ({**good, "settings": "yes"}, {**good, "tile": "../tile.png"}, {**good, "tabs": [{**tab, "key": "settings"}]}):
+        with pytest.raises(ext.Invalid):
+            ext.check_manifest(bad, "x")
     for bad in ({**good, "permissions": ["network"]}, {**good, "permissions": ["rules", "rules"]}, {**good, "permissions": "rules"}):
         with pytest.raises(ext.Invalid):
             ext.check_manifest(bad, "x")
@@ -316,4 +328,60 @@ def test_a_tap_answers_with_its_event(tmp_path):
         await ann.req("post", f"/api/events/{first['event_id']}/undo")
         back = await ann.req("post", f"/api/events/{r['event_id']}/undo")
         assert all(e["id"] != r["event_id"] for e in back["state"]["events"])
+    run(tmp_path, scenario)
+
+
+def test_an_extension_gives_momentum_of_its_own(tmp_path):
+    """Permission "momentum" (a to-do task's own value): like a constant accelerator's tap - the daily limit, the
+    history ("via To-do", undoable), an op id counts once; nobody else's extension, nothing without the download."""
+    from datetime import timedelta
+    from sqlalchemy import delete
+    from .. import limits
+    from ..db import DailyCap
+
+    async def scenario(app, c):
+        ann = await user(c, "ann")
+        gain = "/api/extensions/todo/gain"
+        await ann.req("post", gain, json={"amount": 50}, status=409)                     # not downloaded
+        await ann.req("post", "/api/extensions/todo/install")
+        r = await ann.req("post", gain, json={"amount": 49.2, "label": " Küche  putzen ", "icon": "broom", "op_id": "t1"})
+        assert r["delta"] == 50 and r["state"]["momentum"] == 50 and not r["capped"]      # rounded up like an accelerator
+        top = r["state"]["events"][0]
+        assert top["id"] == r["event_id"] and top["kind"] == "acc" and top["label"] == "Küche putzen"
+        assert top["icon"] == "broom" and top["via"] == {"de": "To-do", "en": "To-do"} and top["undoable"]
+        again = await ann.req("post", gain, json={"amount": 50, "op_id": "t1"})
+        assert again["duplicate"] and again["event_id"] == r["event_id"] and again["state"]["momentum"] == 50
+        # no name / an icon that isn't ours: the extension's own
+        r2 = await ann.req("post", gain, json={"amount": 1, "icon": "<script>"})
+        assert r2["state"]["events"][0]["label"] == "To-do" and r2["state"]["events"][0]["icon"] == "check"
+        hist = (await ann.req("get", "/api/events"))["events"]
+        assert next(e for e in hist if e["id"] == r["event_id"])["via"]["en"] == "To-do"
+        back = await ann.req("post", f"/api/events/{r['event_id']}/undo")
+        assert back["state"]["momentum"] == 1
+        for bad in (0, -5, 10 ** 7, "50", True, None):
+            await ann.req("post", gain, json={"amount": bad}, status=422)
+        # the daily limit counts it (100 today): capped, then refused
+        async with app.db.session() as s:
+            await s.execute(delete(DailyCap).where(DailyCap.day == limits.server_day()))
+            s.add(DailyCap(day=limits.server_day(), average=0, bias=100, cap=100, players=0))
+            await s.commit()
+        capped = await ann.req("post", gain, json={"amount": 500})
+        assert capped["capped"] and capped["delta"] == 99 and capped["state"]["limit"]["remaining"] == 0
+        await ann.req("post", gain, json={"amount": 5}, status=409)
+
+    run(tmp_path, scenario)
+
+
+def test_only_with_the_permission_momentum(tmp_path, monkeypatch):
+    async def scenario(app, c):
+        ann = await user(c, "ann")
+        await ann.req("post", "/api/extensions/todo/install")
+        async with app.db.session() as s:
+            e = await s.get(ext.Extension, "todo")
+            m = json.loads(e.manifest)
+            m["permissions"] = ["rules"]
+            e.manifest = json.dumps(m)
+            await s.commit()
+        await ann.req("post", "/api/extensions/todo/gain", json={"amount": 5}, status=403)
+
     run(tmp_path, scenario)

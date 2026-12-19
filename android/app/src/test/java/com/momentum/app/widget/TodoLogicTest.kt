@@ -38,7 +38,7 @@ class TodoLogicTest {
             id.toInt() to (r.jsonObject["kind"]!!.jsonPrimitive.content to r.jsonObject["value"]!!.jsonPrimitive.double)
         }
         for (g in v["gain"]!!.jsonArray.map { it.jsonObject }) {
-            val task = TodoLogic.task("x", JsonObject(mapOf("taps" to g["taps"]!!)))
+            val task = TodoLogic.task("x", JsonObject(listOfNotNull("taps" to g["taps"]!!, g["momentum"]?.let { "momentum" to it }).toMap()))
             assertEquals(g.toString(), g["gain"]!!.jsonPrimitive.int, TodoLogic.gainOf(task, rules))
         }
     }

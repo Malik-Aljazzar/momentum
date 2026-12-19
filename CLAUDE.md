@@ -82,6 +82,10 @@ docs/SPEC.md   the original (German) product spec
 ## Product rules that are easy to break
 
 - Momentum is whole numbers: accelerators round up, decelerators/decay round down.
+- Extension momentum (2026-12-20, permission "momentum", `POST /api/extensions/<id>/gain`, `service.gain`): an event of kind
+  "acc" WITHOUT a rule plus `Event.ext_id` - so the limit (`limits.LIMITED`), the decay's day gains, the limit's average and
+  the history's undo count it like a tap, and old apps show it as one; the history carries `via` (the extension's name:
+  "durch To-do", `viaExtension`). Don't give it a kind of its own (every kind-keyed place would need it, old apps too).
 - Milestones double: `milestone_step` (default 1000) × 0,1,2,4…512,1000,2000 → 13 vehicles,
   hyperspace at 4,000,000 (`momentum.LADDER`, sent to clients as `vehicle.milestones`,
   `reached_at`, `next_at`, `hyperspace_at` – clients must not compute thresholds themselves).
@@ -524,20 +528,27 @@ Optional parts players download in Settings -> Extensions and switch on. API 1: 
 in its own format (collections of JSON documents per player, checked against the manifest's JSON-schema
 subset; 16 KB / doc, 2 MB / extension, `max_docs`). An extension = `server/shipped_extensions/<id>/manifest.json` +
 one self-contained `index.html` (synced into the `extensions` table at start; author docs: that folder's README.md;
-today only `todo`: a to-do list, one-off and recurring tasks that tap the player's rules - it replaced the `daylist` on
+today only `todo`: a to-do list, one-off and recurring tasks with their own momentum (`momentum`, gain.add) that also tap the player's rules - it replaced the `daylist` on
 2026-12-19 (nobody had it), the `journal` went on 2026-11-18; a shipped one gone from the folder is hidden by
-`sync_shipped`). The catalog is a list of cards like the rule cards with the extension's cover behind (manifest `cover` = a
-PNG next to it, <= 256 KB, `Extension.cover`, public `GET /api/extensions/<id>/cover.png?v=<hash>`; covers drawn by
-`pixelart/ext_covers.py`, which also embeds a page's own copy between `/* cover:start */ ... /* cover:end */` - pages
-have no network); download / on-off on the card, a tap opens the details sheet (`ExtensionCard` / `ExtensionDetails` in
-screens/Extensions.tsx = ui/Extensions.kt). The to-do page keeps its rules in `<script id="todo-logic">`; Android's
+`sync_shipped`). The catalog (2026-12-20, owner's call: like apps, after the first design's pixel weather widgets) is a
+grid of square tiles, 2 per row, on the extension's `tile` (a square PNG, 64 px; else its cover cropped) with the name top
+left and tabs / size / version at the bottom; a tap opens the extension's screen (route `extension` / `Route.Extension`:
+cover, permissions, tabs, download / on-off / remove, and with manifest `settings: true` its settings screen = its page
+embedded once more with the context's `tab` "settings" - no tab may be called that). Pictures: manifest `cover` / `tile` =
+PNGs next to it, <= 256 KB, `Extension.cover` / `.tile`, public `GET /api/extensions/<id>/cover|tile.png?v=<hash>`; drawn
+by `pixelart/ext_covers.py`, which also embeds a page's own copy of its cover between `/* cover:start */ ... /* cover:end */`
+- pages have no network (`ExtensionTile` / `ExtensionScreen` in screens/Extensions.tsx = ui/Extensions.kt). The to-do page keeps its rules in `<script id="todo-logic">`; Android's
 to-do widget (`widget/TodoWidget.kt`: reads / writes the extension's data itself, ticks tasks off with op ids - a repeated
 trigger answers its `event_id` too) has the same `TodoLogic`; both checked with `web/tests/unit/todo-vector.json` (copy
-in android/app/src/test/resources/) - change one, change both. Manifest `permissions` (today only "rules": the bridge's
-`rules.list` / `rules.tap` / `rules.undo`, enforced by the hosts, shown on the catalog card); `rules.tap` goes straight
-to the server (trigger answers `event_id`), never into the offline queue. `pickIcon` (no permission) opens the rules' icon
+in android/app/src/test/resources/) - change one, change both. Manifest `permissions` ("rules": the bridge's
+`rules.list` / `rules.tap` / `rules.undo`; "momentum": `gain.add` / `gain.undo` - both enforced by the hosts and the server,
+shown on the extension's screen); `rules.tap` / `gain.add` go straight to the server (answer `event_id`, op ids), never
+into the offline queue. `pickIcon` (no permission) opens the rules' icon
 choice over the page (`IconChoices` / `IconPickSheet` in screens/Editors.tsx = ui/Editors.kt); apps without it answer 400.
-`lockSwipe` (no permission) holds the tab pager while the page edits (only while its tab is on screen: `swipeHolds` in
+Android keeps an extension tab's pager page pinned (`LocalPinnableContainer`: the pager disposes pages out of view - every
+visit rebuilt the WebView and reloaded everything, "laggy") and a mostly vertical drag on its WebView holds the pager
+(`requestDisallowInterceptTouchEvent` + `TabSwipe`; slanted thumbs barely scrolled) - never keep WebViews outside the
+composition and re-attach them: they stay black. `lockSwipe` (no permission) holds the tab pager while the page edits (only while its tab is on screen: `swipeHolds` in
 nav.ts = `TabSwipe` in ui/Nav.kt; the PWA's pager frees its overflow before a glide - WebKit). Both apps show the page sandboxed: PWA iframe `sandbox="allow-scripts"` (opaque origin:
 no token / storage), Android WebView without navigation; `compose()` puts base.css, the bridge `sdk.js`, a CSP without
 any network and `<base href="__ORIGIN__/">` in front - the app replaces `__ORIGIN__` with its server (fonts need CORS:

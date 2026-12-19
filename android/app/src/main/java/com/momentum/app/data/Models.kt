@@ -236,6 +236,8 @@ data class Event(
     val undoable: Boolean = false,
     /** automatic tap: the name of the rule that was left untapped */
     @SerialName("auto_from") val autoFrom: String? = null,
+    /** momentum an extension gave (a to-do task's own): the extension's name - "via To-do" */
+    val via: Texts? = null,
 )
 
 @Serializable

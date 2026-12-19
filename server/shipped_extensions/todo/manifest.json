@@ -1,20 +1,22 @@
 {
   "id": "todo",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "api": 1,
   "name": { "de": "To-do", "en": "To-do" },
   "description": {
-    "de": "Deine To-do-Liste: Aufgaben für einmal oder immer wieder – jeden Tag, an bestimmten Wochentagen, jede Woche oder jeden Monat. Jede mit eigenem Icon; erledigst du eine, tippt sie ihre Regeln für dich an. Auf Android auch als Widget.",
-    "en": "Your to-do list: tasks for once or again and again – every day, on certain weekdays, every week or month. Each with its own icon; get one done and it taps its rules for you. On Android also as a widget."
+    "de": "Deine To-do-Liste: Aufgaben für einmal oder immer wieder – jeden Tag, an bestimmten Wochentagen, jede Woche oder jeden Monat. Jede mit eigenem Icon; erledigst du eine, bringt sie dir ihr Momentum und tippt ihre Regeln für dich an. Auf Android auch als Widget.",
+    "en": "Your to-do list: tasks for once or again and again – every day, on certain weekdays, every week or month. Each with its own icon; get one done and it brings you its momentum and taps its rules for you. On Android also as a widget."
   },
   "author": "Momentum",
   "icon": "check",
   "cover": "cover.png",
+  "tile": "tile.png",
+  "settings": true,
   "tabs": [
     { "key": "list", "name": { "de": "To-do", "en": "To-do" }, "icon": "tab_list" },
     { "key": "done", "name": { "de": "Erledigt", "en": "Done" }, "icon": "tab_check" }
   ],
-  "permissions": ["rules"],
+  "permissions": ["rules", "momentum"],
   "entry": "index.html",
   "collections": {
     "tasks": {
@@ -41,6 +43,7 @@
           },
           "start": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
           "times": { "type": "integer", "minimum": 1, "maximum": 99 },
+          "momentum": { "type": "integer", "minimum": 0, "maximum": 1000000 },
           "taps": {
             "type": "array",
             "maxItems": 20,
@@ -56,6 +59,18 @@
           },
           "done": { "type": ["string", "null"], "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
           "created": { "type": "string", "maxLength": 40 }
+        }
+      }
+    },
+    "settings": {
+      "key_pattern": "^main$",
+      "max_docs": 1,
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "momentum": { "type": "integer", "minimum": 0, "maximum": 1000000 },
+          "upcoming": { "type": "boolean" }
         }
       }
     },

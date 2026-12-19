@@ -109,6 +109,12 @@ textarea.field { resize: none; line-height: 21px; }
 .segbar { display: flex; gap: 3px; width: 100%; }
 .segbar > i { flex: 1; height: 10px; border-radius: 2px; background: var(--faint); }
 
+/* the extensions' catalog: tiles, two per row like apps (screens/Extensions.tsx) */
+.ext-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.ext-tile { position: relative; aspect-ratio: 1; border-radius: 22px; overflow: hidden; background: #1a1c2c; cursor: pointer;
+  border: 0; padding: 0; color: inherit; text-align: left; display: block; width: 100%; }
+.ext-tile:active { transform: scale(.97); }
+
 /* sheets */
 .sheet-scrim { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.55); z-index: 50; animation: fade .2s; }
 .sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 51; background: var(--sheet); border-radius: 28px 28px 0 0;

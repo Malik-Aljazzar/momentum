@@ -11,11 +11,17 @@ API 1 - what an extension can do today:
   switched on they're in the player's choice of tabs (settings -> tabs, server/tablayout.py): the bar, a group, or hidden.
   The page is the same for every tab; it learns which one it is from the context (`tab`).
 - `permissions`: what else it may do through the bridge, shown before downloading. "rules": see the player's tappable
-  rules and tap them (and take such a tap back) - the apps answer rules.list / rules.tap / rules.undo only then.
+  rules and tap them (and take such a tap back) - the apps answer rules.list / rules.tap / rules.undo only then;
+  "momentum": give the player momentum of its own (gain.add / gain.undo -> POST /api/extensions/<id>/gain,
+  service.gain: like a constant accelerator's tap, the history says "via <extension>").
 - `collections`: data in its own format, stored per player: documents (JSON) under a key, checked against the JSON
   schema (a subset, see check_schema) the manifest gives each collection; limits DOC_BYTES, `max_docs`, TOTAL_BYTES
 - `cover`: a picture of its own (a PNG next to the manifest, up to COVER_BYTES): the background of its card in the
-  catalog (GET /api/extensions/<id>/cover.png, public like the sprites; `cover` in a catalog entry = its address)
+  extension's details (GET /api/extensions/<id>/cover.png, public like the sprites; `cover` in a catalog entry = its address)
+- `tile`: a square picture (a PNG next to the manifest, up to COVER_BYTES): its tile in the catalog's grid (2 per row, like
+  an app's; GET /api/extensions/<id>/tile.png, `tile` = its address; none: the cover, cropped)
+- `settings`: true = it has a settings screen: its details (where it's downloaded / removed) show its page once more with
+  the context's `tab` "settings" (so no tab may be called that)
 
 The catalog is the extensions shipped in server/shipped_extensions/ (synced into the table at start). The table already has
 room for extensions by players (author_id, status "review" until approved) - uploading and reviewing them comes later.
@@ -44,7 +50,9 @@ from .db import Base, Config, Settings, utcnow
 ROOT = Path(__file__).parent / "shipped_extensions"
 API = 1
 MAX_EXT_TABS = 6                   # tabs one extension may bring
-PERMISSIONS = ("rules",)           # see / tap the player's rules (bridge rules.*)
+# "rules": see / tap the player's rules (bridge rules.*); "momentum": give the player momentum of its own (gain.*)
+PERMISSIONS = ("rules", "momentum")
+MAX_GAIN = 1_000_000               # one gain at most (= a rule's base)
 TAB_KEY_RE = re.compile(r"^[a-z][a-z0-9_]{0,19}$")
 PAGE_BYTES = 512 * 1024            # an extension's page
 COVER_BYTES = 256 * 1024           # its cover picture (PNG)
@@ -74,7 +82,8 @@ class Extension(Base):
     version: Mapped[str] = mapped_column(String(20))
     manifest: Mapped[str] = mapped_column(Text)        # JSON, checked by check_manifest
     page: Mapped[str] = mapped_column(Text)            # the HTML
-    cover: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)     # the catalog card's picture (PNG)
+    cover: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)     # the details' picture (PNG)
+    tile: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)      # the catalog tile's square picture (PNG)
     author_id: Mapped[int | None] = mapped_column(Integer, nullable=True)       # None = shipped with Momentum
     status: Mapped[str] = mapped_column(String(10), default="published")        # published | review | hidden
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
@@ -257,6 +266,15 @@ def check_manifest(m, page):
             raise Invalid("cover: Dateiname eines PNG neben dem Manifest (z. B. cover.png)",
                           "cover: the file name of a PNG next to the manifest (e.g. cover.png)")
         out["cover"] = m["cover"]
+    if "tile" in m:
+        if not isinstance(m["tile"], str) or not COVER_RE.match(m["tile"]):
+            raise Invalid("tile: Dateiname eines PNG neben dem Manifest (z. B. tile.png)",
+                          "tile: the file name of a PNG next to the manifest (e.g. tile.png)")
+        out["tile"] = m["tile"]
+    if "settings" in m:
+        if not isinstance(m["settings"], bool):
+            raise Invalid("settings: true oder false", "settings: true or false")
+        out["settings"] = m["settings"]
     if "tab" in m:
         raise Invalid("tab: heißt jetzt tabs (eine Liste)", "tab: is now tabs (a list)")
     tabs = m.get("tabs", [])
@@ -266,9 +284,10 @@ def check_manifest(m, page):
         if not isinstance(t, dict):
             raise Invalid(f"tabs[{i}]: Objekt erwartet", f"tabs[{i}]: object expected")
         key = t.get("key")
-        if not isinstance(key, str) or not TAB_KEY_RE.match(key) or any(x["key"] == key for x in out["tabs"]):
-            raise Invalid(f"tabs[{i}].key: a-z, 0-9, _ (bis 20 Zeichen), jeder nur einmal",
-                          f"tabs[{i}].key: a-z, 0-9, _ (up to 20 characters), each once")
+        if (not isinstance(key, str) or not TAB_KEY_RE.match(key) or any(x["key"] == key for x in out["tabs"])
+                or key == "settings"):         # the settings screen's
+            raise Invalid(f"tabs[{i}].key: a-z, 0-9, _ (bis 20 Zeichen), jeder nur einmal, nicht „settings“",
+                          f"tabs[{i}].key: a-z, 0-9, _ (up to 20 characters), each once, not \"settings\"")
         if t.get("icon") not in tablayout.tab_icons():
             raise Invalid(f"tabs[{i}].icon: ein Icon aus der Tab-Bibliothek (tab_…)",
                           f"tabs[{i}].icon: an icon from the tab library (tab_…)")
@@ -307,7 +326,7 @@ def enabled():
 
 
 def shipped():
-    """The extensions in server/shipped_extensions/<id>/: (manifest, page, cover or None) each, checked."""
+    """The extensions in server/shipped_extensions/<id>/: (manifest, page, cover or None, tile or None) each, checked."""
     out = []
     for d in sorted(p for p in ROOT.iterdir() if p.is_dir()):
         raw = json.loads((d / "manifest.json").read_text(encoding="utf-8"))
@@ -315,7 +334,7 @@ def shipped():
         m = check_manifest(raw, page)
         if m["id"] != d.name:
             raise Invalid(f"{d.name}: id passt nicht zum Ordner", f"{d.name}: id doesn't match its folder")
-        out.append((m, page, check_cover((d / m["cover"]).read_bytes()) if m.get("cover") else None))
+        out.append((m, page, *(check_cover((d / m[k]).read_bytes()) if m.get(k) else None for k in ("cover", "tile"))))
     return out
 
 
@@ -323,18 +342,19 @@ async def sync_shipped(s):
     """Puts the shipped extensions into the catalog (new ones, changed versions / pages); a shipped one that's gone
     from the folder leaves the catalog (hidden: its players' rows stay, nobody sees it)."""
     current = shipped()
-    ids = {m["id"] for m, _, _ in current}
+    ids = {m["id"] for m, *_ in current}
     for e in await s.scalars(select(Extension).where(Extension.author_id.is_(None), Extension.status == "published")):
         if e.id not in ids:
             e.status = "hidden"
-    for m, page, cover in current:
+    for m, page, cover, tile in current:
         e = await s.get(Extension, m["id"])
         text = json.dumps(m, ensure_ascii=False)
         if e is None:
-            s.add(Extension(id=m["id"], version=m["version"], manifest=text, page=page, cover=cover, author_id=None,
-                            status="published"))
-        elif (e.version, e.manifest, e.page, e.cover, e.status) != (m["version"], text, page, cover, "published"):
-            e.version, e.manifest, e.page, e.cover, e.updated_at, e.status = m["version"], text, page, cover, utcnow(), "published"
+            s.add(Extension(id=m["id"], version=m["version"], manifest=text, page=page, cover=cover, tile=tile,
+                            author_id=None, status="published"))
+        elif (e.version, e.manifest, e.page, e.cover, e.tile, e.status) != (m["version"], text, page, cover, tile, "published"):
+            e.version, e.manifest, e.page, e.cover, e.tile = m["version"], text, page, cover, tile
+            e.updated_at, e.status = utcnow(), "published"
 
 
 def manifest_of(e):
@@ -347,16 +367,18 @@ def legacy_tab(m):
     return dict(title=m["tabs"][0]["name"], icon=m["icon"]) if m["tabs"] else None
 
 
-def cover_url(e):
-    """The address of an extension's cover (changes with the picture: it may be cached for good), None without one."""
-    return f"/api/extensions/{e.id}/cover.png?v={hashlib.sha1(e.cover).hexdigest()[:10]}" if e.cover else None
+def cover_url(e, kind="cover"):
+    """The address of an extension's cover / tile (changes with the picture: it may be cached for good), None without."""
+    data = e.tile if kind == "tile" else e.cover
+    return f"/api/extensions/{e.id}/{kind}.png?v={hashlib.sha1(data).hexdigest()[:10]}" if data else None
 
 
 def extension_json(e, mine=None):
     """A catalog entry; `mine` = the player's UserExtension (installed) or None."""
     m = manifest_of(e)
     return dict(id=e.id, version=e.version, name=m["name"], description=m["description"], author=m["author"],
-                icon=m["icon"], cover=cover_url(e), tabs=m["tabs"], tab=legacy_tab(m), permissions=m.get("permissions", []),
+                icon=m["icon"], cover=cover_url(e), tile=cover_url(e, "tile"), settings=bool(m.get("settings")),
+                tabs=m["tabs"], tab=legacy_tab(m), permissions=m.get("permissions", []),
                 collections=sorted(m["collections"]),
                 official=e.author_id is None, size=len(e.page.encode()), installed=mine is not None,
                 enabled=bool(mine and mine.enabled))
@@ -374,7 +396,7 @@ async def installed(s, user_id):
     for ue, e in rows:
         m = manifest_of(e)
         out.append(dict(id=e.id, version=e.version, name=m["name"], icon=m["icon"], tabs=m["tabs"], tab=legacy_tab(m),
-                        permissions=m.get("permissions", []), enabled=bool(ue.enabled)))
+                        permissions=m.get("permissions", []), settings=bool(m.get("settings")), enabled=bool(ue.enabled)))
     return out
 
 
@@ -474,13 +496,13 @@ def register(app, authed, ApiError):
         # max_tabs: Android apps from before tab layouts (<= 916548) read it; there's no such limit any more
         return jsonify(extensions=[extension_json(e, mine_.get(e.id)) for e in rows], max_tabs=99)
 
-    @app.get("/api/extensions/<ext_id>/cover.png")
-    async def cover(ext_id):
-        """The cover of a published extension: public like the sprites (an <img> sends no token); its address carries
-        the picture's hash, so it may be cached for good."""
+    @app.get("/api/extensions/<ext_id>/<any(cover, tile):kind>.png")
+    async def cover(ext_id, kind):
+        """The cover / tile of a published extension: public like the sprites (an <img> sends no token); its address
+        carries the picture's hash, so it may be cached for good."""
         async with app.db.session() as s:
             e = await s.get(Extension, ext_id)
-            data = e.cover if e is not None and e.status == "published" else None
+            data = (e.tile if kind == "tile" else e.cover) if e is not None and e.status == "published" else None
         if not data:
             return Response(status=404)
         return Response(data, content_type="image/png", headers={"Cache-Control": "public, max-age=31536000, immutable"})

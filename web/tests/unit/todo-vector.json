@@ -1,9 +1,11 @@
 {
-  "about": "The to-do extension's rules (server/shipped_extensions/todo/index.html TodoLogic = widget/TodoWidget.kt TodoLogic): which tasks are open on `today`, the taps made towards one, when it comes next, what's done today, what its taps bring. Checked by web/tests/unit/todo.test.ts and android TodoLogicTest (a copy in android/app/src/test/resources/).",
+  "about": "The to-do extension's rules (server/shipped_extensions/todo/index.html TodoLogic = widget/TodoWidget.kt TodoLogic): which tasks are open on `today`, the taps made towards one, when it comes next, what's done today, what it brings (its own momentum + its taps). Checked by web/tests/unit/todo.test.ts and android TodoLogicTest (a copy in android/app/src/test/resources/).",
   "rules": { "1": { "kind": "acc", "value": 10 }, "2": { "kind": "dec", "value": 5 }, "3": { "kind": "acc", "value": 2.5 }, "4": { "kind": "dec", "value": 2.5 } },
   "gain": [
     { "taps": [{ "rule": 1, "n": 2 }, { "rule": 2, "n": 1 }, { "rule": 9, "n": 3 }], "gain": 15 },
     { "taps": [{ "rule": 2, "n": 4 }], "gain": -20 },
+    { "taps": [], "momentum": 50, "gain": 50 },
+    { "taps": [{ "rule": 2, "n": 4 }], "momentum": 120, "gain": 100 },
     { "taps": [], "gain": 0 },
     { "taps": [{ "rule": 3, "n": 2 }, { "rule": 4, "n": 1 }], "gain": 4 }
   ],

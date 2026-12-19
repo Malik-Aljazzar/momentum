@@ -5,6 +5,7 @@ import { ConfirmReminder } from "./Login"
 import { ElectionCard } from "./Nine"
 import { fmt, secondsSince, signed } from "../format"
 import { dropUndone } from "../logic"
+import { textOf } from "../extensions"
 import type { AppState, Event } from "../model"
 import { installed, isIos, notifyHint, notifyHintUntil, notifyPermission, postponeNotifyHint, requestNotifications } from "../push"
 import { meta, notifications, req, state, undo } from "../store"
@@ -120,7 +121,8 @@ function HistoryEntry({ e, onUndo }: { e: Event; onUndo: () => void }) {
   const label = vehicle ? s.milestoneEvent(s.vehicle(vehicle.key, vehicle.label))
     : e.label ? e.label : e.kind === "daily" ? s.dailyDecay : e.kind === "report" ? s.reportBonus : s.resetDone
   const sec = secondsSince(e.at)
-  const extra = e.id < 0 ? ` · ${s.pendingSync}` : e.auto_from ? ` · ${s.autoTapped(e.auto_from)}` : ""
+  const extra = e.id < 0 ? ` · ${s.pendingSync}` : e.auto_from ? ` · ${s.autoTapped(e.auto_from)}`
+    : e.via ? ` · ${s.viaExtension(textOf(e.via, lang.value))}` : ""
   return <div class="row list-item history-entry" style={{ padding: "10px 16px", gap: 12, cursor: e.undoable ? "pointer" : undefined }}
     onClick={e.undoable ? onUndo : undefined}>
     {vehicle ? <div class="center" style={{ width: 32 }}><VehicleSprite vkey={vehicle.key} dpPerPixel={.5} animate={false} /></div>

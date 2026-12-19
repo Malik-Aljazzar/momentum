@@ -50,8 +50,11 @@ data class InstalledExtension(
     val tab: ExtensionTabInfo? = null,
     val enabled: Boolean = false,
     val tabs: List<ExtensionTabDef> = emptyList(),
-    /** what else it may do through the bridge (manifest "permissions"): "rules" = see / tap the player's rules */
+    /** what else it may do through the bridge (manifest "permissions"): "rules" = see / tap the player's rules,
+     *  "momentum" = give momentum of its own */
     val permissions: List<String> = emptyList(),
+    /** it has a settings screen (its page with tab "settings", shown in its details) */
+    val settings: Boolean = false,
 )
 
 /** An extension in the catalog (settings -> extensions). */
@@ -63,8 +66,12 @@ data class CatalogExtension(
     val description: Texts = Texts(),
     val author: String = "",
     val icon: String = "sparkles",
-    /** the address of its cover (the catalog card's picture), null without one */
+    /** the address of its cover (the details' wide picture), null without one */
     val cover: String? = null,
+    /** the address of its square tile (the catalog's grid), null: the cover, cropped */
+    val tile: String? = null,
+    /** it has a settings screen (its page with tab "settings", shown in its details) */
+    val settings: Boolean = false,
     val tab: ExtensionTabInfo? = null,
     val tabs: List<ExtensionTabDef> = emptyList(),
     val permissions: List<String> = emptyList(),
@@ -108,14 +115,16 @@ object ExtensionBridge {
         suspend fun call(method: String, path: String, body: JsonElement? = null): JsonElement
         fun toast(text: String)
         fun context(): JsonElement
-        /** the extension's manifest permissions ("rules": rules.list / rules.tap / rules.undo) */
+        /** the extension's manifest permissions ("rules": rules.list / rules.tap / rules.undo, "momentum": gain.add / undo) */
         val permissions: List<String> get() = emptyList()
         /** the player's rules (in the state's order) */
         fun rules(): List<BridgeRule> = emptyList()
         /** taps a rule online like the player would; throws [ApiException] */
         suspend fun tap(rule: Int): BridgeTap = throw ApiException("offline", 0, fromServer = false)
-        /** takes a tap back; throws [ApiException] */
+        /** takes a tap / gain back; throws [ApiException] */
         suspend fun undo(event: Int): Unit = throw ApiException("offline", 0, fromServer = false)
+        /** momentum of the extension's own, online (POST /extensions/<id>/gain); throws [ApiException] */
+        suspend fun gain(amount: Double, label: String, icon: String?): BridgeTap = throw ApiException("offline", 0, fromServer = false)
         /** the rules' icon choice (pixel sprites + any emoji) with [current] selected; the pick, null = closed without one */
         suspend fun pickIcon(current: String?): String? = null
         /** the page edits something: swiping sideways mustn't switch tabs (true) / may again (false) - report #72 */
@@ -207,6 +216,19 @@ object ExtensionBridge {
                         else -> {
                             val event = num(p, "event")?.toInt()
                             if (event == null) error(r.id, "event expected", 400) else { deps.undo(event); ok(r.id, JsonPrimitive(true)) }
+                        }
+                    }
+                "gain.add", "gain.undo" ->
+                    if ("momentum" !in deps.permissions) error(r.id, "permission momentum missing", 403)
+                    else if (r.method == "gain.undo") {
+                        val event = num(p, "event")?.toInt()
+                        if (event == null || event <= 0) error(r.id, "an event id expected", 400) else { deps.undo(event); ok(r.id, JsonPrimitive(true)) }
+                    } else {
+                        val amount = (p["amount"] as? JsonPrimitive)?.takeIf { !it.isString }?.doubleOrNull
+                        if (amount == null || !amount.isFinite() || amount < 1) error(r.id, "an amount >= 1 expected", 400) else {
+                            val icon = (p["icon"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+                            val t = deps.gain(amount, str(p, "label").take(80), icon)
+                            ok(r.id, buildJsonObject { put("event", t.event); put("delta", t.delta); put("capped", t.capped) })
                         }
                     }
                 else -> error(r.id, "unknown method ${r.method}", 400)

@@ -75,6 +75,17 @@
       /** takes a tap back (an event from tap) */
       undo: function (event) { return call("rules.undo", { event: event }) },
     }),
+    /** momentum of the extension's own for the player - only with the manifest's permission "momentum" (else 403) */
+    gain: Object.freeze({
+      /** gives `amount` (1 .. 1,000,000) like a constant accelerator's tap (daily limit, milestones and all); `label`
+       *  and `icon` (a sprite name or one emoji) name it in the player's history ("via <extension>"). Resolves {event,
+       *  delta, capped} - keep `event` to take it back */
+      add: function (amount, label, icon) {
+        return call("gain.add", { amount: amount, label: label == null ? "" : String(label), icon: typeof icon === "string" ? icon : null })
+      },
+      /** takes a gain back (an event from add) */
+      undo: function (event) { return call("gain.undo", { event: event }) },
+    }),
     /** a short message at the bottom of the app */
     toast: function (text) { return call("toast", { text: String(text) }) },
     /** opens the app's icon picker - the same as for rules: Momentum's pixel icons and every emoji (current: the one

@@ -91,6 +91,8 @@ internal object TodoLogic {
         val id: String, val name: String = "", val icon: String? = null, val type: String = "days", val every: Int = 1,
         val days: List<Int> = emptyList(), val day: Int? = null, val date: String? = null, val start: String? = null,
         val times: Int = 1, val taps: List<Pair<Int, Int>> = emptyList(), val done: String? = null, val created: String = "",
+        /** its own momentum when done (gain.add in the page; POST /extensions/todo/gain here) */
+        val momentum: Int = 0,
     )
     data class Entry(val n: Int = 0, val done: String? = null, val gain: Double = 0.0, val name: String? = null, val ev: List<Int> = emptyList())
 
@@ -104,7 +106,7 @@ internal object TodoLogic {
             (r["days"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.intOrNull }.orEmpty(), r.int("day"), r.str("date"),
             v.str("start"), v.int("times") ?: 1,
             (v["taps"] as? JsonArray)?.mapNotNull { l -> (l as? JsonObject)?.let { o -> o.int("rule")?.let { it to (o.int("n") ?: 1) } } }.orEmpty(),
-            v.str("done"), v.str("created").orEmpty(),
+            v.str("done"), v.str("created").orEmpty(), maxOf(0, v.int("momentum") ?: 0),
         )
     }
 
@@ -179,7 +181,9 @@ internal object TodoLogic {
     }
 
     /** what its taps bring (rules: id -> kind to value; gone ones count nothing) */
-    fun gainOf(t: Task, rules: Map<Int, Pair<String, Double>>) = t.taps.sumOf { (rule, n) -> rules[rule]?.let { ruleGain(it.first, it.second) * n } ?: 0 }
+    /** what it brings: its own momentum and its rules' taps (gone rules count nothing) */
+    fun gainOf(t: Task, rules: Map<Int, Pair<String, Double>>) =
+        t.momentum + t.taps.sumOf { (rule, n) -> rules[rule]?.let { ruleGain(it.first, it.second) * n } ?: 0 }
 }
 
 // ---------------------------------------------------------------- the cache
@@ -334,6 +338,20 @@ class TodoTickWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(c
                 var last: AppState? = null
                 var k = 0
                 var refused = false               // a tap refused (the daily limit): done all the same, with the taps so far (= the page)
+                if (task.momentum > 0) {          // its own momentum first (= the page's complete)
+                    val body = buildJsonObject {
+                        put("amount", task.momentum); put("label", task.name); task.icon?.let { put("icon", it) }; put("op_id", "$op-g")
+                    }
+                    try {
+                        val r = json.parseToJsonElement(api.raw("POST", "/extensions/${TodoCache.EXT}/gain", body)).jsonObject
+                        (r["event_id"] as? JsonPrimitive)?.intOrNull?.let { ev += it }
+                        gain += (r["delta"] as? JsonPrimitive)?.content?.toDoubleOrNull() ?: 0.0
+                        last = runCatching { json.decodeFromJsonElement(StateResponse.serializer(), r).state }.getOrNull() ?: last
+                    } catch (e: ApiException) {
+                        if (e.status == 0) throw e
+                        refused = true
+                    }
+                }
                 for ((rule, times) in task.taps) {
                     if (rule !in rules) continue
                     for (i in 0 until times) {

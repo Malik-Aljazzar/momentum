@@ -9,11 +9,17 @@ change gets a line, no empty versions.
 ## 2026-12-20
 
 ### DE
+- To-do: Jede Aufgabe kann jetzt eigenes Momentum bringen – auch ganz ohne verknüpfte Regel. Erledigst du sie, bekommst du es wie von einem Beschleuniger, und in deinem Verlauf steht es „durch To-do“.
+- Extensions als Kacheln: Unter Einstellungen → Extensions liegen sie jetzt wie Apps in einem Raster, jede auf ihrem eigenen Pixel-Bild. Ein Tipp öffnet ihre Seite: laden, an/aus, entfernen – und ihre eigenen Einstellungen. Bei To-do legst du dort fest, wie viel Momentum neue Aufgaben bringen und ob „Demnächst“ in der Liste steht.
+- Android: Extension-Tabs gehen sofort auf und bleiben, wo du warst; Scrollen darin klappt auch, wenn der Daumen schräg wischt.
 - Zeitzone automatisch: Momentum übernimmt die Zeitzone deines Handys – für den Verfall, deinen Verlauf und die Tage deiner Regeln. In den Einstellungen kannst du weiterhin selbst eine wählen.
 - Tageslimit: Es gilt für alle gleich und startet um Mitternacht deutscher Zeit neu. Die Limit-Info zeigt dir, wann das in deiner Zeit ist; ist das Limit aufgebraucht, steht die Uhrzeit auch direkt beim Balken.
 - Fenster, die von unten aufgehen, reichen nicht mehr bis ganz nach oben: Es bleibt immer ein Stück frei, um sie zu greifen oder wegzutippen.
 
 ### EN
+- To-do: every task can now bring momentum of its own – even without a linked rule. Get it done and you get it like from an accelerator; your history says "via To-do".
+- Extensions as tiles: Settings → Extensions shows them like apps in a grid, each on its own pixel picture. A tap opens its page: download, on/off, remove – and its own settings. For To-do you set there how much momentum new tasks bring and whether "Coming up" shows in the list.
+- Android: extension tabs open at once and keep where you were; scrolling in them works even when your thumb swipes at a slant.
 - Automatic time zone: Momentum takes your phone's time zone – for the decay, your history and your rules' days. You can still pick one yourself in the settings.
 - Daily limit: it's the same for everyone and starts over at midnight German time. The limit info shows when that is in your time; once the limit is used up, the time also shows right by the bar.
 - Sheets that open from the bottom no longer reach all the way to the top: some space always stays free to grab them or tap them away.

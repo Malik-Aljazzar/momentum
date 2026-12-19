@@ -26,7 +26,7 @@ describe("to-do logic (the vector)", () => {
     })
   })
   it("what a task's taps bring (gone rules count nothing)", () => {
-    for (const g of vector.gain) expect(L.gainOf({ taps: g.taps }, vector.rules)).toBe(g.gain)
+    for (const g of vector.gain) expect(L.gainOf({ taps: g.taps, momentum: (g as { momentum?: number }).momentum }, vector.rules)).toBe(g.gain)
   })
 })
 

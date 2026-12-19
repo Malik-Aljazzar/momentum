@@ -202,6 +202,7 @@ private fun HistoryEntry(vm: AppViewModel, e: Event, onUndo: () -> Unit) {
             val extra = when {
                 e.id < 0 -> " · ${S.pendingSync}"
                 e.autoFrom != null -> " · ${S.autoTapped(e.autoFrom)}"
+                e.via != null -> " · ${S.viaExtension(e.via.of(vm.lang.code))}"
                 else -> ""
             }
             Text(time + extra, style = T.small, maxLines = 1, overflow = TextOverflow.Ellipsis)

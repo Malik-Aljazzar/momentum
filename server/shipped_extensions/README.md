@@ -6,6 +6,9 @@ Today an extension can:
 - bring **tabs** of its own (up to 6),
 - with the permission `rules`: see the player's tappable **rules** and tap them for the player (and take such a tap
   back),
+- with the permission `momentum`: give the player **momentum of its own** (like an accelerator's tap, named in the
+  player's history "via <your extension>") and take it back,
+- have a **settings screen** of its own (shown on its page in the catalog),
 - open the app's **icon picker** (the same pixel icons and emojis as a rule's),
 - keep a sideways swipe from **switching tabs** while it edits something, and
 - store **data in a format it defines** on the Momentum server, per player.
@@ -18,7 +21,8 @@ The same extension runs in both apps (Android and the iPhone PWA): it's a web pa
 <id>/
   manifest.json   what it is, its tabs, its data format
   index.html      its whole UI: one self-contained page (inline CSS / JS, at most 512 KB)
-  cover.png       optional: the picture behind its card in the catalog (PNG, at most 256 KB)
+  cover.png       optional: the wide picture on its page in the catalog (PNG, at most 256 KB)
+  tile.png        optional: its square tile in the catalog's grid (PNG, at most 256 KB; without: the cover, cropped)
 ```
 
 Shipped extensions live in `server/shipped_extensions/` and are synced into the catalog when the server starts
@@ -36,12 +40,14 @@ catalog holds only shipped ones.
   "description": { "de": "…", "en": "…" },              // up to 300
   "author": "Momentum",
   "icon": "check",                       // a Momentum pixel icon name (see /api/meta "icons") or one emoji
-  "cover": "cover.png",                  // optional: a PNG next to the manifest, the card's background
+  "cover": "cover.png",                  // optional: a PNG next to the manifest, its page's wide picture
+  "tile": "tile.png",                    // optional: a square PNG next to the manifest, its tile in the grid
+  "settings": true,                      // optional: it has a settings screen (the page with tab "settings")
   "tabs": [                              // optional, up to 6
     { "key": "list", "name": { "de": "To-do", "en": "To-do" }, "icon": "tab_list" },
     { "key": "done", "name": { "de": "Erledigt", "en": "Done" }, "icon": "tab_check" }
   ],
-  "permissions": ["rules"],              // optional; today only "rules"
+  "permissions": ["rules", "momentum"],  // optional: "rules", "momentum"
   "entry": "index.html",
   "collections": {                       // up to 20
     "days": {
@@ -56,10 +62,12 @@ catalog holds only shipped ones.
 
 The whole to-do list (`server/shipped_extensions/todo/`) is a good example to start from.
 
-**Cover:** the catalog shows every extension as a card with a picture behind it. Draw it as pixel art at its native
-size (the to-do list's is 200 x 80) - the apps scale it up without smoothing and crop it to fit: the card is about 3:1
-(top and bottom go), so keep the subject a little right of the middle with room around it. The shipped covers are drawn
-by `pixelart/ext_covers.py`. A page can't load the cover from the network: if it shows it too, it embeds it as a
+**Tile and cover:** the catalog is a grid of square tiles, two per row like apps; a tap opens the extension's page
+(its cover, what it may do, download, on / off, its settings, remove). Draw both as pixel art at their native size (the
+to-do list's tile is 64 x 64, its cover 200 x 80) - the apps scale them up without smoothing and crop them to fit. The
+apps write the name over the tile's top left and small numbers over its bottom: keep the subject low on the right and
+the top left calm. The cover is cropped to about 3:1 (top and bottom go): keep its subject a little right of the middle
+with room around it. The shipped ones are drawn by `pixelart/ext_covers.py`. A page can't load the cover from the network: if it shows it too, it embeds it as a
 `data:` address (the generator writes it between `/* cover:start */` and `/* cover:end */` in the page).
 
 **Tabs:** every tab needs a `key` (a-z, 0-9, _, up to 20, unique in the extension), a `name` in German and English
@@ -69,8 +77,13 @@ in `pixelart/tab_icons.py`). Players see your tabs by that name and icon: once t
 menu at the top with names, icons or both - the player decides) or leaves them out. Every tab shows the same page; the
 context tells it which one it is (`tab`), so one page can be several screens.
 
-**Permissions:** `rules` lets the page see the player's tappable rules and tap them (the catalog shows the player
-this before they download). Without it the `momentum.rules.*` calls fail with status 403.
+**Permissions:** `rules` lets the page see the player's tappable rules and tap them; `momentum` lets it give the
+player momentum of its own (the catalog shows the player both before they download). Without them the
+`momentum.rules.*` / `momentum.gain.*` calls fail with status 403.
+
+**Settings screen:** with `"settings": true` the extension's page in the catalog shows your page once more, below its
+buttons (about 340 px high), with the context's `tab` = `"settings"` - draw your settings there and store them in a
+collection of yours (the to-do list: `settings` / `main`). No tab may be called `settings`.
 
 **Schema:** a subset of JSON Schema – `type` (object, array, string, number, integer, boolean, null, or a list of
 them), `properties`, `required`, `additionalProperties` (true / false / a schema), `items`, `minItems`, `maxItems`,
@@ -101,6 +114,10 @@ await momentum.data.delete("days", "2026-11-18")
 await momentum.rules.list()           // -> [{id, name, icon, kind: "acc" | "dec", value}] - the tappable ones
 await momentum.rules.tap(12)          // -> {event, delta, capped}: keep `event` to take the tap back
 await momentum.rules.undo(event)      // -> true
+// with the permission "momentum" (online only): like a constant accelerator's tap of `amount` (1 .. 1,000,000) -
+// daily limit, milestones; the history names it `label` (+ `icon`) "via <your extension>"
+await momentum.gain.add(50, "Küche putzen", "broom")   // -> {event, delta, capped}
+await momentum.gain.undo(event)       // -> true
 momentum.toast("Gespeichert")
 await momentum.pickIcon("star")       // the rules' icon picker -> a sprite name or one emoji, null when closed
 // draw it like a rule's icon: a name = <img src="sprites/icons/<name>.png">, else the emoji as text (font "Pixel Emoji")

@@ -5,7 +5,7 @@
 import { api, ApiError } from "./api"
 import type { InstalledExtension, Texts } from "./model"
 import { cache } from "./storage"
-import { extensionTap, extensionUndo, showToast, state } from "./store"
+import { extensionGain, extensionTap, extensionUndo, showToast, state } from "./store"
 import { lang } from "./strings"
 
 export interface BridgeRequest { momentum: 1; id: number; method: string; params: Record<string, unknown> }
@@ -15,14 +15,16 @@ export interface BridgeDeps {
   call: (method: "GET" | "PUT" | "DELETE", path: string, body?: unknown) => Promise<unknown>
   toast: (text: string) => void
   context: () => unknown
-  /** the manifest's permissions ("rules": rules.list / tap / undo) */
+  /** the manifest's permissions ("rules": rules.list / tap / undo, "momentum": gain.add / undo) */
   permissions: string[]
   /** the player's tappable rules */
   rules: () => unknown[]
   /** one tap of a rule, like the player's (online): {event, delta, capped} */
   tap: (rule: number) => Promise<unknown>
-  /** a tap taken back */
+  /** a tap / gain taken back */
   undo: (event: number) => Promise<unknown>
+  /** momentum of the extension's own (online): {event, delta, capped} */
+  gain: (amount: number, label: string, icon: string | null) => Promise<unknown>
   /** the rules' icon picker over the page: the picked icon, null when closed without a pick */
   pickIcon: (current: string | null) => Promise<string | null>
   /** the page edits something: swiping sideways mustn't switch tabs (true) / may again (false) - report #72 */
@@ -77,6 +79,19 @@ export async function answer(id: string, r: BridgeRequest, deps: BridgeDeps): Pr
         else { await deps.undo(n); result = true }
         break
       }
+      case "gain.add": case "gain.undo": {
+        if (!deps.permissions.includes("momentum")) return { momentum: 1, id: r.id, error: { message: "permission momentum missing", status: 403 } }
+        if (r.method === "gain.undo") {
+          const n = Math.floor(Number(p.event))
+          if (!Number.isFinite(n) || n <= 0) return { momentum: 1, id: r.id, error: { message: "an event id expected", status: 400 } }
+          await deps.undo(n); result = true
+        } else {
+          const amount = Number(p.amount)
+          if (typeof p.amount !== "number" || !Number.isFinite(amount) || amount < 1) return { momentum: 1, id: r.id, error: { message: "an amount >= 1 expected", status: 400 } }
+          result = await deps.gain(amount, String(p.label ?? "").slice(0, 80), typeof p.icon === "string" ? p.icon : null)
+        }
+        break
+      }
       case "data.list": {
         const offset = Math.max(0, Math.floor(Number(p.offset) || 0))
         const limit = Math.min(100, Math.max(1, Math.floor(Number(p.limit) || 30)))
@@ -111,6 +126,7 @@ export function appDeps(ext: InstalledExtension, tab: string | null = null,
       .map((x) => ({ id: x.id, name: x.name, icon: x.icon, kind: x.kind, value: x.value })),
     tap: (rule) => extensionTap(rule),
     undo: (event) => extensionUndo(event),
+    gain: (amount, label, icon) => extensionGain(ext.id, amount, label, icon),
     pickIcon,
     lockSwipe,
   }

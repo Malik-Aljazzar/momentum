@@ -161,6 +161,43 @@ class ExtensionBridgeTest {
         assertEquals(listOf(101), f.undone)
     }
 
+    /** A fake app whose extension has [perms] and gives momentum (above 1000: the limit is used up). */
+    private class GainFake(override val permissions: List<String>) : ExtensionBridge.Deps {
+        val gains = mutableListOf<Triple<Double, String, String?>>()
+        val undone = mutableListOf<Int>()
+        override suspend fun call(method: String, path: String, body: JsonElement?): JsonElement = JsonObject(emptyMap())
+        override fun toast(text: String) {}
+        override fun context(): JsonElement = JsonObject(emptyMap())
+        override suspend fun gain(amount: Double, label: String, icon: String?): BridgeTap {
+            if (amount > 1000) throw ApiException("Tageslimit erreicht", 409)
+            gains += Triple(amount, label, icon)
+            return BridgeTap(900, amount, false)
+        }
+        override suspend fun undo(event: Int) { undone += event }
+    }
+
+    /** = "momentum of its own only with the permission momentum" in web/tests/unit/extensions.test.ts */
+    @Test
+    fun gainOnlyWithThePermission() = runBlocking {
+        val no = GainFake(listOf("rules"))
+        val refused = ExtensionBridge.answer("todo", ask("gain.add", params("amount" to 50, "label" to "Küche")), no)
+        assertEquals(403, refused["error"]!!.jsonObject["status"]!!.jsonPrimitive.int)
+        assertEquals("permission momentum missing", refused["error"]!!.jsonObject["message"]!!.jsonPrimitive.content)
+        assertEquals(403, ExtensionBridge.answer("todo", ask("gain.undo", params("event" to 900)), no)["error"]!!.jsonObject["status"]!!.jsonPrimitive.int)
+        val f = GainFake(listOf("momentum"))
+        val got = ExtensionBridge.answer("todo", ask("gain.add", params("amount" to 50, "label" to "Küche", "icon" to "broom")), f)["result"]!!.jsonObject
+        assertEquals(900, got["event"]!!.jsonPrimitive.int)
+        assertEquals(50.0, got["delta"]!!.jsonPrimitive.content.toDouble(), 0.0)
+        ExtensionBridge.answer("todo", ask("gain.add", params("amount" to 5, "icon" to 3)), f)
+        assertEquals(listOf(Triple(50.0, "Küche", "broom"), Triple(5.0, "", null)), f.gains)
+        for (bad in listOf(params("amount" to 0), params("amount" to -3), params("amount" to "50"), params()))
+            assertEquals(400, ExtensionBridge.answer("todo", ask("gain.add", bad), f)["error"]!!.jsonObject["status"]!!.jsonPrimitive.int)
+        assertEquals(409, ExtensionBridge.answer("todo", ask("gain.add", params("amount" to 5000)), f)["error"]!!.jsonObject["status"]!!.jsonPrimitive.int)
+        assertEquals(JsonPrimitive(true), ExtensionBridge.answer("todo", ask("gain.undo", params("event" to 900)), f)["result"])
+        assertEquals(400, ExtensionBridge.answer("todo", ask("gain.undo", params("event" to "x")), f)["error"]!!.jsonObject["status"]!!.jsonPrimitive.int)
+        assertEquals(listOf(900), f.undone)
+    }
+
     /** A fake app whose icon sheet answers [picked] (null = closed without a pick); remembers what was selected. */
     private class IconFake(val picked: String?) : ExtensionBridge.Deps {
         val asked = mutableListOf<String?>()

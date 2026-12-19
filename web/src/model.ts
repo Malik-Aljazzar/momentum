@@ -106,6 +106,8 @@ export interface Rule {
 export interface Event {
   id: number; kind: string; label: string; icon: string; delta: number; at: string
   undoable?: boolean; auto_from?: string | null
+  /** momentum an extension gave (a to-do task's own): its name - "via To-do" */
+  via?: Texts | null
 }
 
 export interface AppState {
@@ -135,13 +137,17 @@ export interface InstalledExtension {
   id: string; version: string; name: Texts; icon: string; tabs: ExtensionTabDef[]
   /** API 1's single tab, kept for Android apps from before tab layouts */
   tab: ExtensionTab | null; enabled: boolean
-  /** what it may do besides its data ("rules": see / tap the player's rules) */
+  /** what it may do besides its data ("rules": see / tap the player's rules, "momentum": give momentum of its own) */
   permissions?: string[]
+  /** it has a settings screen (its page with tab "settings", shown on its screen) */
+  settings?: boolean
 }
 export interface CatalogExtension extends InstalledExtension {
   description: Texts; author: string; collections: string[]; official: boolean; size: number; installed: boolean
-  /** the address of its cover (the catalog card's picture), null without one */
+  /** the address of its cover (its screen's wide picture), null without one */
   cover?: string | null
+  /** the address of its square tile (the catalog's grid), null: the cover, cropped */
+  tile?: string | null
 }
 
 export interface StateResponse {

@@ -454,6 +454,8 @@ interface Strings {
     fun idleSentence(b: ClozeBuilder, on: Boolean, days: @Composable () -> Unit, rule: @Composable () -> Unit)
     fun idleNoCounterpart(acc: Boolean): String
     fun autoTapped(from: String): String
+    /** under a history entry an extension gave (a to-do task's own momentum) */
+    fun viaExtension(name: String): String
     // update required
     val updateTag: String
     val updateTitle: String
@@ -894,6 +896,15 @@ interface Strings {
     val extensionOn: String
     val extensionOff: String
     val extensionTabsTitle: String
+    /** an extension may give momentum of its own (manifest "momentum": a to-do task's value) */
+    val extensionPermMomentum: String
+    /** the catalog's tiles (2 per row, like apps): not downloaded yet, and the small columns at their bottom */
+    val extensionNew: String
+    val extensionTabsShort: String
+    val extensionSize: String
+    val extensionVersion: String
+    /** an extension's details: its own settings screen (manifest "settings") */
+    val extensionSettings: String
     // content reports (report someone's post / comment / story / message / profile / group to the team)
     val reportAction: String
     fun reportTitleFor(kind: String): String
@@ -1475,6 +1486,7 @@ object De : Strings {
     override fun idleNoCounterpart(acc: Boolean) =
         if (acc) "Lege einen Bremser an, um ihn hier automatisch tippen zu lassen." else "Lege einen Beschleuniger an, um ihn hier automatisch tippen zu lassen."
     override fun autoTapped(from: String) = "automatisch – „$from“ nicht getippt"
+    override fun viaExtension(name: String) = "durch $name"
     override val updateTag = "Neue Version"
     override val updateTitle = "Zeit für ein Update"
     override val updateText = "Es gibt eine neue Version von Momentum. Lade sie auf der Webseite herunter und installiere sie – danach geht es genau dort weiter, wo du warst."
@@ -1885,6 +1897,12 @@ object De : Strings {
     override val extensionGet = "Laden"
     override val extensionOn = "An"
     override val extensionOff = "Aus"
+    override val extensionPermMomentum = "Darf dir Momentum geben – wie ein Beschleuniger, aufs Tageslimit angerechnet"
+    override val extensionNew = "Neu"
+    override val extensionTabsShort = "Tabs"
+    override val extensionSize = "Größe"
+    override val extensionVersion = "Version"
+    override val extensionSettings = "Einstellungen"
     override val extensionTabsTitle = "Ihre Tabs"
     override val reportAction = "Melden"
     override fun reportTitleFor(kind: String) = when (kind) {
@@ -2481,6 +2499,7 @@ object En : Strings {
     override fun idleNoCounterpart(acc: Boolean) =
         if (acc) "Create a decelerator to have it tapped here automatically." else "Create an accelerator to have it tapped here automatically."
     override fun autoTapped(from: String) = "automatic – “$from” not tapped"
+    override fun viaExtension(name: String) = "via $name"
     override val updateTag = "New version"
     override val updateTitle = "Time to update"
     override val updateText = "There's a new version of Momentum. Download it on the website and install it – you'll continue right where you left off."
@@ -2891,6 +2910,12 @@ object En : Strings {
     override val extensionGet = "Get"
     override val extensionOn = "On"
     override val extensionOff = "Off"
+    override val extensionPermMomentum = "May give you momentum – like an accelerator, counted against the daily limit"
+    override val extensionNew = "New"
+    override val extensionTabsShort = "Tabs"
+    override val extensionSize = "Size"
+    override val extensionVersion = "Version"
+    override val extensionSettings = "Settings"
     override val extensionTabsTitle = "Its tabs"
     override val reportAction = "Report"
     override fun reportTitleFor(kind: String) = when (kind) {

@@ -1,7 +1,9 @@
 // Extensions (server/extensions.py): downloaded and switched on in the settings, their tabs placed by hand (settings ->
 // tabs), their page in a sandboxed iframe that talks through the bridge (server/shipped_extensions/sdk.js) - the
 // to-do list: one-off and recurring tasks that tap the player's rules (permission "rules"), a done tab that takes them
-// back. The catalog: a card per extension with its cover, its details in a sheet.
+// back, a task's own momentum (permission "momentum": "via To-do" in the history). The catalog: a grid of tiles (2 per
+// row, like apps), a tap opens the extension's screen - download, on / off, its settings screen (the page as tab
+// "settings"), remove.
 // Off for players from 2026-11-29 to 2026-12-19: the settings said "coming soon" (still the case with the switch off);
 // the test server's default is off, these specs switch it on (/api/test/extensions) for as long as they run.
 import { type APIRequestContext, expect, type Page, test } from "@playwright/test"
@@ -35,7 +37,7 @@ test("switched off: settings -> extensions says coming soon, no extension tabs a
   const soon = page.locator(".extensions-soon")
   await expect(soon).toContainText("Kommt bald")
   await expect(soon).toContainText("Extensions kommen bald.")
-  await expect(page.locator(".extension-card")).toHaveCount(0)
+  await expect(page.locator(".ext-tile")).toHaveCount(0)
   await page.screenshot({ path: test.info().outputPath("extensions-soon.png") })
 })
 
@@ -43,7 +45,7 @@ test.describe("switched on (the system, for when it's back)", () => {
   test.beforeEach(({ request }) => extensions(request, true))
   test.afterEach(({ request }) => extensions(request, false))
 
-test("the catalog's cards and the to-do list: one-off and recurring tasks with icons tap their rules once done, the done tab takes them back", async ({ page, request }) => {
+test("the catalog's tiles and the to-do list: one-off and recurring tasks with icons bring their momentum and tap their rules once done, the done tab takes them back", async ({ page, request }) => {
   test.setTimeout(150_000)                         // a long walk: ~20 s alone, much more while the whole suite runs
   const errors: string[] = []
   // the test's own start script (openApp: localStorage) runs in the sandboxed frame too and is refused there -
@@ -57,28 +59,40 @@ test("the catalog's cards and the to-do list: one-off and recurring tasks with i
   await page.locator("button[aria-label=settings]").click()
   await page.locator("[data-page=extensions]").click()
 
-  // the card: like a rule card, its cover behind it (a pixel picture, really drawn), download right on it
-  const card = page.locator(".extension-card[data-ext=todo]")
+  // the grid: square tiles, two per row like apps, each on its own pixel scene (its tile, really drawn)
+  const card = page.locator(".ext-tile[data-ext=todo]")
   await expect(card).toContainText("To-do")
-  await expect(card).toContainText("Von Momentum · 2 Tabs")
-  await expect(page.locator(".extension-card[data-ext=journal], .extension-card[data-ext=daylist]")).toHaveCount(0)          // retired
+  await expect(card.locator(".ext-state")).toHaveText("Neu")
+  await expect(card).toContainText("1.1.0")
+  await expect(page.locator(".ext-tile[data-ext=journal], .ext-tile[data-ext=daylist]")).toHaveCount(0)          // retired
   const cover = card.locator("img.extension-cover")
-  await expect.poll(() => cover.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBe(200)
+  await expect.poll(() => cover.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBe(64)
   const box = (await card.boundingBox())!
-  expect(Math.round(box.height)).toBe(128)
+  expect(Math.round(box.height)).toBe(Math.round(box.width))                          // square
+  expect(box.width).toBeLessThan((await page.locator(".ext-grid").boundingBox())!.width / 2)       // two in a row
   const img = (await cover.boundingBox())!
-  expect(Math.round(img.width)).toBe(Math.round(box.width))                           // fills the card
+  expect(Math.round(img.width)).toBe(Math.round(box.width))                           // fills the tile
   await page.screenshot({ path: test.info().outputPath("catalog.png") })
-  await card.getByRole("button", { name: "Herunterladen" }).click()
-  await expect(card.getByRole("switch")).toHaveAttribute("aria-checked", "true")
-  await expect(card.locator(".ext-state")).toHaveText("An")
-  // its details: what it does and may do, its tabs - they wait to be placed: straight to settings -> tabs
+  // its screen: what it does and may do, its tabs; downloaded there - its tabs wait to be placed: straight to settings -> tabs
   await card.click()
   const details = page.locator(".extension-details[data-ext=todo]")
-  await expect(details.locator(".ext-permission")).toContainText("Darf deine antippbaren Regeln sehen und für dich antippen")
+  await expect(page.locator(".topbar", { hasText: "To-do" }).locator("button[aria-label=back]")).toBeVisible()
+  await expect(details.locator(".ext-permission")).toHaveCount(2)
+  await expect(details.locator(".ext-permission").first()).toContainText("Darf deine antippbaren Regeln sehen und für dich antippen")
+  await expect(details.locator(".ext-permission").last()).toContainText("Darf dir Momentum geben")
   await expect(details).toContainText("Erledigt")
+  await expect(details.locator(".ext-settings")).toHaveCount(0)                       // not downloaded: no settings yet
+  await details.getByRole("button", { name: "Herunterladen" }).click()
+  await expect(details.getByRole("switch")).toHaveAttribute("aria-checked", "true")
   await expect(details.locator(".tabs-waiting")).toContainText("Einstellungen → Tabs")
-  await page.screenshot({ path: test.info().outputPath("catalog-details.png") })
+  // its settings screen: its page once more, told it's the tab "settings" - new tasks bring 30 by themselves
+  const settings = page.frameLocator("[data-ext-frame='todo:settings']")
+  await expect(settings.locator("#defMomentum")).toBeVisible()
+  await settings.locator("#defMomentum").fill("30")
+  await settings.locator("#saveSettings").click()
+  await expect(page.locator(".toast")).toContainText("Gespeichert")
+  expect((await api(request, ann.token, "GET", "/extensions/todo/data/settings/main")).doc.value).toEqual({ momentum: 30, upcoming: true })
+  await page.screenshot({ path: test.info().outputPath("catalog-details.png"), fullPage: true })
   await details.getByRole("button", { name: "Tabs anordnen" }).click()
   await page.locator(".tabs-hidden [data-tab='ext:todo:list'] button").click()        // no groups: into the bar
   await page.getByRole("button", { name: "Speichern" }).click()
@@ -119,6 +133,9 @@ test("the catalog's cards and the to-do list: one-off and recurring tasks with i
   await list.locator(`.pick[data-rule='${acc.id}']`).click()
   await list.locator(`.link[data-rule='${acc.id}'] .plus`).click()                      // two taps of it
   await expect(list.locator(`.link[data-rule='${acc.id}']`)).toContainText("×2")
+  // its own momentum: the settings' 30 to start with, 50 typed
+  await expect(list.locator("#momentum")).toHaveValue("30")
+  await list.locator("#momentum").fill("50")
   await expect(list.locator("#brings")).toContainText("Bringt +")
   await page.screenshot({ path: test.info().outputPath("todo-task.png") })
   await list.locator("#saveTask").click()
@@ -147,6 +164,7 @@ test("the catalog's cards and the to-do list: one-off and recurring tasks with i
   await list.locator("#new").click()
   await expect(list.locator("[data-kind=once]")).toHaveClass(/on/)
   await list.locator("#name").fill("Einkaufen")
+  await list.locator("#momentum").fill("0")                                               // brings nothing
   await list.locator("#saveTask").click()
   await expect(list.locator("#open .task")).toHaveCount(2)
   await expect(list.locator("#later .card")).toHaveCount(1)
@@ -175,8 +193,11 @@ test("the catalog's cards and the to-do list: one-off and recurring tasks with i
   await row.locator(".tap").click()
   await expect(page.locator(".toast")).toContainText("Erledigt: Beten")
   await expect(list.locator("#doneList .done-row", { hasText: "Beten" })).toBeVisible()
-  const taps = (await api(request, ann.token, "GET", "/events?limit=10")).events.filter((e: any) => e.label === acc.name)
-  expect(taps).toHaveLength(2)
+  const events = (await api(request, ann.token, "GET", "/events?limit=10")).events
+  expect(events.filter((e: any) => e.label === acc.name)).toHaveLength(2)
+  // its own momentum: an accelerator's tap without a rule, named after the task, from To-do
+  const own = events.filter((e: any) => e.label === "Beten")
+  expect(own.map((e: any) => [e.delta, e.icon, e.via])).toEqual([[50, "star", { de: "To-do", en: "To-do" }]])
   expect((await api(request, ann.token, "GET", "/state")).state.momentum).toBeGreaterThan(before)
   await list.locator("#open .task", { hasText: "Einkaufen" }).locator(".tap").click()
   await expect(page.locator(".toast")).toContainText("Erledigt: Einkaufen")
@@ -194,7 +215,7 @@ test("the catalog's cards and the to-do list: one-off and recurring tasks with i
   await done.locator(".done-row", { hasText: "Beten" }).locator(".tap").click()
   await expect(page.locator(".toast")).toContainText("Zurück in der Liste: Beten")
   await expect(done.locator(".done-row")).toHaveCount(1)
-  expect((await api(request, ann.token, "GET", "/events?limit=10")).events.filter((e: any) => e.label === acc.name)).toHaveLength(0)
+  expect((await api(request, ann.token, "GET", "/events?limit=10")).events.filter((e: any) => e.label === acc.name || e.label === "Beten")).toHaveLength(0)
   expect((await api(request, ann.token, "GET", "/state")).state.momentum).toBe(before)
   await tab(page, "ext:todo:list").click()
   await expect(list.locator("#open .task", { hasText: "Beten" }).locator(".pips i.on")).toHaveCount(2)
@@ -202,6 +223,8 @@ test("the catalog's cards and the to-do list: one-off and recurring tasks with i
   expect(tasks).toHaveLength(3)
   expect(tasks.find((d: any) => d.value.name === "Beten").value.icon).toBe("star")
   expect(tasks.find((d: any) => d.value.name === "Beten").value.repeat).toEqual({ type: "days", every: 1 })
+  expect(tasks.find((d: any) => d.value.name === "Beten").value.momentum).toBe(50)
+  expect(tasks.find((d: any) => d.value.name === "Einkaufen").value.momentum).toBeUndefined()
   expect(tasks.find((d: any) => d.value.name === "Wäsche").value.icon).toBe(emoji)
   expect(tasks.find((d: any) => d.value.name === "Einkaufen").value.icon).toBeUndefined()
   expect(tasks.find((d: any) => d.value.name === "Einkaufen").value.done).toMatch(/^\d{4}-\d\d-\d\d$/)
@@ -216,18 +239,28 @@ test("the catalog's cards and the to-do list: one-off and recurring tasks with i
   })
   expect(peek).toEqual({ storage: "blocked", net: "blocked", origin: "null" })
 
-  // removed (in its details): its tabs and its data go
+  // the profile's history: Beten done again, its momentum "via To-do"
+  await row.locator(".tap").click()
+  await expect(page.locator(".toast")).toContainText("Erledigt: Beten")
   await tab(page, "profile").click()
+  await page.locator("button[aria-label=history]").click()
+  const entry = page.locator(".my-history .history-entry", { hasText: "Beten" })
+  await expect(entry).toContainText("durch To-do")
+  await expect(entry).toContainText("+50")
+
+  // removed (on its screen): its tabs and its data go
   await page.locator("button[aria-label=settings]").click()
   await page.locator("[data-page=extensions]").click()
+  await expect(card.locator(".ext-state")).toHaveText("An")
   await card.click()
   await details.getByRole("button", { name: "Entfernen" }).click()
   await details.getByRole("button", { name: /Sicher/ }).click()
   await expect(details.getByRole("button", { name: "Herunterladen" })).toBeVisible()
-  await expect(card.getByRole("button", { name: "Herunterladen" })).toBeAttached()
+  await expect(details.locator(".ext-settings")).toHaveCount(0)
   expect((await api(request, ann.token, "GET", "/state")).state.extensions).toEqual([])
-  await page.locator(".sheet-scrim").last().click({ position: { x: 30, y: 30 } })
-  await page.locator(".topbar button[aria-label=back]").click()
+  await page.locator(".topbar", { hasText: "To-do" }).locator("button[aria-label=back]").click()
+  await expect(card.locator(".ext-state")).toHaveText("Neu")
+  await page.locator(".topbar", { hasText: "Extensions" }).locator("button[aria-label=back]").click()
   await page.locator("button[aria-label=back]").first().click()
   await expect(tab(page, "ext:todo:list")).toHaveCount(0)
   expect((await api(request, ann.token, "GET", "/state")).state.settings.tabs.some((t: any) => String(t.tab).startsWith("ext:"))).toBe(false)

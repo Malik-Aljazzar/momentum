@@ -45,6 +45,8 @@ export type Route =
   | { r: "e2eRecovery" }
   | { r: "e2eUnlock" }
   | { r: "confirmEmail" }
+  /** an extension's screen: details, download / on-off / remove, its settings (screens/Extensions.tsx) */
+  | { r: "extension"; id: string }
 
 export const tab = signal<Tab>("profile")
 /** the tab each group shows (its first one until another is picked) */

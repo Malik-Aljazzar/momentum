@@ -172,6 +172,8 @@ class Event(Base):
     free_delta: Mapped[float | None] = mapped_column(Float, nullable=True)       # change of the free score
     auto_from_rule_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # automatic tap: this rule was idle
     challenge_id: Mapped[int | None] = mapped_column(ForeignKey("challenges.id"), nullable=True, index=True)
+    # momentum an extension gave (its id; kind "acc" without a rule - service.gain, e.g. a to-do task's own value)
+    ext_id: Mapped[str | None] = mapped_column(String(40), nullable=True)
 
 
 class Follow(Base):

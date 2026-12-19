@@ -10,6 +10,7 @@ function fake(answers: Record<string, unknown> = {}, permissions: string[] = [])
   const undone: number[] = []
   const asked: (string | null)[] = []
   const holds: boolean[] = []
+  const gains: [number, string, string | null][] = []
   const deps: BridgeDeps = {
     call: async (method, path, body) => {
       calls.push([method, path, body])
@@ -27,11 +28,16 @@ function fake(answers: Record<string, unknown> = {}, permissions: string[] = [])
       return { event: 500 + rule, delta: 40, capped: false }
     },
     undo: async (event) => { undone.push(event) },
+    gain: async (amount, label, icon) => {
+      if (amount > 1000) throw new ApiError("Tageslimit erreicht", 409)
+      gains.push([amount, label, icon])
+      return { event: 900, delta: amount, capped: false }
+    },
     // the sheet: "star" picked when it showed "ball", closed without a pick otherwise
     pickIcon: async (current) => { asked.push(current); return current === "ball" ? "star" : null },
     lockSwipe: (locked) => { holds.push(locked) },
   }
-  return { deps, calls, toasts, taps, undone, asked, holds }
+  return { deps, calls, toasts, taps, undone, asked, holds, gains }
 }
 
 const ask = (method: string, params: Record<string, unknown> = {}, id = 7) => ({ momentum: 1 as const, id, method, params })
@@ -99,6 +105,25 @@ describe("the extension bridge (server/shipped_extensions/sdk.js <-> the app)", 
     expect((await answer("daylist", ask("rules.tap", { rule: "x" }), deps)).error?.status).toBe(400)
     expect((await answer("daylist", ask("rules.undo", { event: 503 }), deps)).result).toBe(true)
     expect(undone).toEqual([503])
+  })
+
+  it("momentum of its own only with the permission momentum: give, take back", async () => {
+    const without = fake({}, ["rules"])
+    expect((await answer("todo", ask("gain.add", { amount: 50, label: "Küche" }), without.deps)).error)
+      .toEqual({ message: "permission momentum missing", status: 403 })
+    expect((await answer("todo", ask("gain.undo", { event: 900 }), without.deps)).error?.status).toBe(403)
+    const { deps, gains, undone } = fake({}, ["momentum"])
+    expect((await answer("todo", ask("gain.add", { amount: 50, label: "Küche", icon: "broom" }), deps)).result)
+      .toEqual({ event: 900, delta: 50, capped: false })
+    await answer("todo", ask("gain.add", { amount: 5, icon: 3 }), deps)
+    expect(gains).toEqual([[50, "Küche", "broom"], [5, "", null]])
+    for (const amount of [0, -3, "50", null]) {
+      expect((await answer("todo", ask("gain.add", { amount }), deps)).error?.status).toBe(400)
+    }
+    expect((await answer("todo", ask("gain.add", { amount: 5000 }), deps)).error).toEqual({ message: "Tageslimit erreicht", status: 409 })
+    expect((await answer("todo", ask("gain.undo", { event: 900 }), deps)).result).toBe(true)
+    expect((await answer("todo", ask("gain.undo", { event: "x" }), deps)).error?.status).toBe(400)
+    expect(undone).toEqual([900])
   })
 
   it("opens the rules' icon picker for the page: the pick, or null when closed (no permission needed)", async () => {

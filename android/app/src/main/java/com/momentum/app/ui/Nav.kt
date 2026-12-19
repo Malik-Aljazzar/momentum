@@ -61,6 +61,8 @@ sealed interface Route {
     data object E2ERecovery : Route
     data object E2EUnlock : Route
     data object ConfirmEmail : Route
+    /** an extension's screen: details, download / on-off / remove, its settings (ui/Extensions.kt) */
+    data class Extension(val id: String) : Route
 }
 
 class Nav(val push: (Route) -> Unit, val pop: () -> Unit, val replace: (Route) -> Unit)

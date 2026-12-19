@@ -622,7 +622,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         return com.momentum.app.data.BridgeTap(res.eventId ?: 0, res.delta ?: 0.0, res.capped)
     }
 
-    /** An extension takes back a tap it made (bridge rules.undo). Throws [ApiException]. */
+    /** Momentum an extension gives (bridge gain.add, permission "momentum"; server service.gain) - like [extensionTap]. */
+    suspend fun extensionGain(extId: String, amount: Double, label: String, icon: String?): com.momentum.app.data.BridgeTap {
+        val body = buildJsonObject {
+            put("amount", amount); put("label", label); icon?.let { put("icon", it) }; put("op_id", UUID.randomUUID().toString())
+        }
+        val res = api.call<StateResponse>("POST", "/extensions/${com.momentum.app.data.ExtensionBridge.uriComponent(extId)}/gain", body)
+        putState(res.state)
+        if (res.milestone) milestone = true
+        if (res.hyperspace) hyperspace = true
+        if (res.capped && res.state.settings.dailyLimit) cappedToast(res.delta ?: 0.0)
+        return com.momentum.app.data.BridgeTap(res.eventId ?: 0, res.delta ?: 0.0, res.capped)
+    }
+
+    /** An extension takes back a tap / gain it made (bridge rules.undo / gain.undo). Throws [ApiException]. */
     suspend fun extensionUndo(eventId: Int) {
         putState(api.call<StateResponse>("POST", "/events/$eventId/undo").state)
     }

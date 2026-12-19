@@ -401,7 +401,21 @@ export async function extensionTap(ruleId: number): Promise<{ event: number | nu
   return { event: res.event_id ?? null, delta: res.delta ?? 0, capped: !!res.capped }
 }
 
-/** An extension's tap taken back (bridge rules.undo). */
+/** Momentum an extension gives (bridge gain.add, permission "momentum"; server service.gain): like extensionTap. */
+export async function extensionGain(extId: string, amount: number, label: string, icon: string | null):
+  Promise<{ event: number | null; delta: number; capped: boolean }> {
+  const res = await api.call<StateResponse & { event_id?: number }>("POST", `/extensions/${encodeURIComponent(extId)}/gain`,
+    { amount, label, icon, op_id: uuid() })
+  batch(() => {
+    putState(res.state)
+    if (res.milestone) milestone.value = true
+    if (res.hyperspace) hyperspace.value = true
+  })
+  if (res.capped && res.state.settings.daily_limit !== false) cappedToast(res.delta ?? 0)
+  return { event: res.event_id ?? null, delta: res.delta ?? 0, capped: !!res.capped }
+}
+
+/** An extension's tap / gain taken back (bridge rules.undo / gain.undo). */
 export async function extensionUndo(eventId: number) {
   putState((await api.call<StateResponse>("POST", `/events/${eventId}/undo`)).state)
 }

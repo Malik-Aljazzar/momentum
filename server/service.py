@@ -336,6 +336,29 @@ async def trigger(s, user, rule, at=None, auto_from=None):
                 hyperspace=not was_unlocked and hyperspace_unlocked(user))
 
 
+async def gain(s, user, amount, label, icon, ext_id, at=None):
+    """Momentum an extension gives the player (permission "momentum": a to-do task's own value) - like a constant
+    accelerator's tap: kind "acc" without a rule, so the daily limit, the decay's day gains, the limit's average and the
+    history's undo count it as one; `ext_id` says where it came from (the history: "via To-do").
+    Returns (trigger()'s dict, the event); a used-up limit raises LimitReached."""
+    at = clamp_time(at)
+    full = m.applied("acc", amount)
+    amount, capped = full, False
+    if ranked(user):
+        left = m.applied("dec", await limits.remaining(s, user.id, limits.server_day(at)))
+        if left <= 0:
+            raise limits.LimitReached()
+        if amount > left:
+            amount, capped = left, True
+    step = user.settings.milestone_step
+    old_idx = m.vehicle_index(score(user), step, len(VEHICLES))
+    was_unlocked = hyperspace_unlocked(user)
+    actual, event = _apply(s, user, amount, "acc", label[:60], icon[:32], at=at, free=full, ext_id=ext_id)
+    milestone = await record_milestone(s, user, old_idx, m.vehicle_index(score(user), step, len(VEHICLES)), at)
+    return dict(delta=actual if ranked(user) else event.free_delta, free_delta=event.free_delta, milestone=milestone,
+                capped=capped, hyperspace=not was_unlocked and hyperspace_unlocked(user)), event
+
+
 async def best_vehicle(s, user):
     """The highest vehicle the player ever reached: its milestone stays in the history (an undo or a lowered momentum
     takes milestones that are no longer reached out again)."""
@@ -663,24 +686,36 @@ async def state(s, user):
         decay=await decay_state(s, user, dd, today_gain, would_streak),
         rules=rules,
         limit=await limits.status(s, user.id),
-        events=events_rows(user, events, names),
+        events=events_rows(user, events, names, await ext_names(s, events)),
         # downloaded extensions (server/extensions.py): the apps add the tabs of the switched-on ones
         extensions=await installed_extensions(s, user.id),
     )
 
 
-def events_rows(user, events, names):
-    """History entries as the apps show them (the state's latest, GET /api/events for older ones)."""
+def events_rows(user, events, names, exts=None):
+    """History entries as the apps show them (the state's latest, GET /api/events for older ones). `via`: the name
+    ({de, en}) of the extension that gave it (service.gain) - "via To-do" under the entry."""
+    exts = exts or {}
     return [dict(id=e.id, kind=e.kind, label=e.label, icon=e.icon,
                  delta=e.delta if ranked(user) or e.free_delta is None else e.free_delta,
                  undoable=e.kind in ("acc", "dec"),
                  auto_from=names.get(e.auto_from_rule_id) if e.auto_from_rule_id else None,
+                 **({"via": exts.get(e.ext_id) or {"de": e.ext_id, "en": e.ext_id}} if e.ext_id else {}),
                  at=e.created_at.replace(tzinfo=timezone.utc).isoformat())
             for e in events]
 
 
+async def ext_names(s, events):
+    """The names ({de, en}) of the extensions that gave some of these events."""
+    ids = {e.ext_id for e in events if e.ext_id}
+    if not ids:
+        return {}
+    from .extensions import Extension, manifest_of
+    return {e.id: manifest_of(e)["name"] for e in await s.scalars(select(Extension).where(Extension.id.in_(ids)))}
+
+
 async def events_json(s, user, events):
-    """events_rows with the names of the rules that tapped automatically."""
+    """events_rows with the names of the rules that tapped automatically and of the extensions that gave momentum."""
     ids = {e.auto_from_rule_id for e in events if e.auto_from_rule_id}
     names = {r.id: r.name for r in await s.scalars(select(Rule).where(Rule.id.in_(ids)))} if ids else {}
-    return events_rows(user, events, names)
+    return events_rows(user, events, names, await ext_names(s, events))

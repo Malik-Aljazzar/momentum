@@ -330,6 +330,7 @@ private fun RouteScreen(vm: AppViewModel, state: com.momentum.app.data.AppState,
         Route.ConfirmEmail -> ConfirmEmailScreen(vm, opened = true)
         // the menu under its fixed banner, or one of its pages
         is Route.Settings -> SettingsRoute(vm, state, route.page)
+        is Route.Extension -> ExtensionScreen(vm, route.id)
     }
 }
 
