@@ -439,6 +439,7 @@ async def publish_now(s, app, post, resumed=False):
             # a platform's refusal in its own words (report #80); anything else with its type
             said = str(e) if isinstance(e, ChannelError) else f"{type(e).__name__}: {e}"
             await ctx.save(ch.name, {**ctx.state(ch.name), "error": said[:500]})
+    online = [p for p in post.platforms.split(",") if p and _entry_done(ctx.state(p))]
     if ok:
         later = [p for p in post.platforms.split(",") if p and not _entry_done(ctx.state(p))]
         for p in later:                               # a platform without a channel (or for photos): by hand
@@ -447,6 +448,12 @@ async def publish_now(s, app, post, resumed=False):
         post.status = "manual" if later else "posted"
         if not later:
             post.posted_at = utcnow()
+    elif online:
+        # online on one platform at least (owner 2026-12-20: TikTok refused, Instagram took it): posted - its numbers
+        # are collected; the other platform's error stays in the result (publish_error)
+        post.result = json.dumps(ctx.result)
+        post.status = "posted"
+        post.posted_at = post.posted_at or utcnow()
     else:
         post.result = json.dumps(ctx.result)
         post.status = "failed"
@@ -595,8 +602,9 @@ def post_usage(revs):
 
 
 def publish_error(post):
-    """What the platforms said when publishing failed (a failed post with a revision), "platform: error" lines."""
-    if post.status != "failed" or not post.revision:
+    """What the platforms said when publishing failed (a failed post with a revision, or a posted one that one platform
+    refused), "platform: error" lines."""
+    if post.status not in ("failed", "posted") or not post.revision:
         return ""
     return "; ".join(f"{k}: {v['error']}" for k, v in _result(post).items() if isinstance(v, dict) and v.get("error"))[:600]
 

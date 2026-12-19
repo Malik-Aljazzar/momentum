@@ -265,9 +265,9 @@ def test_revisions_keep_the_old_ones_and_approve_now_publishes(tmp_path, monkeyp
                                                            "tiktok": {"id": f"tiktok-{ids[0]}"}}
         assert ig.sent == [(ids[0], 2, 2)]
 
-        # one platform failing: failed, approving again tries again
+        # every platform failing: failed, approving again tries again
         await deliver(c, await next_job(c))
-        app.promo_channels = {"instagram": Fake("instagram"), "tiktok": Fake("tiktok", fail=True)}
+        app.promo_channels = {"instagram": Fake("instagram", fail=True), "tiktok": Fake("tiktok", fail=True)}
         await boss.req("post", f"/api/admin/promo/{ids[1]}/approve", json={"now": True})
         await promo.settle(app)
         p = (await boss.req("get", f"/api/admin/promo/{ids[1]}"))["post"]
@@ -288,6 +288,18 @@ def test_revisions_keep_the_old_ones_and_approve_now_publishes(tmp_path, monkeyp
         p = (await boss.req("post", f"/api/admin/promo/{ids[2]}/skip"))["post"]
         assert p["status"] == "skipped" and p["working"] is None
         await boss.req("post", f"/api/admin/promo/{ids[2]}/approve", json={}, status=409)
+
+        # one platform refusing (TikTok blocked), the other taking it: online - posted, the refusal still told
+        job = await next_job(c)
+        await deliver(c, job)
+        pid = job["post"]["id"]
+        app.promo_channels = {"instagram": Fake("instagram"), "tiktok": Fake("tiktok", fail=True)}
+        await boss.req("post", f"/api/admin/promo/{pid}/approve", json={"now": True})
+        await promo.settle(app)
+        p = (await boss.req("get", f"/api/admin/promo/{pid}"))["post"]
+        assert p["status"] == "posted" and p["result"]["instagram"] == {"id": f"instagram-{pid}"}
+        assert p["publish_error"] == "tiktok: RuntimeError: token expired" and p["posted_at"]
+        assert pid in [x["id"] for x in (await boss.req("get", "/api/admin/promo?group=posted"))["posts"]]
 
     run(tmp_path, scenario)
 

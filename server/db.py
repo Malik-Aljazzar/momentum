@@ -791,6 +791,18 @@ def _migrate_data(conn):
         conn.exec_driver_sql("UPDATE daily_caps SET cap = ?, bias = ? WHERE day >= ? AND cap < ?",
                              (MIN_RATE, MIN_RATE, server_day().isoformat(), MIN_RATE))
         conn.exec_driver_sql("INSERT INTO config (key, value) VALUES ('min_rate_1000', '1')")
+    # a promo post online on one platform at least is posted, not failed (2026-12-20: TikTok refused, Instagram took it)
+    if not conn.exec_driver_sql("SELECT 1 FROM config WHERE key = 'promo_partly_posted'").first():
+        import json
+        for pid, result in conn.exec_driver_sql("SELECT id, result FROM promo_posts WHERE status = 'failed'").all():
+            try:
+                res = json.loads(result or "{}")
+            except ValueError:
+                continue
+            if isinstance(res, dict) and any(isinstance(v, dict) and v.get("id") and not v.get("error") for v in res.values()):
+                conn.exec_driver_sql("UPDATE promo_posts SET status = 'posted', posted_at = COALESCE(posted_at, slot_at) "
+                                     "WHERE id = ?", (pid,))
+        conn.exec_driver_sql("INSERT INTO config (key, value) VALUES ('promo_partly_posted', '1')")
     # the time zone follows the phone (2026-12-14): who picked another zone than the default keeps theirs
     if not conn.exec_driver_sql("SELECT 1 FROM config WHERE key = 'timezone_auto'").first():
         conn.exec_driver_sql("UPDATE settings SET timezone_auto = 0 WHERE timezone != 'Europe/Berlin'")
