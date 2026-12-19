@@ -2,6 +2,7 @@
 // will - same as AppViewModel.kt (applyLocal, applyTap, vehicleFor) and DailyLimit (Models.kt).
 import { applied, catalyst, nextValue } from "./format"
 import type { AppState, DailyLimit, Event, Rule, VehicleInfo } from "./model"
+import { deviceZone } from "./api"
 
 /** The vehicle for a momentum, on the server's milestone ladder (sent with the state). */
 export function vehicleFor(momentum: number, current: VehicleInfo): VehicleInfo {
@@ -41,7 +42,7 @@ export function currentDay(st: AppState): AppState {
 }
 
 export const RULE_PATH = /^\/rules\/(-?\d+)$/
-export const OFFLINE_SETTINGS = new Set(["timezone", "haptics", "show_history"])
+export const OFFLINE_SETTINGS = new Set(["timezone", "timezone_auto", "haptics", "show_history"])
 
 export function offlineCapable(method: string, path: string): boolean {
   return (method === "POST" && path === "/rules") ||
@@ -105,7 +106,9 @@ export function applyLocal(st: AppState, method: string, path: string, b: Body, 
   if (path === "/settings" && b) {
     return {
       ...st, settings: {
-        ...st.settings, timezone: str(b, "timezone") ?? st.settings.timezone,
+        // picked by hand: no longer automatic; automatic again: the device's zone (the server does the same)
+        ...st.settings, timezone: str(b, "timezone") ?? (bool(b, "timezone_auto") === true ? deviceZone() || null : null) ?? st.settings.timezone,
+        timezone_auto: bool(b, "timezone_auto") ?? (str(b, "timezone") != null ? false : st.settings.timezone_auto),
         haptics: bool(b, "haptics") ?? st.settings.haptics, show_history: bool(b, "show_history") ?? st.settings.show_history,
         // my tabs (settings -> tabs): null = the default
         tabs: "tabs" in b ? (b.tabs as AppState["settings"]["tabs"]) : st.settings.tabs,

@@ -14,6 +14,7 @@ import { DecayEditor, RuleEditor } from "./Editors"
 import { GroupPicker, RuleDetailSheet, SelectionAction, SelectionBar, SharePicker } from "./shared"
 import { DecayDetailSheet, type DecayRef } from "./Decays"
 import { useCountUp } from "./Me"
+import { limitReset } from "../chattime"
 import {
   easeOut, FILL_MS, FILL_MS_REDUCED, FULL_BUZZ, fullSegments, HEAD_COLOR, headSegment, LIMIT_SEGMENTS, limitFraction, type LimitKick,
   reducedMotion, segmentFills, TICK_BUZZ,
@@ -147,6 +148,7 @@ export function RulesScreen({ st }: { st: AppState }) {
       {st.limit.next_cap != null && <span class="t-body limit-forecast" style={{ color: "var(--cyan)" }}>
         {s.limitForecast(fmt(st.limit.today_average ?? 0), st.limit.today_players ?? 0, fmt(st.limit.next_cap))}</span>}
       {st.limit.provisional && <span class="t-body" style={{ color: "var(--yellow)" }}>{s.limitProvisional}</span>}
+      {resetText(st)}
       {(st.challenge_credit ?? 0) >= 1 && <>
         <span class="t-strong" style={{ color: "var(--yellow)" }}>{s.challengeCreditLine(fmt(st.challenge_credit ?? 0))}</span>
         <span class="t-small">{s.challengeCreditHint}</span>
@@ -162,6 +164,16 @@ export function RulesScreen({ st }: { st: AppState }) {
   </div>
 }
 
+/** The limit sheet's line on when it starts over, in the player's time (= limitResetText in ui/ChatTime.kt). */
+function resetText(st: AppState) {
+  const s = S.value
+  const r = limitReset(st.limit.resets_at, st.settings.timezone)
+  if (!r) return null
+  const left = s.hoursMinutes(r.hours, r.minutes)
+  return <span class="t-body">{r.midnight ? s.limitResetMidnight(left) : r.tomorrow ? s.limitResetTomorrowAt(r.time, left)
+    : s.limitResetAt(r.time, left)}</span>
+}
+
 /** The active half of the split banner: title, current momentum and the daily limit. */
 function RulesBanner({ st, acc, onLimitInfo }: { st: AppState; acc: boolean; onLimitInfo: () => void }) {
   const s = S.value
@@ -169,6 +181,7 @@ function RulesBanner({ st, acc, onLimitInfo }: { st: AppState; acc: boolean; onL
   // while it counts after a tap: lime going up, orange going down
   const counting = Math.abs(shown - st.momentum) >= .5 ? (shown < st.momentum ? "var(--lime)" : "var(--orange)") : undefined
   const ranked = st.settings.daily_limit !== false
+  let reset: ReturnType<typeof limitReset> = null      // used up: when the next one comes (0:00 Berlin for everyone)
   return <div class="col" style={{ position: "absolute", left: 0, right: 0, bottom: 0, padding: 18 }}>
     <div class="row">
       <Label text={acc ? s.accTag : s.decTag} class="grow" />
@@ -185,7 +198,8 @@ function RulesBanner({ st, acc, onLimitInfo }: { st: AppState; acc: boolean; onL
         {/* the whole sentence stays readable on a small phone: it gets the card's full width and wraps (2 lines,
             3 with "provisional" in German at 360 px); the "?" sits by the bar */}
         <span class="t-body limit-left clamp-3" style={{ color: "var(--muted)", fontSize: 14, lineHeight: "18px" }}>
-          {s.limitLeft(fmt(Math.floor(st.limit.remaining)), fmt(st.limit.cap)) + (st.limit.provisional ? " · " + s.limitProvisionalShort : "")}
+          {s.limitLeft(fmt(Math.floor(st.limit.remaining)), fmt(st.limit.cap)) + (st.limit.provisional ? " · " + s.limitProvisionalShort : "")
+            + (st.limit.remaining < 1 && (reset = limitReset(st.limit.resets_at, st.settings.timezone)) ? " · " + s.limitNewAt(reset.time) : "")}
         </span>
         <div style={{ height: 6 }} />
         <div class="row" style={{ gap: 8 }}>

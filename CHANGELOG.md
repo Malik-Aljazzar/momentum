@@ -6,6 +6,18 @@ points. A version heading is any unique text (the date; a second release on the 
 e.g. `2026-11-02 b`) - only the order in this file matters. Rules: keep the format, every user-facing
 change gets a line, no empty versions.
 
+## 2026-12-20
+
+### DE
+- Zeitzone automatisch: Momentum übernimmt die Zeitzone deines Handys – für den Verfall, deinen Verlauf und die Tage deiner Regeln. In den Einstellungen kannst du weiterhin selbst eine wählen.
+- Tageslimit: Es gilt für alle gleich und startet um Mitternacht deutscher Zeit neu. Die Limit-Info zeigt dir, wann das in deiner Zeit ist; ist das Limit aufgebraucht, steht die Uhrzeit auch direkt beim Balken.
+- Fenster, die von unten aufgehen, reichen nicht mehr bis ganz nach oben: Es bleibt immer ein Stück frei, um sie zu greifen oder wegzutippen.
+
+### EN
+- Automatic time zone: Momentum takes your phone's time zone – for the decay, your history and your rules' days. You can still pick one yourself in the settings.
+- Daily limit: it's the same for everyone and starts over at midnight German time. The limit info shows when that is in your time; once the limit is used up, the time also shows right by the bar.
+- Sheets that open from the bottom no longer reach all the way to the top: some space always stays free to grab them or tap them away.
+
 ## 2026-12-19
 
 ### DE

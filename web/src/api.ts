@@ -7,6 +7,11 @@ export class ApiError extends Error {
   constructor(message: string, readonly status: number, readonly fromServer = true) { super(message) }
 }
 
+/** The device's time zone ("Europe/Berlin"); the server takes it while the player hasn't picked one by hand. */
+export function deviceZone(): string {
+  try { return Intl.DateTimeFormat().resolvedOptions().timeZone || "" } catch { return "" }
+}
+
 export const api = {
   token: null as string | null,
   language: "de",
@@ -15,6 +20,8 @@ export const api = {
 
   headers(extra: Record<string, string> = {}): Record<string, string> {
     const h: Record<string, string> = { "Accept-Language": api.language, ...extra }
+    const tz = deviceZone()
+    if (tz) h["X-Time-Zone"] = tz                  // the player's zone follows the phone (2026-12-14)
     if (api.token) h.Authorization = `Bearer ${api.token}`
     return h
   },

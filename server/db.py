@@ -74,6 +74,8 @@ class Settings(Base):
     __tablename__ = "settings"
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
     timezone: Mapped[str] = mapped_column(String(64), default="Europe/Berlin")
+    # the time zone follows the phone (the apps send X-Time-Zone) until the player picks one by hand (2026-12-14)
+    timezone_auto: Mapped[bool] = mapped_column(Boolean, default=True)
     milestone_step: Mapped[int] = mapped_column(Integer, default=1_000)   # first milestone; they double
     haptics: Mapped[bool] = mapped_column(Boolean, default=True)
     show_history: Mapped[bool] = mapped_column(Boolean, default=True)
@@ -789,6 +791,10 @@ def _migrate_data(conn):
         conn.exec_driver_sql("UPDATE daily_caps SET cap = ?, bias = ? WHERE day >= ? AND cap < ?",
                              (MIN_RATE, MIN_RATE, server_day().isoformat(), MIN_RATE))
         conn.exec_driver_sql("INSERT INTO config (key, value) VALUES ('min_rate_1000', '1')")
+    # the time zone follows the phone (2026-12-14): who picked another zone than the default keeps theirs
+    if not conn.exec_driver_sql("SELECT 1 FROM config WHERE key = 'timezone_auto'").first():
+        conn.exec_driver_sql("UPDATE settings SET timezone_auto = 0 WHERE timezone != 'Europe/Berlin'")
+        conn.exec_driver_sql("INSERT INTO config (key, value) VALUES ('timezone_auto', '1')")
     # milestones double from 1,000 on (were every 50,000)
     if not conn.exec_driver_sql("SELECT 1 FROM config WHERE key = 'milestone_ladder'").first():
         conn.exec_driver_sql("UPDATE settings SET milestone_step = 1000 WHERE milestone_step = 50000")

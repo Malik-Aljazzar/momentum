@@ -100,6 +100,12 @@ docs/SPEC.md   the original (German) product spec
 - Blocks (`db.Block`): either direction hides everything - go through `social.is_blocked` / `block_ids`
   (used by `community.can_view`, `connected`, search, comments, DMs) when adding new social features.
 - Rule times: `reset_days` / `idle_days` are 0..365 in `reset_unit` / `idle_unit` ("d" or "h").
+- Time zones (2026-12-14): `Settings.timezone` follows the phone (the apps send `X-Time-Zone`, `timezone_auto`) until the
+  player picks one by hand; it sets the decay, the rules' days, the history, chat times. Berlin days for everyone: the daily
+  limit (owner's call: it restarts for all at 0:00 Berlin; `limit.resets_at`, shown in the player's time - `limitReset` in
+  `web/src/chattime.ts` = `ui/ChatTime.kt`), "today" rankings, challenges, the report bonus, the post cap, the Nine.
+- Bottom sheets never reach the top edge (report #82): `sheetMaxHeight()` / `SHEET_MAX` in ui/Community.kt = `.sheet`
+  max-height in web/src/ui/theme.css - a new ModalBottomSheet caps its content with it.
 - Tabs are the player's own (since 2026-11-18 d; `server/tablayout.py`, `web/src/tablayout.ts` = `data/TabLayout.kt`,
   Settings -> Tabs = `TabsEditor.tsx` / `ui/TabsEditor.kt`): up to 5 places in the bar, each a tab or a group (page
   `group:<id>`, a tab menu at the top like the profile's: names / icons / both, never cut off - it slides; `TabGroup.tsx`

@@ -408,6 +408,16 @@ def create_app(db_url=None, blobs=None, push_enabled=None, e2e_default=None, goo
                "en": f"Server error – something went wrong in the backend: {detail}"}[lang]
         return jsonify(error=msg, detail=detail), 500
 
+    zones = set(timezones)
+
+    def follow_device_zone(user):
+        """The phone's time zone (the apps send X-Time-Zone) becomes the player's while they haven't picked one by hand
+        (Settings.timezone_auto); it sets their day for the decay, the history, the rules' days. Old apps send none."""
+        tz = request.headers.get("X-Time-Zone", "").strip()
+        st = user.settings
+        if st.timezone_auto and tz in zones and tz != st.timezone:
+            st.timezone = tz
+
     def authed(view):
         """Opens a DB session, resolves the bearer token, catches up daily decay."""
         @functools.wraps(view)
@@ -418,6 +428,7 @@ def create_app(db_url=None, blobs=None, push_enabled=None, e2e_default=None, goo
                 g.s, g.user, g.token = s, user, token
                 confirm_gate(user)
                 await limits.mark_active(s, user.id)      # online today (admin statistics; the limit counts active taps)
+                follow_device_zone(user)                  # before the decay: it counts the player's days
                 await service.catch_up(s, user)
                 await challenges.tick(s)                  # start / finish group challenges
                 await service.apply_credit(s, user)       # challenge rewards, spread over the days
@@ -1110,6 +1121,11 @@ def create_app(db_url=None, blobs=None, push_enabled=None, e2e_default=None, goo
             if data["timezone"] not in timezones:
                 raise ApiError("Zeitzone unbekannt", "Unknown timezone")
             st.timezone = data["timezone"]
+            st.timezone_auto = False                          # picked by hand: the phone doesn't change it any more
+        if "timezone_auto" in data:
+            st.timezone_auto = bool(data["timezone_auto"])
+            if st.timezone_auto:
+                follow_device_zone(user)
         # milestone_step is a per-player server setting (python -m server.admin), not editable in the app
         for key in ("haptics", "show_history", "daily_limit"):
             if key in data:

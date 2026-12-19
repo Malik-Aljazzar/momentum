@@ -72,6 +72,8 @@ data class DailyLimit(
     /** server day the values belong to, and the server's time zone */
     val day: String? = null,
     val tz: String = "Europe/Berlin",
+    /** when it starts over: 0:00 Berlin for everyone (UTC, ISO) - the apps show it in the player's time */
+    @kotlinx.serialization.SerialName("resets_at") val resetsAt: String? = null,
     /** offline after midnight: today's limit isn't known yet, yesterday's is used until the next sync */
     val provisional: Boolean = false,
 ) {
@@ -152,6 +154,8 @@ data class VehicleInfo(
 @Serializable
 data class UserSettings(
     val timezone: String,
+    /** the zone follows the phone (X-Time-Zone) until one is picked by hand */
+    @SerialName("timezone_auto") val timezoneAuto: Boolean = true,
     @SerialName("milestone_step") val milestoneStep: Int,
     val haptics: Boolean,
     @SerialName("show_history") val showHistory: Boolean,

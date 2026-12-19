@@ -25,6 +25,30 @@ fun chatDay(iso: String, tz: String): LocalDate? = instant(iso)?.atZone(zoneOf(t
 fun chatClock(iso: String, tz: String): String =
     instant(iso)?.atZone(zoneOf(tz))?.format(DateTimeFormatter.ofPattern("HH:mm")) ?: ""
 
+/** When the daily limit starts over (0:00 Berlin for everyone, owner's call 2026-12-14) as the player sees it: the time in
+ *  their zone, whether that's tomorrow there, whether it's their own midnight anyway, and hours / minutes left.
+ *  Same as limitReset in web/src/chattime.ts. */
+data class LimitReset(val time: String, val tomorrow: Boolean, val midnight: Boolean, val hours: Int, val minutes: Int)
+
+fun limitReset(resetsAt: String?, tz: String, now: Instant = Instant.now()): LimitReset? {
+    val at = resetsAt?.let(::instant) ?: return null
+    val left = maxOf(0L, (Duration.between(now, at).seconds + 59) / 60)
+    val time = chatClock(resetsAt, tz)
+    val zone = zoneOf(tz)
+    val later = at.atZone(zone).toLocalDate().isAfter(now.atZone(zone).toLocalDate())
+    return LimitReset(time, later && time != "00:00", time == "00:00", (left / 60).toInt(), (left % 60).toInt())
+}
+
+/** The sentence for the limit sheet. */
+fun limitResetText(r: LimitReset, S: Strings): String {
+    val left = S.hoursMinutes(r.hours, r.minutes)
+    return when {
+        r.midnight -> S.limitResetMidnight(left)
+        r.tomorrow -> S.limitResetTomorrowAt(r.time, left)
+        else -> S.limitResetAt(r.time, left)
+    }
+}
+
 /** The minute a message was sent in the time zone. */
 fun chatMinute(iso: String, tz: String): String = "${chatDay(iso, tz)} ${chatClock(iso, tz)}"
 

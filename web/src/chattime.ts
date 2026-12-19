@@ -39,6 +39,20 @@ export function dayLabel(iso: string, tz: string, lang: string, now: Date, today
   return new Intl.DateTimeFormat(locale, { timeZone: tz, day: "numeric", month: "long", ...(sameYear ? {} : { year: "numeric" }) }).format(at)
 }
 
+/** When the daily limit starts over (0:00 Berlin for everyone, owner's call 2026-12-14) as the player sees it: the
+ *  time in their zone, whether that's tomorrow there, whether it's their own midnight anyway, and hours / minutes
+ *  left. Same as limitReset in ui/ChatTime.kt. */
+export function limitReset(resetsAt: string | undefined | null, tz: string, now: Date = new Date()):
+  { time: string; tomorrow: boolean; midnight: boolean; hours: number; minutes: number } | null {
+  if (!resetsAt) return null
+  const at = new Date(resetsAt)
+  if (isNaN(at.getTime())) return null
+  const left = Math.max(0, Math.ceil((at.getTime() - now.getTime()) / 60_000))
+  const time = clock(resetsAt, tz)
+  const later = dayKey(at, tz) > dayKey(now, tz)
+  return { time, tomorrow: later && time !== "00:00", midnight: time === "00:00", hours: Math.floor(left / 60), minutes: left % 60 }
+}
+
 /** Time left until [expiresAt]: whole days and "hh:mm" (null when it's over). */
 export function countdown(expiresAt: string, now: Date): { days: number; hm: string } | null {
   const left = Math.floor((new Date(expiresAt).getTime() - now.getTime()) / 60_000)

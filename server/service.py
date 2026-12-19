@@ -656,7 +656,7 @@ async def state(s, user):
         ranked_momentum=user.momentum,
         free_score=user.free_score or 0.0,
         vehicle=vehicle_info(idx, st.milestone_step, await best_vehicle(s, user)),
-        settings=dict(timezone=st.timezone, milestone_step=st.milestone_step,
+        settings=dict(timezone=st.timezone, timezone_auto=st.timezone_auto, milestone_step=st.milestone_step,
                       haptics=st.haptics, show_history=st.show_history, daily_limit=st.daily_limit,
                       # my tab layout (server/tablayout.py), null = the default; no extension tabs while they're off
                       tabs=(tablayout.loads(st.tabs) if extensions_on() else tablayout.without_extensions(tablayout.loads(st.tabs)))),

@@ -27,6 +27,8 @@ export interface DailyLimit {
   /** the day before's limit (null on the very first day): a day's first start says when it changed (limitnews.ts) */
   prev_cap?: number | null
   day?: string | null; tz?: string
+  /** when it starts over: 0:00 Berlin for everyone (UTC, ISO) - shown in the player's time */
+  resets_at?: string
   provisional?: boolean
 }
 
@@ -58,6 +60,8 @@ export interface VehicleInfo {
 
 export interface UserSettings {
   timezone: string; milestone_step: number; haptics: boolean; show_history: boolean; daily_limit?: boolean
+  /** the zone follows the phone (X-Time-Zone) until one is picked by hand */
+  timezone_auto?: boolean
   /** my tabs (server/tablayout.py, src/tablayout.ts); null = the default */
   tabs?: Layout | null
 }

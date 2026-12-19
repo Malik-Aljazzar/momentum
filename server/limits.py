@@ -156,4 +156,7 @@ async def status(s, user_id):
     return dict(cap=cap.cap, gained=gained, remaining=max(0.0, cap.cap - gained),
                 average=round(cap.average, 1), bias=cap.bias, players=cap.players,
                 today_average=round(today_average, 1), today_players=today_players, next_cap=next_cap,
-                prev_cap=prev_cap, day=day.isoformat(), tz=SERVER_TZ.key)
+                prev_cap=prev_cap, day=day.isoformat(), tz=SERVER_TZ.key,
+                # the limit is the same for everyone and starts over at 0:00 Berlin (owner's call 2026-12-14):
+                # the apps show this moment in the player's own time
+                resets_at=day_bounds(day)[1].isoformat() + "Z")

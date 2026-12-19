@@ -19,6 +19,7 @@ import {
 } from "../ui/components"
 import { cropImage, pickFiles } from "../ui/media"
 import { RELEASES } from "../changelog"
+import { deviceZone } from "../api"
 import { WhatsNewOverlay } from "./Overlays"
 import { ExtensionsPage } from "./Extensions"
 import { TabsEditor } from "./TabsEditor"
@@ -228,11 +229,13 @@ function GameSettings({ st }: { st: AppState }) {
   const s = S.value
   const set = st.settings
   const [timezone, setTimezone] = useState(set.timezone)
+  const [tzAuto, setTzAuto] = useState(set.timezone_auto !== false)
   const [haptics, setHaptics] = useState(set.haptics)
   const [dailyLimit, setDailyLimit] = useState(set.daily_limit !== false)
   const [pickTz, setPickTz] = useState(false)
   const body: Record<string, unknown> = {}
-  if (timezone !== set.timezone) body.timezone = timezone
+  if (tzAuto !== (set.timezone_auto !== false)) body.timezone_auto = tzAuto
+  if (!tzAuto && timezone !== set.timezone) body.timezone = timezone
   if (haptics !== set.haptics) body.haptics = haptics
   if (dailyLimit !== (set.daily_limit !== false)) body.daily_limit = dailyLimit
   const [saving, run] = useSaver(body)
@@ -243,8 +246,11 @@ function GameSettings({ st }: { st: AppState }) {
     </Section>
     <Section title={s.settingsGame}>
       <span class="t-small">{s.timezone}</span>
-      <button class="row field" onClick={() => setPickTz(true)} style={{ textAlign: "left" }}>
-        <span class="t-body grow">{timezone}</span><span style={{ color: "var(--muted)" }}>▾</span>
+      <Toggle label={s.timezoneAuto} on={tzAuto} onChange={setTzAuto} />
+      {/* automatic: the device's zone (what the server takes); else the picked one */}
+      <button class="row field" disabled={tzAuto} onClick={() => setPickTz(true)} style={{ textAlign: "left" }}>
+        <span class="t-body grow" style={tzAuto ? { color: "var(--muted)" } : undefined}>{tzAuto ? deviceZone() || timezone : timezone}</span>
+        {!tzAuto && <span style={{ color: "var(--muted)" }}>▾</span>}
       </button>
       <Toggle label={s.haptics} on={haptics} onChange={setHaptics} />
     </Section>

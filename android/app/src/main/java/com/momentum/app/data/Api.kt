@@ -76,6 +76,7 @@ class Api(var baseUrl: String, var token: String?, var language: String) {
                 .header("Accept-Language", language)
                 .header("X-App-Version", com.momentum.app.BuildConfig.VERSION_CODE.toString())
                 .header("X-App-Channel", CHANNEL)
+                .header("X-Time-Zone", deviceZone())                 // the player's zone follows the phone (2026-12-14)
                 .apply { token?.let { header("Authorization", "Bearer $it") } }
                 .build()
             try {
@@ -146,3 +147,7 @@ class Api(var baseUrl: String, var token: String?, var language: String) {
         val EMPTY = JsonObject(emptyMap())
     }
 }
+
+
+/** The phone's time zone ("Europe/Berlin"); the server takes it while the player hasn't picked one by hand. */
+fun deviceZone(): String = runCatching { java.time.ZoneId.systemDefault().id }.getOrDefault("")

@@ -200,7 +200,7 @@ fun LikersSheet(vm: com.momentum.app.AppViewModel, path: String, onDismiss: () -
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     LoadMoreEffect(listState, pages.users?.size ?: 0, pages.hasMore) { pages.more() }
     androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Px.Sheet) {
-        Column(Modifier.padding(bottom = 24.dp)) {
+        Column(Modifier.heightIn(max = sheetMaxHeight()).padding(bottom = 24.dp)) {
             Text(S.likedBy, style = T.title.copy(fontSize = 20.sp), modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
             androidx.compose.foundation.lazy.LazyColumn(state = listState, modifier = Modifier.heightIn(max = 520.dp)) {
                 items(pages.users.orEmpty().size, key = { pages.users!![it].username }) { i ->

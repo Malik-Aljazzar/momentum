@@ -304,6 +304,7 @@ fun RulesScreen(vm: AppViewModel, st: AppState, list: LazyListState) {
                 .forEach { Text(it, style = T.body) }
             l.nextCap?.let { Text(S.limitForecast(fmt(l.todayAverage), l.todayPlayers, fmt(it)), style = T.body.copy(color = Px.Cyan)) }
             if (l.provisional) Text(S.limitProvisional, style = T.body.copy(color = Px.Yellow))
+            limitReset(l.resetsAt, st.settings.timezone)?.let { Text(limitResetText(it, S), style = T.body) }
             if (st.challengeCredit >= 1) {
                 Text(S.challengeCreditLine(fmt(st.challengeCredit)), style = T.bodyStrong.copy(color = Px.Yellow))
                 Text(S.challengeCreditHint, style = T.small)
@@ -334,7 +335,7 @@ fun RulesScreen(vm: AppViewModel, st: AppState, list: LazyListState) {
         ) {
             // scrolling in the editor never drags the sheet: a scroll that goes past the top mustn't
             // close it and throw away a rule being written (closing: the handle, back, a tap next to it)
-            Box(Modifier.nestedScroll(KeepScroll)) {
+            Box(Modifier.heightIn(max = sheetMaxHeight()).nestedScroll(KeepScroll)) {        // never up to the top edge (#82)
                 when (current) {
                     is Editing.RuleEdit -> RuleEditor(vm, current.rule, kind, close)
                     Editing.DecayEdit -> DecayEditor(vm, st.decay, close)
@@ -376,8 +377,11 @@ private fun RulesBanner(st: AppState, acc: Boolean, kick: LimitKick?, onLimitInf
             // tap: how the limit comes about. The whole sentence stays readable on a small phone: it gets the
             // card's full width and wraps (2 lines, 3 with "provisional" in German at 360 dp); the "?" sits by the bar
             Column(Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onLimitInfo)) {
+                // used up: when the next one comes, in the player's time (0:00 Berlin for everyone)
+                val reset = if (st.limit.remaining < 1) limitReset(st.limit.resetsAt, st.settings.timezone) else null
                 Text(S.limitLeft(fmt(kotlin.math.floor(st.limit.remaining)), fmt(st.limit.cap)) +
-                    if (st.limit.provisional) " · " + S.limitProvisionalShort else "",
+                    (if (st.limit.provisional) " · " + S.limitProvisionalShort else "") +
+                    (reset?.let { " · " + S.limitNewAt(it.time) } ?: ""),
                     style = T.body.copy(fontSize = 14.sp, lineHeight = 18.sp, color = Px.Muted), maxLines = 3,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 Spacer(Modifier.height(6.dp))

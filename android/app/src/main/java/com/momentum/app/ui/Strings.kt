@@ -118,6 +118,14 @@ interface Strings {
     val deleteAccount: String
     val tapAgain: String
     val searchTimezone: String
+    /** the time zone follows the phone until one is picked by hand (2026-12-14) */
+    val timezoneAuto: String
+    /** when the daily limit starts over: 0:00 Berlin for everyone, shown in the player's time (owner's call 2026-12-14) */
+    fun limitResetMidnight(left: String): String
+    fun limitResetAt(time: String, left: String): String
+    fun limitResetTomorrowAt(time: String, left: String): String
+    fun limitNewAt(time: String): String
+    fun hoursMinutes(h: Int, m: Int): String
     val cropTitle: String
     val cropHint: String
     val cancel: String
@@ -1047,6 +1055,14 @@ object De : Strings {
     override val deleteAccount = "Konto löschen"
     override val tapAgain = "Sicher? Nochmal tippen"
     override val searchTimezone = "Zeitzone suchen"
+    override val timezoneAuto = "Automatisch: die Zeitzone des Handys"
+    override fun limitResetMidnight(left: String) = "Neues Limit um Mitternacht – in $left."
+    override fun limitResetAt(time: String, left: String) =
+        "Neues Limit für alle um $time Uhr deiner Zeit (Mitternacht in Berlin) – in $left."
+    override fun limitResetTomorrowAt(time: String, left: String) =
+        "Neues Limit für alle morgen um $time Uhr deiner Zeit (Mitternacht in Berlin) – in $left."
+    override fun limitNewAt(time: String) = "neu um $time"
+    override fun hoursMinutes(h: Int, m: Int) = "$h Std. $m Min"       // the sentence brings the period
     override val cropTitle = "Ausschnitt wählen"
     override val cropHint = "Verschieben und mit zwei Fingern zoomen"
     override val cancel = "Abbrechen"
@@ -2049,6 +2065,14 @@ object En : Strings {
     override val deleteAccount = "Delete account"
     override val tapAgain = "Sure? Tap again"
     override val searchTimezone = "Search timezone"
+    override val timezoneAuto = "Automatic: the phone's time zone"
+    override fun limitResetMidnight(left: String) = "New limit at midnight – in $left."
+    override fun limitResetAt(time: String, left: String) =
+        "New limit for everyone at $time your time (midnight in Berlin) – in $left."
+    override fun limitResetTomorrowAt(time: String, left: String) =
+        "New limit for everyone tomorrow at $time your time (midnight in Berlin) – in $left."
+    override fun limitNewAt(time: String) = "new at $time"
+    override fun hoursMinutes(h: Int, m: Int) = "$h h $m min"
     override val cropTitle = "Choose crop"
     override val cropHint = "Drag and pinch with two fingers to zoom"
     override val cancel = "Cancel"

@@ -324,12 +324,14 @@ private fun GameSettings(vm: AppViewModel, st: AppState) {
     val scope = rememberCoroutineScope()
     val s = st.settings
     var timezone by remember(s.timezone) { mutableStateOf(s.timezone) }
+    var tzAuto by remember(s.timezoneAuto) { mutableStateOf(s.timezoneAuto) }
     var haptics by remember(s.haptics) { mutableStateOf(s.haptics) }
     var dailyLimit by remember(s.dailyLimit) { mutableStateOf(s.dailyLimit) }
     var pickTz by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     val body = buildJsonObject {
-        if (timezone != s.timezone) put("timezone", timezone)
+        if (tzAuto != s.timezoneAuto) put("timezone_auto", tzAuto)
+        if (!tzAuto && timezone != s.timezone) put("timezone", timezone)
         if (haptics != s.haptics) put("haptics", haptics)
         if (dailyLimit != s.dailyLimit) put("daily_limit", dailyLimit)
     }
@@ -349,16 +351,19 @@ private fun GameSettings(vm: AppViewModel, st: AppState) {
         item {
             Section(S.settingsGame) {
                 Text(S.timezone, style = T.small)
+                Toggle(S.timezoneAuto, tzAuto) { tzAuto = it }
                 Row(
                     Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
                         .background(Color(0x0DFFFFFF))
-                        .clickable { pickTz = true }
+                        .clickable(enabled = !tzAuto) { pickTz = true }
                         .padding(horizontal = 14.dp, vertical = 13.dp),
                 ) {
-                    Text(timezone, style = T.body, modifier = Modifier.weight(1f))
-                    Text("▾", style = T.body.copy(color = Px.Muted))
+                    // automatic: the phone's zone (what the server takes); else the picked one
+                    Text(if (tzAuto) com.momentum.app.data.deviceZone().ifBlank { timezone } else timezone,
+                        style = T.body.copy(color = if (tzAuto) Px.Muted else Px.Text), modifier = Modifier.weight(1f))
+                    if (!tzAuto) Text("▾", style = T.body.copy(color = Px.Muted))
                 }
                 Toggle(S.haptics, haptics) { haptics = it }
             }

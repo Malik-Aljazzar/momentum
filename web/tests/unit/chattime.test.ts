@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { clock, countdown, dayKey, dayLabel } from "../../src/chattime"
+import { clock, countdown, dayKey, dayLabel, limitReset } from "../../src/chattime"
 import { chainEnds, withDays } from "../../src/screens/Chat"
 
 const NOW = new Date("2026-10-22T10:00:00Z")      // Thursday, 12:00 in Berlin
@@ -49,5 +49,24 @@ describe("runs of messages (picture and time once)", () => {
       msg(4, "2026-10-22T10:01:20Z", "me"), msg(5, "2026-10-22T10:01:30Z", "me"),
     ]
     expect([...chainEnds(groups, "Europe/Berlin")]).toEqual([2, 3, 5])
+  })
+})
+
+describe("when the daily limit starts over (0:00 Berlin for everyone, 2026-12-14)", () => {
+  const resets = "2026-12-14T23:00:00Z"                      // midnight in Berlin (winter time)
+  const now = new Date("2026-12-14T17:30:00Z")
+  it("is midnight for Berlin", () => {
+    expect(limitReset(resets, "Europe/Berlin", now)).toEqual({ time: "00:00", tomorrow: false, midnight: true, hours: 5, minutes: 30 })
+  })
+  it("is the afternoon the same day in New York", () => {
+    expect(limitReset(resets, "America/New_York", now)).toMatchObject({ time: "18:00", tomorrow: false, midnight: false })
+  })
+  it("is tomorrow morning in Tokyo (in the evening there), the same morning after midnight", () => {
+    const evening = new Date("2026-12-14T10:00:00Z")          // 19:00 in Tokyo
+    expect(limitReset(resets, "Asia/Tokyo", evening)).toEqual({ time: "08:00", tomorrow: true, midnight: false, hours: 13, minutes: 0 })
+    expect(limitReset(resets, "Asia/Tokyo", now)).toMatchObject({ time: "08:00", tomorrow: false })     // 02:30 there
+  })
+  it("needs a time", () => {
+    expect(limitReset(undefined, "Europe/Berlin", now)).toBeNull()
   })
 })

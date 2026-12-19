@@ -59,7 +59,7 @@ private val RULE_PATH = Regex("^/rules/(-?\\d+)$")
 private val TEMP_RULE = Regex("/rules/(-\\d+)")
 
 /** Settings that make sense without the server (username, picture, password need it). */
-private val OFFLINE_SETTINGS = setOf("timezone", "haptics", "show_history")
+private val OFFLINE_SETTINGS = setOf("timezone", "timezone_auto", "haptics", "show_history")
 
 /** "+400" that floats up from a rule card. */
 data class Pop(val ruleId: Int, val text: String, val nonce: Long)
@@ -555,7 +555,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     tonight = applied("dec", base + catalyst(mode, a, bb, streak))))
             }
             path == "/settings" && b != null -> st.copy(settings = st.settings.copy(
-                timezone = b.str("timezone") ?: st.settings.timezone,
+                // picked by hand: no longer automatic; automatic again: the phone's zone (the server does the same)
+                timezone = b.str("timezone") ?: (if (b.bool("timezone_auto") == true) com.momentum.app.data.deviceZone()
+                    .ifBlank { null } else null) ?: st.settings.timezone,
+                timezoneAuto = b.bool("timezone_auto") ?: (if (b.str("timezone") != null) false else st.settings.timezoneAuto),
                 haptics = b.bool("haptics") ?: st.settings.haptics,
                 showHistory = b.bool("show_history") ?: st.settings.showHistory,
             ))

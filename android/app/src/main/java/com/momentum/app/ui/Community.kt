@@ -87,6 +87,14 @@ import kotlinx.serialization.json.put
 
 // ---------------------------------------------------------------- shared pieces
 
+/** How high a sheet's content may grow: some of the screen always stays free above it to grab it / tap it away, also
+ *  with a lot of content (report #82; = .sheet max-height in web/src/ui/theme.css). */
+@Composable
+fun sheetMaxHeight(): androidx.compose.ui.unit.Dp =
+    (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * SHEET_MAX).dp
+
+const val SHEET_MAX = 0.86f
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PxSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
@@ -97,7 +105,7 @@ fun PxSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) 
             Box(Modifier.padding(top = 10.dp, bottom = 14.dp).size(40.dp, 4.dp).clip(RoundedCornerShape(2.dp)).background(Color(0x33FFFFFF)))
         },
     ) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).imePadding()
+        Column(Modifier.fillMaxWidth().heightIn(max = sheetMaxHeight()).verticalScroll(rememberScrollState()).imePadding()
             .padding(start = 20.dp, end = 20.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp), content = content)
     }
@@ -826,7 +834,7 @@ fun EditorSheet(onDismiss: () -> Unit, content: @Composable (close: () -> Unit) 
         dragHandle = {
             Box(Modifier.padding(top = 10.dp, bottom = 14.dp).size(40.dp, 4.dp).clip(RoundedCornerShape(2.dp)).background(Color(0x33FFFFFF)))
         },
-    ) { content(close) }
+    ) { Box(Modifier.heightIn(max = sheetMaxHeight())) { content(close) } }
 }
 
 // ---------------------------------------------------------------- group overview
