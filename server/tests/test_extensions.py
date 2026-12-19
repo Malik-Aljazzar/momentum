@@ -1,6 +1,6 @@
 """Extensions (server/extensions.py): the catalog, downloading / switching on and off, their tabs in the state, data in
 their own format (checked against the manifest's schema), limits, permissions, and that nobody reaches another
-player's data. The shipped one: the daylist (recurring tasks that tap rules)."""
+player's data, covers. The shipped one: the to-do list (one-off and recurring tasks that tap rules)."""
 import json
 
 import pytest
@@ -17,23 +17,29 @@ def run(tmp_path, scenario):
     run_app(tmp_path, scenario, extensions_on=True)
 
 TASK = {"name": "Beten", "repeat": {"type": "days", "every": 1}, "times": 5, "taps": [{"rule": 1, "n": 1}]}
-BASE = "/api/extensions/daylist/data/tasks"
+BASE = "/api/extensions/todo/data/tasks"
 
 
 def test_catalog_download_and_tab_in_the_state(tmp_path):
     async def scenario(app, c):
         ann = await user(c, "ann")
         cat = (await ann.req("get", "/api/extensions"))
-        daylist = next(e for e in cat["extensions"] if e["id"] == "daylist")
-        assert daylist["official"] and not daylist["installed"] and not daylist["enabled"]
-        assert daylist["name"] == {"de": "Daylist", "en": "Daylist"} and daylist["permissions"] == ["rules"]
-        assert [t["key"] for t in daylist["tabs"]] == ["list", "done"]
+        todo = next(e for e in cat["extensions"] if e["id"] == "todo")
+        assert todo["official"] and not todo["installed"] and not todo["enabled"]
+        assert todo["name"] == {"de": "To-do", "en": "To-do"} and todo["permissions"] == ["rules"]
+        assert [t["key"] for t in todo["tabs"]] == ["list", "done"]
         # Android apps from before tab layouts show `tab`: the first tab's name, the extension's own icon
-        assert daylist["tab"] == {"title": {"de": "Aufgaben", "en": "Tasks"}, "icon": "check"}
-        assert all(e["id"] != "journal" for e in cat["extensions"])          # retired
+        assert todo["tab"] == {"title": {"de": "To-do", "en": "To-do"}, "icon": "check"}
+        assert all(e["id"] not in ("journal", "daylist") for e in cat["extensions"])          # retired
+        # its card's picture: public (an <img> sends no token), cached for good (the address changes with it)
+        assert todo["cover"].startswith("/api/extensions/todo/cover.png?v=")
+        got = await c.get(todo["cover"])
+        assert got.status_code == 200 and got.headers["content-type"] == "image/png"
+        assert (await got.get_data()).startswith(b"\x89PNG") and "immutable" in got.headers["cache-control"]
+        assert (await c.get("/api/extensions/nope/cover.png")).status_code == 404
         assert (await ann.req("get", "/api/state"))["state"]["extensions"] == []
 
-        got = await ann.req("post", "/api/extensions/daylist/install")
+        got = await ann.req("post", "/api/extensions/todo/install")
         assert got["extension"]["installed"] and got["extension"]["enabled"]
         page = got["page"]
         # the bridge and the look in front, offline by CSP, addresses lead to the server (filled in by the app)
@@ -42,18 +48,18 @@ def test_catalog_download_and_tab_in_the_state(tmp_path):
         assert '<base href="__ORIGIN__/">' in page and "window.__momentumReceive" in page and "--yellow" in page
         assert page.index("Content-Security-Policy") < page.index("<script>") < page.index("momentum.rules.tap(")
         st = (await ann.req("get", "/api/state"))["state"]
-        assert st["extensions"] == [dict(id="daylist", version=daylist["version"], name=daylist["name"], icon="check",
-                                         tabs=daylist["tabs"], tab=daylist["tab"], permissions=["rules"], enabled=True)]
+        assert st["extensions"] == [dict(id="todo", version=todo["version"], name=todo["name"], icon="check",
+                                         tabs=todo["tabs"], tab=todo["tab"], permissions=["rules"], enabled=True)]
         assert st["settings"]["tabs"] is None              # its tabs wait in the choice (settings -> tabs)
         # downloaded again (a new phone): the same page
-        assert (await ann.req("get", "/api/extensions/daylist/page"))["page"] == page
+        assert (await ann.req("get", "/api/extensions/todo/page"))["page"] == page
 
         # switched off: no tab; on again
-        off = await ann.req("put", "/api/extensions/daylist", json={"enabled": False})
+        off = await ann.req("put", "/api/extensions/todo", json={"enabled": False})
         assert off["extensions"][0]["enabled"] is False and off["extension"]["installed"]
         assert (await ann.req("get", "/api/state"))["state"]["extensions"][0]["enabled"] is False
-        await ann.req("put", "/api/extensions/daylist", json={"enabled": "ja"}, status=400)
-        await ann.req("put", "/api/extensions/daylist", json={"enabled": True})
+        await ann.req("put", "/api/extensions/todo", json={"enabled": "ja"}, status=400)
+        await ann.req("put", "/api/extensions/todo", json={"enabled": True})
         await ann.req("get", "/api/extensions/nope/page", status=404)
     run(tmp_path, scenario)
 
@@ -63,7 +69,7 @@ def test_data_in_the_extensions_own_format(tmp_path):
         ann, ben = await user(c, "ann"), await user(c, "ben")
         # not downloaded: no data
         await ann.req("put", f"{BASE}/task001", json={"value": TASK}, status=409)
-        await ann.req("post", "/api/extensions/daylist/install")
+        await ann.req("post", "/api/extensions/todo/install")
         doc = (await ann.req("put", f"{BASE}/task003", json={"value": TASK}))["doc"]
         assert doc["key"] == "task003" and doc["value"] == TASK and doc["updated_at"]
         await ann.req("put", f"{BASE}/task002", json={"value": {"name": "Joggen", "repeat": {"type": "weekdays", "days": [1, 3, 5]}}})
@@ -85,8 +91,8 @@ def test_data_in_the_extensions_own_format(tmp_path):
         assert (await ann.req("get", BASE))["total"] == 3
         # a day's record
         day = {"t": {"task003": {"n": 5, "done": "2026-11-18T08:00:00Z", "ev": [12, 13], "gain": 40, "name": "Beten"}}}
-        await ann.req("put", "/api/extensions/daylist/data/days/2026-11-18", json={"value": day})
-        await ann.req("put", "/api/extensions/daylist/data/days/2026-11-18", json={"value": {"t": {"x": {"n": 100}}}}, status=422)
+        await ann.req("put", "/api/extensions/todo/data/days/2026-11-18", json={"value": day})
+        await ann.req("put", "/api/extensions/todo/data/days/2026-11-18", json={"value": {"t": {"x": {"n": 100}}}}, status=422)
 
         # the manifest's format: key pattern, schema
         r = await ann.req("put", f"{BASE}/Heute!", json={"value": TASK}, status=422)
@@ -98,19 +104,19 @@ def test_data_in_the_extensions_own_format(tmp_path):
             r = await ann.req("put", f"{BASE}/task009", json={"value": bad}, status=422)
             assert where in r["error"], (bad, r)
         await ann.req("put", f"{BASE}/task009", json={}, status=400)
-        await ann.req("get", "/api/extensions/daylist/data/other", status=404)
+        await ann.req("get", "/api/extensions/todo/data/other", status=404)
 
         # someone else: nothing of ann's
         await ben.req("get", BASE, status=409)
-        await ben.req("post", "/api/extensions/daylist/install")
+        await ben.req("post", "/api/extensions/todo/install")
         assert (await ben.req("get", BASE))["total"] == 0
         await ben.req("get", f"{BASE}/task003", status=404)
 
         # one deleted; the extension removed: all its data with it
         await ann.req("delete", f"{BASE}/task001")
         assert (await ann.req("get", BASE))["total"] == 2
-        assert (await ann.req("delete", "/api/extensions/daylist"))["extensions"] == []
-        await ann.req("post", "/api/extensions/daylist/install")
+        assert (await ann.req("delete", "/api/extensions/todo"))["extensions"] == []
+        await ann.req("post", "/api/extensions/todo/install")
         assert (await ann.req("get", BASE))["total"] == 0
     run(tmp_path, scenario)
 
@@ -118,7 +124,7 @@ def test_data_in_the_extensions_own_format(tmp_path):
 def test_limits_size_count_storage(tmp_path, monkeypatch):
     async def scenario(app, c):
         ann = await user(c, "ann")
-        await ann.req("post", "/api/extensions/daylist/install")
+        await ann.req("post", "/api/extensions/todo/install")
         task = {"name": "x" * 40, "repeat": {"type": "week"}}
         size = len(json.dumps(task, separators=(",", ":")))
 
@@ -145,7 +151,7 @@ def test_max_docs_and_account_deletion(tmp_path, monkeypatch):
 
     async def scenario(app, c):
         ann = await user(c, "ann")
-        await ann.req("post", "/api/extensions/daylist/install")
+        await ann.req("post", "/api/extensions/todo/install")
         for d in ("01", "02"):
             await ann.req("put", f"{BASE}/task0{d}", json={"value": {"name": d, "repeat": {"type": "week"}}})
         r = await ann.req("put", f"{BASE}/task003", json={"value": {"name": "3", "repeat": {"type": "week"}}}, status=507)
@@ -159,8 +165,9 @@ def test_max_docs_and_account_deletion(tmp_path, monkeypatch):
 
 def test_every_shipped_extension_is_valid():
     shipped = ext.shipped()
-    assert {m["id"] for m, _ in shipped} >= {"daylist"}
-    for m, page in shipped:
+    assert {m["id"] for m, _, _ in shipped} >= {"todo"}
+    for m, page, cover in shipped:
+        assert cover is None or (cover.startswith(b"\x89PNG") and len(cover) <= ext.COVER_BYTES)
         assert all(set(t["name"]) == {"de", "en"} and t["icon"].startswith("tab_") for t in m["tabs"])
         assert len(page.encode()) <= ext.PAGE_BYTES
 
@@ -195,6 +202,16 @@ def test_manifest_and_schema_checks():
         ext.check_manifest(good, "")
     with pytest.raises(ext.Invalid):
         ext.check_manifest(good, "x" * (ext.PAGE_BYTES + 1))
+    # a cover: a PNG next to the manifest, small enough
+    assert ext.check_manifest({**good, "cover": "cover.png"}, "x")["cover"] == "cover.png"
+    assert "cover" not in m
+    for bad in ("../cover.png", "cover.jpg", "", 5):
+        with pytest.raises(ext.Invalid):
+            ext.check_manifest({**good, "cover": bad}, "x")
+    assert ext.check_cover(b"\x89PNG\r\n\x1a\nrest") == b"\x89PNG\r\n\x1a\nrest"
+    for bad in (b"GIF89a", b"\x89PNG\r\n\x1a\n" + b"x" * ext.COVER_BYTES, "text"):
+        with pytest.raises(ext.Invalid):
+            ext.check_cover(bad)
 
     schema = {"type": "object", "required": ["n"], "properties": {
         "n": {"type": "integer", "minimum": 0, "maximum": 10},
@@ -213,20 +230,20 @@ def test_a_shipped_extension_that_is_gone_leaves_the_catalog(tmp_path, monkeypat
 
     async def scenario(app, c):
         ann = await user(c, "ann")
-        await ann.req("post", "/api/extensions/daylist/install")
+        await ann.req("post", "/api/extensions/todo/install")
         monkeypatch.setattr(ext, "shipped", lambda: [])
         async with app.db.session() as s:
             await ext.sync_shipped(s)
             await s.commit()
         assert [e["id"] for e in (await ann.req("get", "/api/extensions"))["extensions"]] == []
         assert (await ann.req("get", "/api/state"))["state"]["extensions"] == []
-        await ann.req("get", "/api/extensions/daylist/page", status=404)
+        await ann.req("get", "/api/extensions/todo/page", status=404)
         # shipped again: back, with what the player had
         monkeypatch.setattr(ext, "shipped", real)
         async with app.db.session() as s:
             await ext.sync_shipped(s)
             await s.commit()
-        assert [e["id"] for e in (await ann.req("get", "/api/state"))["state"]["extensions"]] == ["daylist"]
+        assert [e["id"] for e in (await ann.req("get", "/api/state"))["state"]["extensions"]] == ["todo"]
     run(tmp_path, scenario)
 
 
@@ -236,18 +253,18 @@ def test_switched_off_nothing_is_exposed(tmp_path):
     async def scenario(app, c):
         ann = await user(c, "ann")
         assert (await ann.req("get", "/api/meta"))["extensions"] is False
-        # what a player had from before the switch: the daylist downloaded, its tabs placed, a task stored
+        # what a player had from before the switch: the to-do list downloaded, its tabs placed, a task stored
         async with app.db.session() as s:
             uid = await s.scalar(select(User.id).where(User.username == "ann"))
-            s.add(ext.UserExtension(user_id=uid, extension_id="daylist", version="1", enabled=True))
-            s.add(ext.ExtensionDoc(user_id=uid, extension_id="daylist", collection="tasks", key="task001",
+            s.add(ext.UserExtension(user_id=uid, extension_id="todo", version="1", enabled=True))
+            s.add(ext.ExtensionDoc(user_id=uid, extension_id="todo", collection="tasks", key="task001",
                                    value=json.dumps(TASK), size=10))
             st = await s.get(Settings, uid)
-            st.tabs = json.dumps([{"tab": "rules"}, {"tab": "ext:daylist:list"},
-                                  {"id": "gd", "name": "Daylist", "icon": "tab_puzzle", "show": "names",
-                                   "tabs": ["ext:daylist:list", "ext:daylist:done"]},
+            st.tabs = json.dumps([{"tab": "rules"}, {"tab": "ext:todo:list"},
+                                  {"id": "gd", "name": "To-do", "icon": "tab_puzzle", "show": "names",
+                                   "tabs": ["ext:todo:list", "ext:todo:done"]},
                                   {"id": "gs", "name": "Social", "icon": "tab_people", "show": "both",
-                                   "tabs": ["chats", "ext:daylist:done", "feed"]}, {"tab": "profile"}])
+                                   "tabs": ["chats", "ext:todo:done", "feed"]}, {"tab": "profile"}])
             await s.commit()
         cat = await ann.req("get", "/api/extensions")
         assert cat["extensions"] == [] and cat["max_tabs"] == 99          # old Android apps: an empty catalog
@@ -256,16 +273,16 @@ def test_switched_off_nothing_is_exposed(tmp_path):
         # the extension tabs and the group of only those are gone, a mixed group keeps the rest
         assert st["settings"]["tabs"] == [{"tab": "rules"}, {"id": "gs", "name": "Social", "icon": "tab_people",
                                                                 "show": "both", "tabs": ["chats", "feed"]}, {"tab": "profile"}]
-        for method, path, body in [("post", "/api/extensions/daylist/install", None), ("get", "/api/extensions/daylist/page", None),
-                                   ("put", "/api/extensions/daylist", {"enabled": False}), ("delete", "/api/extensions/daylist", None),
+        for method, path, body in [("post", "/api/extensions/todo/install", None), ("get", "/api/extensions/todo/page", None),
+                                   ("put", "/api/extensions/todo", {"enabled": False}), ("delete", "/api/extensions/todo", None),
                                    ("get", f"{BASE}", None), ("get", f"{BASE}/task001", None),
                                    ("put", f"{BASE}/task002", {"value": TASK}), ("delete", f"{BASE}/task001", None)]:
             r = await ann.req(method, path, json=body, status=404)
             assert r["error"] == "Extensions are coming soon"          # ann's app speaks English
         # an old app sending its extension tabs back: they just go (no 422)
-        await ann.req("put", "/api/settings", json={"tabs": [{"tab": "ext:daylist:list"}, {"tab": "rules"}, {"tab": "profile"}]})
+        await ann.req("put", "/api/settings", json={"tabs": [{"tab": "ext:todo:list"}, {"tab": "rules"}, {"tab": "profile"}]})
         assert (await ann.req("get", "/api/state"))["state"]["settings"]["tabs"] == [{"tab": "rules"}, {"tab": "profile"}]
-        await ann.req("put", "/api/settings", json={"tabs": [{"tab": "ext:daylist:list"}]})       # nothing left: the default
+        await ann.req("put", "/api/settings", json={"tabs": [{"tab": "ext:todo:list"}]})       # nothing left: the default
         assert (await ann.req("get", "/api/state"))["state"]["settings"]["tabs"] is None
         await ann.req("put", "/api/settings", json={"tabs": [{"tab": "nope"}]}, status=422)       # still checked
         # nothing was deleted: on again, it's all there
@@ -274,7 +291,7 @@ def test_switched_off_nothing_is_exposed(tmp_path):
             assert await s.scalar(select(func.count()).select_from(ext.ExtensionDoc)) == 1
         app.config["EXTENSIONS"] = True
         assert (await ann.req("get", "/api/meta"))["extensions"] is True
-        assert [e["id"] for e in (await ann.req("get", "/api/state"))["state"]["extensions"]] == ["daylist"]
+        assert [e["id"] for e in (await ann.req("get", "/api/state"))["state"]["extensions"]] == ["todo"]
         assert (await ann.req("get", f"{BASE}/task001"))["doc"]["value"] == TASK
     run_app(tmp_path, scenario)
 
@@ -286,12 +303,17 @@ def test_without_extensions_keeps_a_malformed_layout_for_the_check():
 
 
 def test_a_tap_answers_with_its_event(tmp_path):
-    """The daylist remembers the taps it made (rules.tap -> event_id) to take them back (rules.undo)."""
+    """The to-do list remembers the taps it made (rules.tap -> event_id) to take them back (rules.undo)."""
     async def scenario(app, c):
         ann = await user(c, "ann")
         acc = next(r for r in (await ann.req("get", "/api/state"))["state"]["rules"] if r["kind"] == "acc")
         r = await ann.req("post", f"/api/rules/{acc['id']}/trigger", json={})
         assert r["event_id"] == r["state"]["events"][0]["id"] and r["delta"] > 0
+        # the to-do widget sends its taps with an op id: a retry counts nothing new but still names the event
+        first = await ann.req("post", f"/api/rules/{acc['id']}/trigger", json={"op_id": "todo-1"})
+        again = await ann.req("post", f"/api/rules/{acc['id']}/trigger", json={"op_id": "todo-1"})
+        assert again["duplicate"] and again["delta"] == 0 and again["event_id"] == first["event_id"]
+        await ann.req("post", f"/api/events/{first['event_id']}/undo")
         back = await ann.req("post", f"/api/events/{r['event_id']}/undo")
         assert all(e["id"] != r["event_id"] for e in back["state"]["events"])
     run(tmp_path, scenario)

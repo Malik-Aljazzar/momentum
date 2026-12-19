@@ -63,6 +63,8 @@ data class CatalogExtension(
     val description: Texts = Texts(),
     val author: String = "",
     val icon: String = "sparkles",
+    /** the address of its cover (the catalog card's picture), null without one */
+    val cover: String? = null,
     val tab: ExtensionTabInfo? = null,
     val tabs: List<ExtensionTabDef> = emptyList(),
     val permissions: List<String> = emptyList(),

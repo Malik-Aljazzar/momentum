@@ -6,6 +6,18 @@ points. A version heading is any unique text (the date; a second release on the 
 e.g. `2026-11-02 b`) - only the order in this file matters. Rules: keep the format, every user-facing
 change gets a line, no empty versions.
 
+## 2026-12-19
+
+### DE
+- Extensions sind da: Unter Einstellungen → Extensions zeigt jede ihre eigene Karte mit Bild. Laden und An/Aus gehen direkt auf der Karte, ein Tipp darauf zeigt alles Weitere.
+- Neue Extension „To-do“: deine To-do-Liste mit einmaligen und wiederkehrenden Aufgaben (jeden Tag, an Wochentagen, jede Woche, jeden Monat …). Jede Aufgabe hat ihr eigenes Icon und kann Regeln verknüpfen, die beim Erledigen automatisch für dich angetippt werden – neue Aufgaben kommen über „Neu“ oben dazu.
+- Auf Android gibt es die To-do-Liste auch als Widget: Hake deine heutigen Aufgaben direkt auf dem Startbildschirm ab.
+
+### EN
+- Extensions are here: Settings → Extensions shows each one as its own card with a picture. Download and on/off right on the card, a tap on it shows the rest.
+- New extension "To-do": your to-do list with one-off and recurring tasks (every day, on weekdays, every week, every month …). Every task has its own icon and can link rules that are tapped for you automatically once it's done – new tasks come in with "New" at the top.
+- On Android the to-do list is a widget too: tick off today's tasks right on your home screen.
+
 ## 2026-12-11
 
 ### DE

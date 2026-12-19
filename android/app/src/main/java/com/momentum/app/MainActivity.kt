@@ -92,6 +92,7 @@ class MainActivity : ComponentActivity() {
             chat > 0 -> vm.openRequest = chat
             intent.getBooleanExtra(Notifier.EXTRA_ACTIVITY, false) -> vm.openRequest = -1
             intent.action == com.momentum.app.widget.HistoryWidget.ACTION_OPEN_HISTORY -> vm.openRequest = -2
+            intent.action == com.momentum.app.widget.TodoWidget.ACTION_OPEN_TODO -> vm.openRequest = -3
         }
     }
 }

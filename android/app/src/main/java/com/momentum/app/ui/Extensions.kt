@@ -6,14 +6,17 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -36,6 +39,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -43,6 +50,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import coil3.compose.AsyncImage
 import com.momentum.app.AppViewModel
 import com.momentum.app.data.CatalogExtension
 import com.momentum.app.data.CatalogResponse
@@ -87,7 +95,8 @@ private fun ExtensionsSoon() {
     }
 }
 
-/** The catalog, each with download / on-off / remove. */
+/** The catalog: a card per extension like a rule card, its cover behind it (= ExtensionsCatalog in
+ *  web/src/screens/Extensions.tsx). The card shows download / on-off at once; a tap on it opens its details. */
 @Composable
 private fun ExtensionsCatalog(vm: AppViewModel) {
     val S = LocalStrings.current
@@ -100,6 +109,7 @@ private fun ExtensionsCatalog(vm: AppViewModel) {
     var list by remember { mutableStateOf<List<CatalogExtension>?>(null) }
     var more by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf<String?>(null) }
+    var details by remember { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
     suspend fun load(offset: Int = 0) {
         val r = vm.req<CatalogResponse>("GET", "/extensions?offset=$offset&limit=50") ?: return
@@ -114,73 +124,157 @@ private fun ExtensionsCatalog(vm: AppViewModel) {
         busy = id
         scope.launch { try { f() } finally { busy = null } }
     }
-    val lang = vm.lang.code
+    fun install(e: CatalogExtension) = act(e.id) {
+        val r = vm.req<InstallResponse>("POST", "/extensions/${e.id}/install") ?: return@act
+        pages.store(e.id, r.extension.version, r.page)          // downloaded: it opens offline too
+        update(r.extension)
+        vm.refresh()                                              // its tabs come with the state
+    }
+    fun toggle(e: CatalogExtension, on: Boolean) = act(e.id) {
+        vm.req<ExtensionResponse>("PUT", "/extensions/${e.id}", buildJsonObject { put("enabled", on) })
+            ?.let { update(it.extension); vm.refresh() }
+    }
+    fun remove(e: CatalogExtension) = act(e.id) {
+        if (!vm.call("DELETE", "/extensions/${e.id}")) return@act
+        pages.forget(e.id)
+        update(e.copy(installed = false, enabled = false))
+        vm.refresh()
+    }
     LazyColumn(state = listState, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.navigationBarsPadding()) {
-        item { Text(S.extensionsIntro, style = T.small) }
+        verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.navigationBarsPadding()) {
+        item { Text(S.extensionsIntro, style = T.small, modifier = Modifier.padding(bottom = 2.dp)) }
         val l = list
         if (l == null) { if (!vm.online) item { OfflineState() } }
         else if (l.isEmpty()) item { EmptyHint(S.extensionsNone, icon = "sparkles") }
         else items(l, key = { it.id }) { e ->
-            PxCard(Modifier.semantics { contentDescription = "extension ${e.id}" }) {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(verticalAlignment = Alignment.Top) {
-                        Box(Modifier.size(52.dp).clip(RoundedCornerShape(16.dp)).background(Px.Faint), contentAlignment = Alignment.Center) {
-                            PixelIcon(e.icon, 32.dp)
-                        }
-                        Spacer(Modifier.width(14.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(e.name.of(lang), style = T.bodyStrong)
-                            Text((if (e.official) S.extensionOfficial else S.extensionBy(e.author)) +
-                                (if (e.tabs.isNotEmpty()) " · " + S.extensionTabsCount(e.tabs.size) else "") + " · ${maxOf(1, Math.round(e.size / 1024f))} KB",
-                                style = T.small.copy(fontSize = 12.sp, color = if (e.official) Px.Yellow else Px.Muted))
-                        }
-                    }
-                    Text(e.description.of(lang), style = T.body.copy(color = Px.Muted))
-                    if ("rules" in e.permissions) Row(verticalAlignment = Alignment.CenterVertically) {
-                        PixelIcon("ui_lock", 14.dp)
-                        Spacer(Modifier.width(8.dp))
-                        Text(S.extensionPermRules, style = T.small.copy(color = Px.Yellow))
-                    }
-                    val waiting = e.installed && e.enabled && layout != null && e.tabs.any {
-                        com.momentum.app.data.TabLayout.locate(layout, com.momentum.app.data.TabLayout.extKey(e.id, it.key)) == null
-                    }
-                    if (waiting) {
-                        Text(S.extensionTabsWaiting, style = T.small.copy(color = Px.Yellow))
-                        PxButton(S.extensionArrangeTabs, Modifier.fillMaxWidth(), style = BtnStyle.Ghost) { nav.push(Route.Settings("tabs")) }
-                    }
-                    if (!e.installed) {
-                        PxButton(if (busy == e.id) "…" else S.extensionDownload, Modifier.fillMaxWidth()) {
-                            act(e.id) {
-                                val r = vm.req<InstallResponse>("POST", "/extensions/${e.id}/install") ?: return@act
-                                pages.store(e.id, r.extension.version, r.page)          // downloaded: it opens offline too
-                                update(r.extension)
-                                vm.refresh()                                              // its tabs come with the state
-                            }
-                        }
-                    } else {
-                        Toggle(S.extensionActive, e.enabled) { on ->
-                            act(e.id) {
-                                vm.req<ExtensionResponse>("PUT", "/extensions/${e.id}", buildJsonObject { put("enabled", on) })
-                                    ?.let { update(it.extension); vm.refresh() }
-                            }
-                        }
-                        ConfirmButton(S.extensionRemove, S.extensionRemoveConfirm) {
-                            act(e.id) {
-                                if (!vm.call("DELETE", "/extensions/${e.id}")) return@act
-                                pages.forget(e.id)
-                                update(e.copy(installed = false, enabled = false))
-                                vm.refresh()
-                            }
-                        }
-                    }
-                }
-            }
+            ExtensionCard(e, vm.lang.code, busy == e.id, onOpen = { details = e.id }, onInstall = { install(e) }, onToggle = { toggle(e, it) })
         }
         item {
             Text(S.extensionsCommunity, style = T.small.copy(textAlign = TextAlign.Center),
                 modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp))
         }
+    }
+    list?.find { it.id == details }?.let { e ->
+        PxSheet(onDismiss = { details = null }) {
+            val waiting = e.installed && e.enabled && layout != null && e.tabs.any {
+                com.momentum.app.data.TabLayout.locate(layout, com.momentum.app.data.TabLayout.extKey(e.id, it.key)) == null
+            }
+            ExtensionDetails(e, vm.lang.code, busy == e.id, waiting, onInstall = { install(e) }, onToggle = { toggle(e, it) },
+                onRemove = { remove(e) }, onArrange = { details = null; nav.push(Route.Settings("tabs")) })
+        }
+    }
+}
+
+/** "From Momentum · 2 tabs · 12 KB" */
+@Composable
+private fun extensionLine(e: CatalogExtension): String {
+    val S = LocalStrings.current
+    return (if (e.official) S.extensionOfficial else S.extensionBy(e.author)) +
+        (if (e.tabs.isNotEmpty()) " · " + S.extensionTabsCount(e.tabs.size) else "") + " · ${maxOf(1, Math.round(e.size / 1024f))} KB"
+}
+
+/** An extension's cover as a scene: its picture scaled up without smoothing (cropped to fit, the right part kept) and a
+ *  dark veil from below and the left so the text on it stays readable (= ExtensionCover in Extensions.tsx). */
+@Composable
+private fun ExtensionCover(e: CatalogExtension) {
+    val url = LocalUrl.current(e.cover)
+    Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFF2E2B55), Color(0xFF1A1C2C))))) {
+        if (url != null) AsyncImage(url, null, contentScale = ContentScale.Crop, alignment = Alignment.CenterEnd,
+            filterQuality = FilterQuality.None, modifier = Modifier.fillMaxSize())
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0x14080810), Color(0x80080810), Color(0xEB080810)))))
+        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color(0x8C080810), .65f to Color.Transparent)))
+    }
+}
+
+/** One extension in the catalog: like a rule card (icon, name, line) with its cover behind it; on the right its
+ *  download button or its switch. A tap on the rest opens its details. */
+@Composable
+private fun ExtensionCard(e: CatalogExtension, lang: String, busy: Boolean, onOpen: () -> Unit, onInstall: () -> Unit,
+                          onToggle: (Boolean) -> Unit) {
+    val S = LocalStrings.current
+    Box(
+        Modifier.fillMaxWidth().height(128.dp).clip(RoundedCornerShape(22.dp)).clickable(onClick = onOpen)
+            .semantics { contentDescription = "extension ${e.id}" },
+    ) {
+        ExtensionCover(e)
+        if (e.installed) Text(
+            if (e.enabled) S.extensionOn else S.extensionOff,
+            style = T.label.copy(fontSize = 10.sp, color = if (e.enabled) Px.Lime else Px.Muted),
+            modifier = Modifier.padding(start = 14.dp, top = 12.dp).clip(RoundedCornerShape(7.dp))
+                .background(if (e.enabled) Px.Lime.copy(alpha = .18f) else Color(0x8C080810)).padding(horizontal = 7.dp, vertical = 3.dp),
+        )
+        Row(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(52.dp).clip(RoundedCornerShape(16.dp)).background(Color(0x8C080810)), contentAlignment = Alignment.Center) {
+                PixelIcon(e.icon, 32.dp)
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                SlidingText(e.name.of(lang), T.bodyStrong.copy(fontSize = 17.sp, lineHeight = 20.sp))
+                Text(extensionLine(e), style = T.small.copy(fontSize = 12.sp, color = if (e.official) Px.Yellow else Px.Muted),
+                    maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            }
+            Spacer(Modifier.width(10.dp))
+            if (!e.installed) Box(
+                Modifier.clip(RoundedCornerShape(14.dp)).background(Color(0xFFB8863E)).padding(bottom = 3.dp)
+                    .clip(RoundedCornerShape(14.dp)).background(Px.Yellow)
+                    .clickable { if (!busy) onInstall() }.padding(horizontal = 13.dp, vertical = 9.dp)
+                    .semantics { contentDescription = S.extensionDownload },
+            ) { Text(if (busy) "…" else S.extensionGet.uppercase(), style = T.block.copy(fontSize = 12.sp, color = Color(0xFF1A1C2C))) }
+            else androidx.compose.material3.Switch(e.enabled, { if (!busy) onToggle(it) },
+                colors = androidx.compose.material3.SwitchDefaults.colors(
+                    checkedThumbColor = Px.Lime, checkedTrackColor = Px.Lime.copy(alpha = .3f), checkedBorderColor = Color.Transparent,
+                    uncheckedThumbColor = Px.Muted, uncheckedTrackColor = Color(0x8C080810), uncheckedBorderColor = Color.Transparent,
+                ))
+        }
+    }
+}
+
+/** An extension's details (in a sheet): its cover, what it does and may do, its tabs, download / on-off / remove. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun ExtensionDetails(e: CatalogExtension, lang: String, busy: Boolean, waiting: Boolean, onInstall: () -> Unit,
+                             onToggle: (Boolean) -> Unit, onRemove: () -> Unit, onArrange: () -> Unit) {
+    val S = LocalStrings.current
+    Box(Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(22.dp))) {
+        ExtensionCover(e)
+        Row(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(52.dp).clip(RoundedCornerShape(16.dp)).background(Color(0x8C080810)), contentAlignment = Alignment.Center) {
+                PixelIcon(e.icon, 32.dp)
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(e.name.of(lang), style = T.title.copy(fontSize = 22.sp, lineHeight = 26.sp))
+                Text(extensionLine(e), style = T.small.copy(fontSize = 12.sp, color = if (e.official) Px.Yellow else Px.Muted))
+            }
+        }
+    }
+    Text(e.description.of(lang), style = T.body.copy(color = Px.Muted))
+    if ("rules" in e.permissions) Row(verticalAlignment = Alignment.CenterVertically) {
+        PixelIcon("ui_lock", 14.dp)
+        Spacer(Modifier.width(8.dp))
+        Text(S.extensionPermRules, style = T.small.copy(color = Px.Yellow))
+    }
+    if (e.tabs.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(S.extensionTabsTitle, style = T.label)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            e.tabs.forEach { t ->
+                Row(Modifier.clip(RoundedCornerShape(12.dp)).background(Px.Faint).padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    PixelIcon(t.icon, 16.dp)
+                    Spacer(Modifier.width(6.dp))
+                    Text(t.name.of(lang), style = T.small.copy(color = Px.Text))
+                }
+            }
+        }
+    }
+    if (!e.installed) PxButton(if (busy) "…" else S.extensionDownload, Modifier.fillMaxWidth()) { if (!busy) onInstall() }
+    else {
+        Toggle(S.extensionActive, e.enabled) { if (!busy) onToggle(it) }
+        if (waiting) {
+            Text(S.extensionTabsWaiting, style = T.small.copy(color = Px.Yellow))
+            PxButton(S.extensionArrangeTabs, Modifier.fillMaxWidth(), style = BtnStyle.Ghost) { onArrange() }
+        }
+        ConfirmButton(S.extensionRemove, S.extensionRemoveConfirm) { onRemove() }
     }
 }
 
@@ -222,6 +316,10 @@ private class JsBridge(private val web: WebView, private val scope: CoroutineSco
         scope.launch {                                   // the main thread: the answer goes back into the page there
             val answer = ExtensionBridge.answer(id, r, deps).toString()
             web.evaluateJavascript("window.__momentumReceive && window.__momentumReceive(${org.json.JSONObject.quote(answer)})", null)
+            // the to-do list changed its tasks / days: its home screen widget fetches them again
+            if (id == com.momentum.app.widget.TodoCache.EXT && r.method in setOf("data.put", "data.delete")) {
+                com.momentum.app.widget.TodoWidget.changed(web.context)
+            }
         }
     }
 }

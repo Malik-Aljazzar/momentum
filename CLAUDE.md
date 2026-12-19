@@ -27,7 +27,7 @@ change, with tests on both sides, and both are deployed together by `deploy/depl
 Platform-only things are listed here and nowhere else:
 
 - Android only: in-app updates from Play (`data/PlayUpdate.kt`: offer + "restart" bar; must-update = play-release.yml
-  input `mandatory`, priority 5 -> `UpdateScreen`), home-screen widgets, CameraX in-app camera, Media3 on-device video
+  input `mandatory`, priority 5 -> `UpdateScreen`), home-screen widgets (also the to-do extension's), CameraX in-app camera, Media3 on-device video
   compression, WorkManager background checks, volume-key sound toggle; calls: the phone's ringtone, full-screen
   CallStyle ringing over the lock screen (FCM), the speaker switch, screen off at the ear, CallService (background).
 - PWA calls: 8-bit tones from Web Audio (`calltones.ts`), no speaker switch, rings only while open (else a Web Push).
@@ -59,7 +59,7 @@ server/        Quart API (async SQLAlchemy, SQLite), MinIO blobs, ffmpeg via ima
   deezer.py      song search + 30 s previews for post sounds (proxied: no CORS, links expire)
   places.py      place search for a post's location (OpenStreetMap via Photon)
   linkpreview.py chat link previews: fetches a page's title / description / picture safely (SSRF-guarded)
-  extensions.py  extensions: catalog, download / on-off, their tabs, their data in their own format (shipped_extensions/)
+  extensions.py  extensions: catalog (cards with covers), download / on-off, their tabs, their data in their own format (shipped_extensions/)
   tablayout.py   the player's tabs (Settings.tabs): bar places, groups, hidden tabs; the tab icon library (tab_*)
   stories.py     stories (24 h, seen marks), highlights, archive
   series.py      the own momentum per day over a week / month / year (GET /api/momentum/series; Android's history widget, widget/HistoryWidget.kt)
@@ -518,8 +518,16 @@ Optional parts players download in Settings -> Extensions and switch on. API 1: 
 in its own format (collections of JSON documents per player, checked against the manifest's JSON-schema
 subset; 16 KB / doc, 2 MB / extension, `max_docs`). An extension = `server/shipped_extensions/<id>/manifest.json` +
 one self-contained `index.html` (synced into the `extensions` table at start; author docs: that folder's README.md;
-the first one is `daylist`: recurring tasks that tap the player's rules - the `journal` was retired on 2026-11-18; a
-shipped one gone from the folder is hidden by `sync_shipped`). Manifest `permissions` (today only "rules": the bridge's
+today only `todo`: a to-do list, one-off and recurring tasks that tap the player's rules - it replaced the `daylist` on
+2026-12-19 (nobody had it), the `journal` went on 2026-11-18; a shipped one gone from the folder is hidden by
+`sync_shipped`). The catalog is a list of cards like the rule cards with the extension's cover behind (manifest `cover` = a
+PNG next to it, <= 256 KB, `Extension.cover`, public `GET /api/extensions/<id>/cover.png?v=<hash>`; covers drawn by
+`pixelart/ext_covers.py`, which also embeds a page's own copy between `/* cover:start */ ... /* cover:end */` - pages
+have no network); download / on-off on the card, a tap opens the details sheet (`ExtensionCard` / `ExtensionDetails` in
+screens/Extensions.tsx = ui/Extensions.kt). The to-do page keeps its rules in `<script id="todo-logic">`; Android's
+to-do widget (`widget/TodoWidget.kt`: reads / writes the extension's data itself, ticks tasks off with op ids - a repeated
+trigger answers its `event_id` too) has the same `TodoLogic`; both checked with `web/tests/unit/todo-vector.json` (copy
+in android/app/src/test/resources/) - change one, change both. Manifest `permissions` (today only "rules": the bridge's
 `rules.list` / `rules.tap` / `rules.undo`, enforced by the hosts, shown on the catalog card); `rules.tap` goes straight
 to the server (trigger answers `event_id`), never into the offline queue. `pickIcon` (no permission) opens the rules' icon
 choice over the page (`IconChoices` / `IconPickSheet` in screens/Editors.tsx = ui/Editors.kt); apps without it answer 400.
@@ -532,10 +540,10 @@ any network and `<base href="__ORIGIN__/">` in front - the app replaces `__ORIGI
 events `show` / `hide`. The state's `extensions` lists the downloaded ones (tabs = enabled with a `tab`). The table
 already has `author_id` / `status` for community extensions (upload + review not built yet). A change to the bridge =
 sdk.js + both hosts + both bridge tests (`web/tests/unit/extensions.test.ts`, Android's).
-**Switched off for players since 2026-11-29 (owner's call):** `extensions.enabled()` false = empty catalog / state
-`extensions`, no `ext:` tabs in the layouts sent out, other extension routes 404, meta `extensions` false -> both apps'
-settings page says "coming soon" (code, tables, data, hosts kept). On again: `MOMENTUM_EXTENSIONS=1` in the server's
-`.env` (tests: `create_app(extensions_on=True)`; e2e: `POST /api/test/extensions {on}`).
+**On for players again since 2026-12-19 (owner's call; off 2026-11-29 .. 12-19):** `MOMENTUM_EXTENSIONS=1` in the server's
+`.env`. Off (`extensions.enabled()` false) = empty catalog / state `extensions`, no `ext:` tabs in the layouts sent out,
+other extension routes 404, meta `extensions` false -> both apps' settings page says "coming soon" (tests:
+`create_app(extensions_on=True)`; e2e: `POST /api/test/extensions {on}` - the test servers' default is off).
 
 ## Groups
 

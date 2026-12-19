@@ -18,6 +18,7 @@ The same extension runs in both apps (Android and the iPhone PWA): it's a web pa
 <id>/
   manifest.json   what it is, its tabs, its data format
   index.html      its whole UI: one self-contained page (inline CSS / JS, at most 512 KB)
+  cover.png       optional: the picture behind its card in the catalog (PNG, at most 256 KB)
 ```
 
 Shipped extensions live in `server/shipped_extensions/` and are synced into the catalog when the server starts
@@ -28,15 +29,16 @@ catalog holds only shipped ones.
 
 ```json
 {
-  "id": "daylist",                       // a-z, 0-9, _ (2-40), the folder's name
+  "id": "todo",                          // a-z, 0-9, _ (2-40), the folder's name
   "version": "1.0.0",                    // bump it on every change
   "api": 1,
-  "name": { "de": "Daylist", "en": "Daylist" },           // up to 40 characters each
+  "name": { "de": "To-do", "en": "To-do" },               // up to 40 characters each
   "description": { "de": "…", "en": "…" },              // up to 300
   "author": "Momentum",
   "icon": "check",                       // a Momentum pixel icon name (see /api/meta "icons") or one emoji
+  "cover": "cover.png",                  // optional: a PNG next to the manifest, the card's background
   "tabs": [                              // optional, up to 6
-    { "key": "list", "name": { "de": "Aufgaben", "en": "Tasks" }, "icon": "tab_list" },
+    { "key": "list", "name": { "de": "To-do", "en": "To-do" }, "icon": "tab_list" },
     { "key": "done", "name": { "de": "Erledigt", "en": "Done" }, "icon": "tab_check" }
   ],
   "permissions": ["rules"],              // optional; today only "rules"
@@ -52,7 +54,13 @@ catalog holds only shipped ones.
 }
 ```
 
-The whole daylist (`server/shipped_extensions/daylist/`) is a good example to start from.
+The whole to-do list (`server/shipped_extensions/todo/`) is a good example to start from.
+
+**Cover:** the catalog shows every extension as a card with a picture behind it. Draw it as pixel art at its native
+size (the to-do list's is 200 x 80) - the apps scale it up without smoothing and crop it to fit: the card is about 3:1
+(top and bottom go), so keep the subject a little right of the middle with room around it. The shipped covers are drawn
+by `pixelart/ext_covers.py`. A page can't load the cover from the network: if it shows it too, it embeds it as a
+`data:` address (the generator writes it between `/* cover:start */` and `/* cover:end */` in the page).
 
 **Tabs:** every tab needs a `key` (a-z, 0-9, _, up to 20, unique in the extension), a `name` in German and English
 (up to 20 characters) and an `icon` from the tab library: the white `tab_*` glyphs (`/api/meta` → `tab_icons`, drawn

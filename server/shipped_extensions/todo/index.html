@@ -1,0 +1,824 @@
+<!doctype html>
+<html>
+<head>
+<title>To-do</title>
+<style>
+  [hidden] { display: none !important; }
+  body { user-select: none; -webkit-user-select: none; padding: 12px 16px 40px; }
+  input, textarea { user-select: text; -webkit-user-select: text; }
+  img.px { image-rendering: pixelated; display: block; }
+  svg { display: block; flex: none; }
+  .emo { display: inline-block; text-align: center; line-height: 1; }
+
+  /* the banner: the cover as a scene, like the rules tab's */
+  .banner { position: relative; height: 184px; border-radius: 28px; overflow: hidden; margin-bottom: 6px;
+    background-color: #1a1c2c; background-image: /* cover:start */url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAMgAAABQCAYAAABcbTqwAAAGGklEQVR42u2db2iVVRzHf3d7poSWL+aLuS2ZNDREGMzKP5NuxH3RcsFe9MLKhRqMKalZFG2+WL6Yi6iWZSJGKpuaRi+WDvXFJZjMbWoMBhI1CmNtbCADm1oMNXthd3bvff4/55zn/Pl+QfA+997nec7v/D7n9zvn/PbcRGn5ivsEQZCtCmACCAIgEBRKVtQTtOw/QHvf3AZLGqZ19a/Ss6l1eccvpPuor/uEuRGkZf+BrNeAQy7l9g9PXUj35f3TpW0ZJWSdpI/8PEhLn1wNj5fExrkRww2G3M+pHFEsWW/MBDjiTk+j2NguvcIcBHMRplLNXrxTKK1XsQAHhAjCQI889oTt8b+nf0O6xEGfpopp9PpM5PP8GOG7b1XNj3z9q2PTlJ4q0HcfZPz7Wkc43MBBugTFGkF4O+avXUuJiKiyYSR0dIGi6IZ2LRLpJwUi4IAgzEEgrfXUtdOEWiwfGr58HNEDQgRxUtUzr0lx48OXj0tzLypp26m0Evd5ND1Ef331Hqp5wwpwQFoBgpQLEqn6iyflBsRuWdcNkl1730GvQkzhCANJ7hxb+CqWHSSVDSPU0fIJehZiou6aDVR/8SR112yInLpzTbH8bA76+QyUH22RsnpDosQcpLJhxBYCp+NRl5dNEKKtOFnzEnOEXKjq9d+zXge97tpVm0nUvcqs4c6KvHQ117ZERP2XjtDaVZs9z5d84Q3X93vPfy2dDUT6Afc5SGPbdjq0+wsMRYwHmuHOClcw/MCRUdHuR22P71wzn7BRyFmAQ6yCgOEmOziOpoe43femVLWUA6/Rj/1pbNuufCThAUPm9cd1E9K2X9TAa3SxopeRZU8P/c4z/EKyb+DWLBz7Bm5FHuWRYmk+X5E9PWQFRwYMNziIiIauTbqep3pJCQDBfCWeEZ63MpA4wSEbAKJsi78H4RjtVIHjTtvNB3MOumncYgQA4eD8mcm9DkvYMu5zkOkPr+6/dETqlSkvp8+8jyVsAKJceBTltIADgECa7Z1AIeYgpf8UwQoB1NN8kEoJNotTIn2WawSpa29Cb4bUd1cOwQicde5YGd9VrLr2JtqUqqaXn250HG2hcHKyKWupWM3LEo5zx8qoduM4H0B6mg9STzOcWXWZWM1bu3HcEw7sgwhSXXuTctGUZzWvLDVdXnBgFUvgxF4lGFSo5iU8ehQSDQmqeQGI8akTcazmJQ0rfS3Tlk5Zrg6xhIP1velezQtASN2lU9XuTcVqXgACEap5JQBk2Zx7sAKklET6LCIIpLWeX3A36/UPf1qo5oUgRBAI8qE/3t6ZfaD1SwCik1b3LqLBJHa0w+izw4uJ6Azd6B6lD04jgmgJB29ITK3mBSAaaDA5ISSC4Nm8AERpSEiSat7WO4WBz7On6F6M6RVFSq8ACJRVqGhXzfvS+YefW9J7JfjJFS9wBCAQqnkBCEQxVfPGUeDIKr0CIBCqeT1rsRYWwjsMl2rVvEF8Nqp/B4ogA2P+L7amHEWQKthRt32OrR+VzaZX3/QX8p+DBOlMp+8BlvC2hB0lnKSHhcKrk03tYFb2BCzedt3K2O4WLygACl+bmgyLk107T5TMplc7vmXzU9GWCDBMA0W0TXOvh+iiyT6IbqDEMdh43cf6x+Hkyu+DqA6KLGCE0bxf9ri+f3tZqxLt4JFeSbdRqBooKoPhBwIveBBBJHG8oMB4OW5YAOMA4qeZ0bxjy+cujqVftrz/ObNzHf5wBwCRdaSWfeS3g8Lp/bhgMSG9ig2QXAdw6mQvR3GSik4Ttq2Z74losyqjvnKABBkRWV9PdlhYtV0EKEF+/oBnabzI/rVk73gW9yEbJDxtw7O9Mv49yP/Tq1TXJPOMwtIVjLjSEBnaH7S9uq9WOfWJH/tYLEccGeHgCYoK7V1PpMU+R1z+YLFwHNkdhVUaolo7dVfv2V10+7//F71SQ9TVwXxOY0WZ/KjsMH7bqhsUrH5nUDYlX+zgElUSKyuS9zEW6at3nyMavT6jfDuujk1TeurBo6QXWcUP3ygvIRqb5HZdPLwaUlsc4SAisibuTsHIWqtYuxaJ9FlEEAhyUaK0fAXmIBDkoH8BTKqoAIKbilQAAAAASUVORK5CYII=")/* cover:end */;
+    background-size: cover; background-position: right center; image-rendering: pixelated; }
+  .banner::after { content: ""; position: absolute; inset: 0; pointer-events: none;
+    background: linear-gradient(to top, rgba(8, 8, 16, .94), rgba(8, 8, 16, .6) 48%, rgba(8, 8, 16, 0) 82%),
+      linear-gradient(to right, rgba(8, 8, 16, .5), rgba(8, 8, 16, 0) 62%); }
+  .banner .inner { position: absolute; left: 0; right: 0; bottom: 0; padding: 16px 18px; z-index: 1; display: flex;
+    flex-direction: column; gap: 3px; }
+  .tag { font: 11px Silkscreen, "Pixel Emoji"; letter-spacing: .08em; text-transform: uppercase; color: var(--yellow); }
+  .big { font: 700 28px/31px Silkscreen, "Pixel Emoji"; margin: 0; }
+  .sub { font-size: 14px; line-height: 18px; color: rgba(244, 244, 244, .72); }
+  .barrow { display: flex; align-items: center; gap: 10px; margin-top: 7px; }
+  .bar { flex: 1; display: flex; gap: 3px; }
+  .bar i { flex: 1; height: 8px; background: rgba(255, 255, 255, .16); }
+  .bar i.on { background: var(--lime); }
+  .bar i.part { background: linear-gradient(90deg, var(--lime) 50%, rgba(255, 255, 255, .16) 0); }
+  .made { font: 700 12px Silkscreen; color: var(--lime); white-space: nowrap; }
+  .made.neg { color: var(--orange); }
+  .add { position: absolute; top: 14px; right: 14px; z-index: 2; display: flex; align-items: center; gap: 7px; border: 0;
+    border-radius: 14px; padding: 9px 13px 9px 11px; background: var(--yellow); color: #1a1c2c; cursor: pointer;
+    font: 700 12px Silkscreen; letter-spacing: .04em; box-shadow: 0 3px 0 #b8863e; }
+  .add:active { transform: translateY(2px); box-shadow: 0 1px 0 #b8863e; }
+
+  /* sections and cards (like the rule cards: the card does the main thing, the part behind the line edits) */
+  .section { display: flex; align-items: center; gap: 8px; margin: 22px 4px 10px; }
+  .section .m-label { flex: 1; }
+  .section .n { font: 700 11px Silkscreen; color: var(--muted); }
+  .list { display: flex; flex-direction: column; gap: 10px; }
+  .card { position: relative; display: flex; align-items: stretch; border-radius: 22px; transition: transform .1s, opacity .3s;
+    background: linear-gradient(135deg, #1e2233, #14161f); }
+  .card.acc { background: linear-gradient(135deg, #1b3532, #131e22); }
+  .card.dec { background: linear-gradient(135deg, #3a1a2a, #1e1219); }
+  .card.down { transform: scale(.97); }
+  .card .tap { flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; padding: 13px 8px 13px 13px; cursor: pointer; }
+  .tile { position: relative; width: 50px; height: 50px; flex: none; border-radius: 16px; background: rgba(255, 255, 255, .07);
+    display: flex; align-items: center; justify-content: center; }
+  .tile .none { opacity: .3; }
+  .tile .chk { position: absolute; right: -6px; bottom: -6px; }
+  .main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+  .name { font-weight: 600; font-size: 17px; line-height: 20px; white-space: nowrap; overflow: hidden; }
+  .name > span { display: inline-block; }
+  .name.slide > span { animation: slide var(--dur, 6s) ease-in-out infinite; }
+  @keyframes slide { 0%, 18% { transform: translateX(0); } 50%, 68% { transform: translateX(var(--d)); } 100% { transform: translateX(0); } }
+  .meta { display: flex; align-items: center; gap: 6px; font-size: 12px; line-height: 16px; color: var(--muted);
+    white-space: nowrap; overflow: hidden; }
+  .meta .r { display: inline-flex; align-items: center; gap: 3px; color: var(--cyan); flex: none; }
+  .meta .gone { color: var(--muted); }
+  .when { font: 10px Silkscreen; color: var(--yellow); background: rgba(255, 205, 117, .12); padding: 2px 6px;
+    border-radius: 7px; flex: none; }
+  .pips { display: flex; gap: 3px; margin-top: 3px; }
+  .pips i { width: 14px; height: 5px; background: rgba(255, 255, 255, .15); }
+  .pips i.on { background: var(--yellow); }
+  .val { font: 700 18px Silkscreen; flex: none; }
+  .val.pos { color: var(--lime); }
+  .val.neg { color: var(--orange); }
+  .step { border: 0; border-radius: 10px; padding: 5px 8px; background: rgba(255, 255, 255, .08); color: var(--text);
+    font: 700 11px Silkscreen; cursor: pointer; flex: none; }
+  .divider { width: 2px; margin: 10px 0; flex: none; background-image: linear-gradient(rgba(255, 255, 255, .2) 50%, transparent 0);
+    background-size: 2px 4px; }
+  .side { width: 56px; flex: none; border: 0; background: none; display: flex; align-items: center; justify-content: center;
+    cursor: pointer; padding: 0; }
+  .card.done { opacity: .62; }
+  .card.done .name { text-decoration: line-through; text-decoration-thickness: 2px; }
+  .card.done .tile > :not(.chk) { filter: saturate(.35); }
+  .card.busy .tap { cursor: progress; }
+  .card.ticked { animation: tick .45s ease-out; }
+  @keyframes tick { 40% { transform: scale(1.03); } 100% { transform: scale(1); } }
+  .pop { position: absolute; right: 72px; top: 18%; font: 700 18px Silkscreen; pointer-events: none; z-index: 3;
+    animation: rise 1s ease-out forwards; }
+  @keyframes rise { from { transform: translateY(0); opacity: 1; } to { transform: translateY(-36px); opacity: 0; } }
+  .hint { border-radius: 22px; padding: 22px 18px; border: 2px dashed rgba(255, 255, 255, .15); text-align: center;
+    color: var(--muted); font-size: 15px; line-height: 20px; }
+  .hint b { color: var(--text); font-weight: 600; }
+
+  /* the editor */
+  .bar-top { display: flex; align-items: center; gap: 12px; margin: 2px 0 18px; }
+  .bar-top .m-title { flex: 1; min-width: 0; font-size: 22px; line-height: 26px; }
+  .corner { width: 40px; height: 40px; border: 0; border-radius: 12px; background: var(--faint); display: flex;
+    align-items: center; justify-content: center; cursor: pointer; flex: none; }
+  .field { display: flex; flex-direction: column; gap: 8px; margin-bottom: 20px; }
+  .lab { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .textbtn { border: 0; background: none; padding: 0; color: var(--muted); font-size: 13px; cursor: pointer; }
+  .namerow { display: flex; gap: 10px; align-items: center; }
+  .iconbtn { width: 50px; height: 50px; flex: none; border: 0; border-radius: 16px; background: var(--faint); display: flex;
+    align-items: center; justify-content: center; cursor: pointer; }
+  .iconbtn .none { opacity: .55; }
+  .seg { display: flex; gap: 4px; padding: 4px; border-radius: 16px; background: var(--faint); }
+  .seg button { flex: 1; border: 0; border-radius: 12px; padding: 10px 8px; background: none; color: var(--muted); cursor: pointer;
+    font: 700 12px Silkscreen; letter-spacing: .04em; }
+  .seg button.on { background: var(--text); color: #000; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+  .chip { border: 0; border-radius: 12px; padding: 8px 11px; background: var(--faint); color: var(--text); cursor: pointer; font-size: 14px; }
+  .chip.on { background: var(--yellow); color: #1a1c2c; }
+  .stepper { display: flex; align-items: center; gap: 6px; }
+  .stepper b { min-width: 46px; text-align: center; font: 700 14px Silkscreen; }
+  .mini { width: 34px; height: 34px; border: 0; border-radius: 10px; background: var(--faint); color: var(--text); cursor: pointer;
+    display: flex; align-items: center; justify-content: center; font-size: 18px; flex: none; padding: 0; }
+  .mini:disabled { opacity: .35; }
+  .note { font-size: 13px; line-height: 17px; color: var(--muted); }
+  .link { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 14px; background: var(--card2); }
+  .link .main { flex: 1; }
+  .links { display: flex; flex-direction: column; gap: 6px; }
+  .picker { display: flex; flex-direction: column; background: var(--card2); border-radius: 16px; overflow: hidden; }
+  .pick { display: flex; align-items: center; gap: 10px; padding: 11px 14px; border: 0; background: none; color: var(--text);
+    cursor: pointer; text-align: left; font-size: 15px; }
+  .pick + .pick { border-top: 1px solid var(--line); }
+  .pick .main { flex: 1; }
+  .small-btn { border: 0; border-radius: 12px; padding: 9px 13px; background: var(--faint); color: var(--text); cursor: pointer;
+    font-size: 14px; align-self: flex-start; }
+  .total { font: 700 12px Silkscreen; color: var(--lime); }
+  .total.neg { color: var(--orange); }
+  .actions { display: flex; gap: 10px; margin-top: 10px; }
+  .actions .m-button { flex: 1; }
+  input[type=date].m-field { color-scheme: dark; }
+</style>
+<script id="todo-logic">
+/* The rules of the list - pure functions, no page, no bridge (tested in web/tests/unit/todo.test.ts; the Android widget
+   has the same in widget/TodoWidget.kt TodoLogic, both checked against web/tests/unit/todo-vector.json).
+   A task: {id, name, icon?, repeat, start?, times?, taps: [{rule, n}], done?}; repeat.type: "once" {date} (from that day
+   until done), "days" {every} (counted from `start`), "weekdays" {days: 1 = Monday .. 7}, "week" / "month" (once in it),
+   "monthday" {day: 1..31, 0 = the last}. days: {"YYYY-MM-DD": {t: {<task id>: {n, done?, ev?, gain?, name?}}}} - `n`
+   taps that day, `done` = when it got done (a recurring one counts as done for its period: the day, week or month). */
+var TodoLogic = (function () {
+  function pad(n) { return (n < 10 ? "0" : "") + n }
+  function isoDay(d) { return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) }
+  function fromIso(k) { var p = k.split("-"); return new Date(+p[0], +p[1] - 1, +p[2]) }
+  function dayNum(k) { var p = k.split("-"); return Math.round(Date.UTC(+p[0], +p[1] - 1, +p[2]) / 86400000) }
+  function addDays(k, n) { var d = fromIso(k); d.setDate(d.getDate() + n); return isoDay(d) }
+  function weekday(k) { var w = fromIso(k).getDay(); return w === 0 ? 7 : w }            // Monday 1 .. Sunday 7
+  function lastDay(k) { var d = fromIso(k); return new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate() }
+  /** the first day of the period a task is done for, seen from [today] */
+  function periodStart(task, today) {
+    var r = task.repeat
+    if (r.type === "week") return addDays(today, 1 - weekday(today))
+    if (r.type === "month") return today.slice(0, 8) + "01"
+    if (r.type === "once") return r.date < today ? r.date : today
+    return today
+  }
+  function entry(days, day, id) { var d = days[day]; return d && d.t ? d.t[id] || null : null }
+  function inPeriod(task, days, today, fn) {
+    var from = periodStart(task, today)
+    for (var k in days) if (k >= from && k <= today) { var e = entry(days, k, task.id); if (e) fn(e, k) }
+  }
+  /** due on [day] (done or not) */
+  function dueOn(task, day) {
+    var r = task.repeat
+    if (r.type !== "once" && task.start && day < task.start) return false
+    switch (r.type) {
+      case "days": return (dayNum(day) - dayNum(task.start || day)) % (r.every || 1) === 0
+      case "weekdays": return (r.days || []).indexOf(weekday(day)) >= 0
+      case "week": case "month": return true
+      case "monthday": var last = lastDay(day), want = r.day === 0 || r.day > last ? last : r.day; return +day.slice(8) === want
+      case "once": return r.date <= day
+    }
+    return false
+  }
+  function doneNow(task, days, today) {
+    if (task.repeat.type === "once") return !!task.done
+    var done = false
+    inPeriod(task, days, today, function (e) { if (e.done) done = true })
+    return done
+  }
+  /** taps made towards it in its period (a task that needs several) */
+  function clicks(task, days, today) { var n = 0; inPeriod(task, days, today, function (e) { if (!e.done) n += e.n || 0 }); return n }
+  function isOpen(task, days, today) { return dueOn(task, today) && !doneNow(task, days, today) }
+  /** what's done today, the latest first: [{id, e}] */
+  function doneToday(days, today) {
+    var d = days[today], out = []
+    if (d && d.t) for (var id in d.t) if (d.t[id].done) out.push({ id: id, e: d.t[id] })
+    return out.sort(function (a, b) { return a.e.done < b.e.done ? 1 : a.e.done > b.e.done ? -1 : 0 })
+  }
+  /** the next day after today it's due again (null: never - a one-off that's done) */
+  function nextDue(task, days, today) {
+    var r = task.repeat
+    if (r.type === "once") return task.done ? null : r.date > today ? r.date : null
+    if (r.type === "week") return addDays(today, 8 - weekday(today))
+    if (r.type === "month") return isoDay(new Date(+today.slice(0, 4), +today.slice(5, 7), 1))
+    for (var i = 1; i <= 400; i++) { var d = addDays(today, i); if (dueOn(task, d)) return d }
+    return null
+  }
+  /** what one tap of a rule brings: whole numbers, accelerators round up, decelerators down (= applied() in the apps) */
+  function ruleGain(r) {
+    var v = Math.round((r.value || 0) * 1e6) / 1e6
+    return r.kind === "dec" ? -Math.floor(v) : Math.ceil(v)
+  }
+  /** what its taps bring (rules: id -> {kind, value}; gone ones count nothing) */
+  function gainOf(task, rules) {
+    var g = 0
+    ;(task.taps || []).forEach(function (l) { var r = rules[l.rule]; if (r) g += ruleGain(r) * l.n })
+    return g
+  }
+  return { isoDay: isoDay, fromIso: fromIso, addDays: addDays, weekday: weekday, dueOn: dueOn, doneNow: doneNow,
+    clicks: clicks, isOpen: isOpen, doneToday: doneToday, nextDue: nextDue, ruleGain: ruleGain, gainOf: gainOf, entry: entry }
+})()
+</script>
+</head>
+<body>
+<div id="app"></div>
+<script>
+(function () {
+  "use strict"
+  var L = TodoLogic
+  var T = {
+    de: {
+      tag: "To-do", today: "Heute", done: "Erledigt", upcoming: "Demnächst", open: "Offen", add: "Neu",
+      progress: function (a, b) { return a + " von " + b + " erledigt" },
+      made: function (g) { return sign(g) + " heute" },
+      allDone: "Für heute ist alles erledigt.", allDoneSub: "Neue Aufgaben kommen über „Neu“ oben dazu.",
+      noTasks: "Noch keine Aufgaben.", noTasksSub: "Tippe oben auf „Neu“: einmalig oder wiederkehrend, mit Icon und Klicks.",
+      newTask: "Neue Aufgabe", task: "Aufgabe bearbeiten", name: "Bezeichnung", kind: "Art",
+      once: "Einmalig", repeat: "Wiederkehrend", from: "Fällig ab", when: "Wann",
+      times: "Wie oft, bis sie erledigt ist", taps: "Klicks beim Erledigen",
+      tapsHint: "Diese Regeln werden für dich angetippt, sobald die Aufgabe erledigt ist.", brings: function (g) { return "Bringt " + sign(g) },
+      addRule: "Regel verknüpfen", noRules: "Du hast keine antippbaren Regeln.", save: "Speichern", del: "Löschen",
+      sure: "Wirklich löschen?", nameMissing: "Gib der Aufgabe eine Bezeichnung.", daysMissing: "Wähle mindestens einen Tag.",
+      types: { days: "Jeden Tag", every: "Alle … Tage", weekdays: "Wochentage", week: "Jede Woche", month: "Jeden Monat", monthday: "Am … im Monat" },
+      wd: ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"],
+      everyN: function (n) { return n === 1 ? "Jeden Tag" : n === 2 ? "Jeden 2. Tag" : "Alle " + n + " Tage" },
+      daysUnit: "Tage", weekNote: "Einmal pro Woche – bleibt in der Liste, bis du sie erledigt hast.",
+      monthNote: "Einmal pro Monat – bleibt in der Liste, bis du sie erledigt hast.",
+      everyNote: "Ab heute gezählt.", onceNote: "Bleibt in der Liste, bis du sie erledigt hast.",
+      week: "Jede Woche", month: "Jeden Monat", last: "Letzter",
+      monthday: function (d) { return d === 0 ? "Am Monatsletzten" : "Am " + d + ". im Monat" },
+      onceText: function (d, today) { return d === today ? "Einmalig" : d < today ? "Seit " + nice(d) : "Am " + nice(d) },
+      tomorrow: "Morgen",
+      timesN: function (n) { return n + "×" },
+      timesNote: function (n) { return n === 1 ? "Ein Tipp, und sie ist erledigt." : "Erst nach " + n + " Tipps erledigt." },
+      doneToast: function (name, gain) { return "Erledigt: " + name + (gain ? " (" + sign(gain) + ")" : "") },
+      undone: function (name) { return "Zurück in der Liste: " + name },
+      undo: "Rückgängig", stepBack: "Einen Tipp zurück", edit: "Bearbeiten", back: "Zurück",
+      doneAt: function (time) { return "erledigt " + time },
+      noneDone: "Heute ist noch nichts erledigt.", doneSum: function (n) { return n + " erledigt" },
+      offline: "To-do braucht eine Verbindung – bist du online?", ruleGone: "Regel gelöscht",
+      icon: "Icon wählen", noIcon: "Ohne Icon", iconOld: "Icons wählen geht erst mit der neuesten Version der App.",
+    },
+    en: {
+      tag: "To-do", today: "Today", done: "Done", upcoming: "Coming up", open: "Open", add: "New",
+      progress: function (a, b) { return a + " of " + b + " done" },
+      made: function (g) { return sign(g) + " today" },
+      allDone: "Everything's done for today.", allDoneSub: "New tasks come in with \"New\" at the top.",
+      noTasks: "No tasks yet.", noTasksSub: "Tap \"New\" at the top: once or recurring, with an icon and taps.",
+      newTask: "New task", task: "Edit task", name: "Name", kind: "Kind",
+      once: "Once", repeat: "Recurring", from: "Due from", when: "When",
+      times: "How often until it's done", taps: "Taps when done",
+      tapsHint: "These rules are tapped for you as soon as the task is done.", brings: function (g) { return "Brings " + sign(g) },
+      addRule: "Link a rule", noRules: "You have no tappable rules.", save: "Save", del: "Delete",
+      sure: "Really delete?", nameMissing: "Give the task a name.", daysMissing: "Pick at least one day.",
+      types: { days: "Every day", every: "Every … days", weekdays: "Weekdays", week: "Every week", month: "Every month", monthday: "On day … of the month" },
+      wd: ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"],
+      everyN: function (n) { return n === 1 ? "Every day" : n === 2 ? "Every other day" : "Every " + n + " days" },
+      daysUnit: "days", weekNote: "Once a week – stays in the list until you've done it.",
+      monthNote: "Once a month – stays in the list until you've done it.",
+      everyNote: "Counted from today.", onceNote: "Stays in the list until you've done it.",
+      week: "Every week", month: "Every month", last: "Last",
+      monthday: function (d) { return d === 0 ? "On the last day of the month" : "On day " + d + " of the month" },
+      onceText: function (d, today) { return d === today ? "Once" : d < today ? "Since " + nice(d) : "On " + nice(d) },
+      tomorrow: "Tomorrow",
+      timesN: function (n) { return n + "×" },
+      timesNote: function (n) { return n === 1 ? "One tap and it's done." : "Done only after " + n + " taps." },
+      doneToast: function (name, gain) { return "Done: " + name + (gain ? " (" + sign(gain) + ")" : "") },
+      undone: function (name) { return "Back in the list: " + name },
+      undo: "Undo", stepBack: "One tap back", edit: "Edit", back: "Back",
+      doneAt: function (time) { return "done " + time },
+      noneDone: "Nothing done yet today.", doneSum: function (n) { return n + " done" },
+      offline: "To-do needs a connection – are you online?", ruleGone: "Rule deleted",
+      icon: "Choose an icon", noIcon: "No icon", iconOld: "Choosing icons needs the latest version of the app.",
+    },
+  }
+  var t = T.de, lang = "de"
+  var mode = "all"               // the tab: "list", "done"; none (older apps) = everything on one page
+  var view = "list"              // list | task (the editor)
+  var tasks = [], byId = {}, rules = {}, ruleList = [], days = {}
+  var today = L.isoDay(new Date())
+  var draft = null, picking = false, sure = false
+  var busy = {}
+  var justDone = null            // the task that just got done: its card ticks once
+  var pop = null                 // {id, text, neg}: what a task's taps brought, rising from its card
+  var held = false               // the app's tab swipe held (while a task is created / edited)
+  var app = document.getElementById("app")
+
+  function pad(n) { return (n < 10 ? "0" : "") + n }
+  function locale() { return lang === "de" ? "de-DE" : "en-US" }
+  function nice(k) { return L.fromIso(k).toLocaleDateString(locale(), { weekday: "short", day: "numeric", month: "short" }) }
+  function num(n) { return (Math.round(Math.abs(n) * 10) / 10).toLocaleString(locale()) }
+  function sign(n) { return (n >= 0 ? "+" : "−") + num(n) }
+  function newId() { return (Date.now().toString(36) + Math.random().toString(36).slice(2, 7)).slice(0, 20) }
+  function open() { return tasks.filter(function (x) { return L.isOpen(x, days, today) }) }
+  function doneToday() { return L.doneToday(days, today) }
+  function upcoming() {
+    var shown = {}
+    open().forEach(function (x) { shown[x.id] = true })
+    doneToday().forEach(function (d) { shown[d.id] = true })
+    return tasks.filter(function (x) { return !shown[x.id] }).map(function (x) { return { task: x, next: L.nextDue(x, days, today) } })
+      .filter(function (u) { return u.next }).sort(function (a, b) { return a.next < b.next ? -1 : a.next > b.next ? 1 : 0 })
+  }
+  function repeatText(task) {
+    var r = task.repeat
+    switch (r.type) {
+      case "days": return t.everyN(r.every || 1)
+      case "weekdays": return r.days.length === 7 ? t.everyN(1) : r.days.slice().sort().map(function (d) { return t.wd[d - 1] }).join(", ")
+      case "week": return t.week
+      case "month": return t.month
+      case "monthday": return t.monthday(r.day)
+      case "once": return t.onceText(r.date, today)
+    }
+    return ""
+  }
+
+  // ---- data (server: tasks / days collections, checked against the manifest's schema)
+  function load() {
+    today = L.isoDay(new Date())
+    return Promise.all([
+      // an app from before the rules bridge answers "unknown method": then it's a plain list
+      momentum.rules.list().catch(function () { return [] }).then(function (list) {
+        ruleList = list
+        rules = {}
+        list.forEach(function (r) { rules[r.id] = r })
+      }),
+      loadAll("tasks").then(function (docs) {
+        tasks = docs.map(function (d) { var x = d.value; x.id = d.key; return x })
+          .sort(function (a, b) { return (a.repeat.type === "once") - (b.repeat.type === "once") || (a.created || "").localeCompare(b.created || "") })
+        byId = {}
+        tasks.forEach(function (x) { byId[x.id] = x })
+      }),
+      momentum.data.list("days", { order: "-key", limit: 40 }).then(function (r) {
+        days = {}
+        r.docs.forEach(function (d) { days[d.key] = d.value })
+      }),
+    ])
+  }
+  function loadAll(col, offset, acc) {
+    offset = offset || 0
+    acc = acc || []
+    return momentum.data.list(col, { order: "key", offset: offset, limit: 100 }).then(function (r) {
+      acc = acc.concat(r.docs)
+      return acc.length < r.total && r.docs.length ? loadAll(col, acc.length, acc) : acc
+    })
+  }
+  /** changes one day (read fresh first: the other tab or the widget may have written meanwhile) */
+  function changeDay(day, fn) {
+    return momentum.data.get("days", day).then(function (doc) {
+      doc = doc && doc.t ? doc : { t: {} }
+      fn(doc.t)
+      for (var id in doc.t) if (!doc.t[id].n && !doc.t[id].done) delete doc.t[id]
+      days[day] = doc
+      if (Object.keys(doc.t).length) return momentum.data.put("days", day, doc)
+      return momentum.data.delete("days", day).catch(function () {})
+    })
+  }
+  function saveTask(task) {
+    var v = {}
+    for (var k in task) if (k !== "id") v[k] = task[k]
+    return momentum.data.put("tasks", task.id, v)
+  }
+  /** old days and finished one-offs go (the storage is limited) */
+  function tidy() {
+    var cut = L.addDays(today, -62), week = L.addDays(today, -7)
+    momentum.data.list("days", { order: "key", limit: 20 }).then(function (r) {
+      r.docs.forEach(function (d) { if (d.key < cut) momentum.data.delete("days", d.key).catch(function () {}) })
+    }).catch(function () {})
+    tasks.forEach(function (x) {
+      if (x.repeat.type === "once" && x.done && x.done < week) momentum.data.delete("tasks", x.id).catch(function () {})
+    })
+  }
+  function fail(e) {
+    momentum.toast(e && e.status === 0 ? t.offline : (e && e.message) || t.offline)
+  }
+
+  // ---- doing tasks
+  function bump(task) {
+    if (busy[task.id]) return
+    var times = task.times || 1
+    if (L.clicks(task, days, today) + 1 >= times) return complete(task)
+    busy[task.id] = true
+    var e = L.entry(days, today, task.id)
+    days[today] = days[today] || { t: {} }
+    days[today].t[task.id] = { n: (e ? e.n || 0 : 0) + 1, name: task.name }      // shown at once
+    render()
+    changeDay(today, function (x) {
+      var y = x[task.id] || { n: 0 }
+      y.n = (y.n || 0) + 1
+      y.name = task.name
+      x[task.id] = y
+    }).catch(fail).then(function () { busy[task.id] = false; render() })
+  }
+  function complete(task) {
+    busy[task.id] = true
+    render()
+    var ev = [], gain = 0, problem = null
+    var links = (task.taps || []).filter(function (l) { return rules[l.rule] })
+    var chain = Promise.resolve()
+    links.forEach(function (l) {
+      for (var i = 0; i < l.n; i++) chain = chain.then(function () {
+        if (problem) return
+        return momentum.rules.tap(l.rule).then(function (r) {
+          if (r.event) ev.push(r.event)
+          gain += r.delta || 0
+        }, function (e) { problem = e })
+      })
+    })
+    return chain.then(function () {
+      return changeDay(today, function (x) {
+        var e = x[task.id] || { n: 0 }
+        x[task.id] = { n: (e.n || 0) + 1, done: new Date().toISOString(), ev: ev, gain: gain, name: task.name }
+      })
+    }).then(function () {
+      if (task.repeat.type === "once") { task.done = today; return saveTask(task) }
+    }).then(function () {
+      if (problem) fail(problem); else momentum.toast(t.doneToast(task.name, gain))
+      justDone = task.id
+      if (gain) pop = { id: task.id, text: sign(gain), neg: gain < 0 }
+    }, fail).then(function () {
+      busy[task.id] = false
+      render()
+    })
+  }
+  function stepBack(task) {
+    if (busy[task.id]) return
+    busy[task.id] = true
+    changeDay(today, function (x) { if (x[task.id]) x[task.id].n = Math.max(0, (x[task.id].n || 0) - 1) })
+      .catch(fail).then(function () { busy[task.id] = false; render() })
+  }
+  /** a done task back into the list: its taps are taken back, its last tap with them */
+  function undoDone(id) {
+    var e = L.entry(days, today, id)
+    if (!e || busy[id]) return
+    busy[id] = true
+    render()
+    var problem = null
+    var chain = Promise.resolve()
+    ;(e.ev || []).slice().reverse().forEach(function (ev) {
+      chain = chain.then(function () { return momentum.rules.undo(ev).catch(function (x) { problem = problem || x }) })
+    })
+    chain.then(function () {
+      return changeDay(today, function (x) {
+        var y = x[id]
+        if (y) x[id] = { n: Math.max(0, (y.n || 1) - 1), name: y.name }
+      })
+    }).then(function () {
+      var task = byId[id]
+      if (task && task.repeat.type === "once" && task.done) { task.done = null; return saveTask(task) }
+    }).then(function () {
+      if (problem) fail(problem); else momentum.toast(t.undone(e.name || ""))
+    }, fail).then(function () { busy[id] = false; render() })
+  }
+
+  // ---- drawing
+  function h(tag, attrs) {
+    var el = document.createElement(tag)
+    for (var k in attrs || {}) {
+      var v = attrs[k]
+      if (v == null || v === false) continue
+      if (k === "class") el.className = v
+      else if (k === "text") el.textContent = v
+      else if (k.slice(0, 2) === "on") el.addEventListener(k.slice(2), v)
+      else el.setAttribute(k, v === true ? "" : v)
+    }
+    for (var i = 2; i < arguments.length; i++) {
+      var c = arguments[i]
+      if (c == null || c === false) continue
+      ;[].concat(c).forEach(function (x) { if (x != null && x !== false) el.appendChild(typeof x === "string" ? document.createTextNode(x) : x) })
+    }
+    return el
+  }
+  /** an icon like a rule's: a sprite name or one emoji */
+  function icon(name, size) {
+    size = size || 18
+    if (/^[a-z0-9_]+$/.test(name || "")) return h("img", { class: "px", src: "sprites/icons/" + name + ".png", width: size, height: size, alt: "" })
+    return h("span", { class: "emo", style: "font-size:" + size + "px;width:" + size + "px" }, name || "")
+  }
+  /** a pixel drawing (the app's crisp controls): cells [x, y, w, h, colour] on a cols x rows grid */
+  function grid(cols, rows, cells, w, hgt) {
+    var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + w + '" height="' + hgt + '" viewBox="0 0 ' + cols + " " + rows + '" shape-rendering="crispEdges">'
+    cells.forEach(function (c) { svg += '<rect x="' + c[0] + '" y="' + c[1] + '" width="' + c[2] + '" height="' + c[3] + '" fill="' + c[4] + '"/>' })
+    var box = h("span", { style: "display:block;flex:none;line-height:0" })
+    box.innerHTML = svg + "</svg>"
+    return box
+  }
+  function block(cols, rows, fill, outline, light, shade) {
+    var cells = [[1, 0, cols - 2, 1, outline], [1, rows - 1, cols - 2, 1, outline], [0, 1, 1, rows - 2, outline], [cols - 1, 1, 1, rows - 2, outline],
+      [1, 1, cols - 2, rows - 2, fill]]
+    if (light) cells.push([1, 1, cols - 2, 1, light])
+    if (shade) cells.push([1, rows - 2, cols - 2, 1, shade])
+    return cells
+  }
+  var TICK = [[2, 5], [3, 6], [4, 7], [5, 6], [6, 5], [7, 4], [8, 3]]
+  /** the task's box: empty (dashed while its taps run), or lime with a tick */
+  function checkbox(on, waiting) {
+    var cells = on ? block(11, 11, "#a7f070", "#1a1c2c", "#d4ffb0", "#5fb04a").concat(TICK.map(function (p) { return [p[0], p[1], 1, 2, "#1a1c2c"] }))
+      : waiting ? block(11, 11, "#ffcd75", "#1a1c2c", "#ffe3a8", "#e0a84e") : block(11, 11, "#1a1c2c", "#c2d3dc", "#333c57")
+    return h("span", { class: "chk" }, grid(11, 11, cells, 22, 22))
+  }
+  var INFO_I = [[5, 2], [5, 3], [4, 5], [5, 5], [5, 6], [5, 7], [5, 8], [4, 9], [5, 9], [6, 9]]
+  function infoIcon() {
+    return grid(11, 12, block(11, 12, "rgba(255,255,255,0.08)", "rgba(255,255,255,0.4)", "rgba(255,255,255,0.13)")
+      .concat(INFO_I.map(function (p) { return [p[0], p[1], 1, 1, "rgba(244,244,244,0.8)"] })), 30, 33)
+  }
+  var UNDO = [[3, 2], [2, 3], [3, 3], [1, 4], [2, 4], [3, 4], [4, 4], [5, 4], [6, 4], [7, 4], [2, 5], [3, 5], [8, 5], [3, 6], [8, 6],
+    [8, 7], [7, 8], [3, 9], [4, 9], [5, 9], [6, 9]]
+  function undoIcon() {
+    return grid(11, 12, block(11, 12, "rgba(255,255,255,0.08)", "rgba(255,255,255,0.4)", "rgba(255,255,255,0.13)")
+      .concat(UNDO.map(function (p) { return [p[0], p[1], 1, 1, "rgba(244,244,244,0.85)"] })), 30, 33)
+  }
+  function tile(task, box) {
+    return h("div", { class: "tile" }, task && task.icon ? icon(task.icon, 30) : h("span", { class: "none" }, icon("check", 30)), box)
+  }
+  function kindOf(task) {
+    var g = L.gainOf(task, rules)
+    return g > 0 ? "acc" : g < 0 ? "dec" : ""
+  }
+  function ruleBits(task, max) {
+    var out = []
+    ;(task.taps || []).slice(0, max || 3).forEach(function (l) {
+      var r = rules[l.rule]
+      out.push(r ? h("span", { class: "r" }, icon(r.icon, 13), l.n > 1 ? "×" + l.n : null) : h("span", { class: "r gone", text: t.ruleGone }))
+    })
+    if ((task.taps || []).length > (max || 3)) out.push(h("span", { text: "…" }))
+    return out
+  }
+  /** a name on one line: too long, it slides to its end and back (like a rule card's) */
+  function slideNames() {
+    app.querySelectorAll(".name").forEach(function (el) {
+      var inner = el.firstChild
+      var over = inner ? inner.scrollWidth - el.clientWidth : 0
+      if (over > 2) {
+        el.classList.add("slide")
+        el.style.setProperty("--d", -over + "px")
+        el.style.setProperty("--dur", Math.max(4, over / 22 + 3) + "s")
+      }
+    })
+  }
+  function pressable(card) {
+    function up() { card.classList.remove("down") }
+    card.addEventListener("pointerdown", function (e) { if (!e.target.closest(".side,.step")) card.classList.add("down") })
+    card.addEventListener("pointerup", up)
+    card.addEventListener("pointerleave", up)
+    card.addEventListener("pointercancel", up)
+    return card
+  }
+  function gainVal(g) { return g ? h("span", { class: "val " + (g > 0 ? "pos" : "neg"), text: sign(g) }) : null }
+
+  /** an open task: the card ticks it off (several taps: one more), the part behind the line edits it */
+  function openCard(task) {
+    var times = task.times || 1, n = L.clicks(task, days, today), waiting = !!busy[task.id]
+    var pips = times > 1 && times <= 12 ? h("div", { class: "pips" }, Array.apply(null, Array(times)).map(function (_, i) {
+      return h("i", { class: i < n ? "on" : "" })
+    })) : null
+    var meta = h("div", { class: "meta" },
+      task.repeat.type === "once" && task.repeat.date < today ? h("span", { class: "when", text: repeatText(task) }) : h("span", { text: repeatText(task) }),
+      ruleBits(task),
+      times > 12 ? h("span", { text: n + "/" + times }) : null)
+    return pressable(h("div", { class: "card task " + kindOf(task) + (waiting ? " busy" : ""), "data-id": task.id },
+      h("div", { class: "tap", onclick: function () { bump(task) } },
+        tile(task, checkbox(false, waiting && n + 1 >= times)),
+        h("div", { class: "main" }, h("div", { class: "name" }, h("span", { text: task.name })), meta, pips),
+        n > 0 ? h("button", { class: "step back1", "aria-label": t.stepBack, title: t.stepBack,
+          onclick: function (e) { e.stopPropagation(); stepBack(task) } }, "−1") : gainVal(L.gainOf(task, rules))),
+      h("i", { class: "divider" }),
+      h("button", { class: "side edit", "aria-label": t.edit, title: t.edit, onclick: function () { openTask(task) } }, infoIcon()),
+      popFor(task.id)))
+  }
+  /** done today: the card takes it back (and its taps), the part behind the line edits it */
+  function doneCard(d) {
+    var task = byId[d.id], at = new Date(d.e.done)
+    var card = h("div", { class: "card done-row done " + (task ? kindOf(task) : "") + (justDone === d.id ? " ticked" : ""), "data-id": d.id },
+      h("div", { class: "tap", onclick: function () { undoDone(d.id) } },
+        tile(task, checkbox(true)),
+        h("div", { class: "main" }, h("div", { class: "name" }, h("span", { text: (task && task.name) || d.e.name || "?" })),
+          h("div", { class: "meta" }, h("span", { text: t.doneAt(pad(at.getHours()) + ":" + pad(at.getMinutes())) }))),
+        gainVal(d.e.gain || 0)),
+      h("i", { class: "divider" }),
+      task ? h("button", { class: "side edit", "aria-label": t.edit, title: t.edit, onclick: function () { openTask(task) } }, infoIcon())
+        : h("button", { class: "side undo", "aria-label": t.undo, title: t.undo, disabled: busy[d.id], onclick: function () { undoDone(d.id) } }, undoIcon()),
+      popFor(d.id))
+    return pressable(card)
+  }
+  /** not today: when it comes, a tap edits it */
+  function upcomingCard(u) {
+    var task = u.task
+    var when = u.next === L.addDays(today, 1) ? t.tomorrow : nice(u.next)
+    return pressable(h("div", { class: "card later " + kindOf(task), "data-id": task.id },
+      h("div", { class: "tap", onclick: function () { openTask(task) } },
+        tile(task, null),
+        h("div", { class: "main" }, h("div", { class: "name" }, h("span", { text: task.name })),
+          h("div", { class: "meta" }, h("span", { class: "when", text: when }), task.repeat.type !== "once" ? h("span", { text: repeatText(task) }) : null, ruleBits(task, 2))),
+        gainVal(L.gainOf(task, rules))),
+      h("i", { class: "divider" }),
+      h("button", { class: "side edit", "aria-label": t.edit, title: t.edit, onclick: function () { openTask(task) } }, infoIcon())))
+  }
+  function popFor(id) {
+    if (!pop || pop.id !== id) return null
+    var p = pop
+    return h("span", { class: "pop", style: "color:var(--" + (p.neg ? "orange" : "lime") + ")", text: p.text })
+  }
+  function section(title, n, id) {
+    return h("div", { class: "section", id: id }, h("span", { class: "m-label", text: title }), n != null ? h("span", { class: "n", text: String(n) }) : null)
+  }
+  function banner(title, sub, doneN, total, gain, withAdd) {
+    var segs = Math.max(1, Math.min(total, 20))
+    var filled = total ? doneN / total * segs : 0
+    return h("div", { class: "banner", id: "banner" },
+      withAdd ? h("button", { class: "add", id: "new", "aria-label": t.newTask, onclick: function () { openTask(null) } },
+        grid(7, 7, [[3, 0, 1, 7, "#1a1c2c"], [0, 3, 7, 1, "#1a1c2c"]], 12, 12), t.add) : null,
+      h("div", { class: "inner" },
+        h("span", { class: "tag", text: t.tag }),
+        h("h1", { class: "big", id: "title", text: title }),
+        h("span", { class: "sub", id: "sub", text: sub }),
+        total ? h("div", { class: "barrow" }, h("div", { class: "bar", id: "meter" }, Array.apply(null, Array(segs)).map(function (_, i) {
+          return h("i", { class: i + 1 <= filled ? "on" : i < filled ? "part" : "" })
+        })), gain ? h("span", { class: "made" + (gain < 0 ? " neg" : ""), id: "made", text: t.made(gain) }) : null) : null))
+  }
+
+  function listView() {
+    var items = open(), done = doneToday(), later = upcoming()
+    var gain = done.reduce(function (s, d) { return s + (d.e.gain || 0) }, 0)
+    var total = items.length + done.length
+    var out = [banner(t.today, nice(today) + (total ? " · " + t.progress(done.length, total) : ""), done.length, total, gain, true)]
+    if (!tasks.length) out.push(h("div", { class: "hint", id: "noTasks", style: "margin-top:16px" },
+      h("b", { text: t.noTasks }), h("br"), t.noTasksSub))
+    else {
+      out.push(section(t.open, items.length || null, "openTitle"))
+      if (!items.length) out.push(h("div", { class: "hint", id: "allDone" }, h("b", { text: t.allDone }), h("br"), t.allDoneSub))
+      else out.push(h("div", { class: "list", id: "open" }, items.map(openCard)))
+      if (done.length) out.push(section(t.done, done.length, "doneTitle"), doneList(done))
+      if (later.length) out.push(section(t.upcoming, later.length, "laterTitle"), h("div", { class: "list", id: "later" }, later.map(upcomingCard)))
+    }
+    return out
+  }
+  function doneList(done) {
+    if (!done.length) return h("div", { class: "hint", id: "noneDone", text: t.noneDone })
+    return h("div", { class: "list", id: "doneList" }, done.map(doneCard))
+  }
+  function doneView() {
+    var done = doneToday(), gain = done.reduce(function (s, d) { return s + (d.e.gain || 0) }, 0)
+    var total = done.length + open().length
+    return [banner(t.done, nice(today) + " · " + t.doneSum(done.length), done.length, total, gain, false),
+      h("div", { style: "height:14px" }), doneList(done)]
+  }
+
+  // the editor: one task
+  function openTask(task) {
+    draft = task ? JSON.parse(JSON.stringify(task)) : { id: null, name: "", repeat: { type: "once", date: today }, times: 1, taps: [] }
+    picking = false
+    sure = false
+    view = "task"
+    render()
+    window.scrollTo(0, 0)
+    if (!task) { var n = app.querySelector("#name"); if (n) n.focus() }
+  }
+  function typeOf(r) { return r.type === "days" && (r.every || 1) > 1 ? "every" : r.type }
+  function setType(k) {
+    var r = draft.repeat, old = typeOf(r)
+    if (k === old) return
+    draft.repeat = k === "days" ? { type: "days", every: 1 } : k === "every" ? { type: "days", every: 2 }
+      : k === "weekdays" ? { type: "weekdays", days: [L.weekday(today)] } : k === "monthday" ? { type: "monthday", day: +today.slice(8) }
+      : k === "once" ? { type: "once", date: today } : { type: k }
+    render()
+  }
+  function stepper(id, value, label, min, max, onset) {
+    return h("div", { class: "stepper", id: id },
+      h("button", { class: "mini minus", "aria-label": "−", disabled: value <= min, onclick: function () { onset(Math.max(min, value - 1)) } }, "−"),
+      h("b", { text: label }),
+      h("button", { class: "mini plus", "aria-label": "+", disabled: value >= max, onclick: function () { onset(Math.min(max, value + 1)) } }, "+"))
+  }
+  function taskView() {
+    var d = draft, r = d.repeat, type = typeOf(r), once = r.type === "once"
+    var out = [h("div", { class: "bar-top" },
+      h("button", { class: "corner", id: "back", "aria-label": t.back, onclick: function () { view = "list"; render() } }, icon("ui_back", 16)),
+      h("h1", { class: "m-title", id: "title", text: d.id ? t.task : t.newTask }))]
+    var name = h("input", { class: "m-field", id: "name", maxlength: 80, value: d.name, placeholder: t.name,
+      oninput: function () { d.name = name.value } })
+    var pick = h("button", { class: "iconbtn", id: "icon", "aria-label": t.icon, title: t.icon, onclick: chooseIcon },
+      d.icon ? icon(d.icon, 30) : h("span", { class: "none" }, icon("ui_plus", 16)))
+    out.push(h("div", { class: "field" },
+      h("div", { class: "lab" }, h("span", { class: "m-label", text: t.name }),
+        d.icon ? h("button", { class: "textbtn", id: "noIcon", onclick: function () { delete d.icon; render() } }, t.noIcon) : null),
+      h("div", { class: "namerow" }, pick, name)))
+    // once or again and again
+    out.push(h("div", { class: "field" }, h("span", { class: "m-label", text: t.kind }),
+      h("div", { class: "seg", id: "kind" },
+        h("button", { class: once ? "on" : "", "data-kind": "once", onclick: function () { setType("once") } }, t.once),
+        h("button", { class: once ? "" : "on", "data-kind": "repeat", onclick: function () { if (once) setType("days") } }, t.repeat))))
+    var detail = null
+    if (type === "every") detail = [stepper("every", r.every, r.every + " " + t.daysUnit, 2, 365, function (v) { r.every = v; render() }),
+      h("span", { class: "note", text: t.everyNote })]
+    else if (type === "weekdays") detail = h("div", { class: "chips", id: "weekdays" }, t.wd.map(function (w, i) {
+      var on = r.days.indexOf(i + 1) >= 0
+      return h("button", { class: "chip" + (on ? " on" : ""), "data-wd": i + 1, onclick: function () {
+        r.days = on ? r.days.filter(function (x) { return x !== i + 1 }) : r.days.concat([i + 1]).sort()
+        render()
+      } }, w)
+    }))
+    else if (type === "week") detail = h("span", { class: "note", text: t.weekNote })
+    else if (type === "month") detail = h("span", { class: "note", text: t.monthNote })
+    else if (type === "monthday") detail = h("div", { class: "chips" },
+      stepper("monthday", r.day || 1, r.day === 0 ? "–" : r.day + ".", 1, 31, function (v) { r.day = v; render() }),
+      h("button", { class: "chip" + (r.day === 0 ? " on" : ""), id: "lastDay", onclick: function () { r.day = r.day === 0 ? 1 : 0; render() } }, t.last))
+    if (once) {
+      var date = h("input", { class: "m-field", type: "date", id: "date", value: r.date, min: r.date < today ? r.date : today,
+        onchange: function () { if (date.value) r.date = date.value } })
+      out.push(h("div", { class: "field" }, h("span", { class: "m-label", text: t.from }), date, h("span", { class: "note", text: t.onceNote })))
+    } else out.push(h("div", { class: "field" }, h("span", { class: "m-label", text: t.when }),
+      h("div", { class: "chips", id: "types" }, ["days", "every", "weekdays", "week", "month", "monthday"].map(function (k) {
+        return h("button", { class: "chip" + (k === type ? " on" : ""), "data-type": k, onclick: function () { setType(k) } }, t.types[k])
+      })), detail))
+    // how often
+    out.push(h("div", { class: "field" }, h("span", { class: "m-label", text: t.times }),
+      stepper("times", d.times || 1, t.timesN(d.times || 1), 1, 99, function (v) { d.times = v; render() }),
+      h("span", { class: "note", text: t.timesNote(d.times || 1) })))
+    // the taps
+    var linked = d.taps.map(function (l) {
+      var rule = rules[l.rule]
+      return h("div", { class: "link", "data-rule": l.rule },
+        rule ? icon(rule.icon, 22) : icon("ui_close", 14),
+        h("div", { class: "main" }, h("span", { text: rule ? rule.name : t.ruleGone })),
+        stepper(null, l.n, "×" + l.n, 0, 20, function (v) {
+          if (v === 0) d.taps = d.taps.filter(function (x) { return x !== l }); else l.n = v
+          render()
+        }))
+    })
+    var free = ruleList.filter(function (x) { return !d.taps.some(function (l) { return l.rule === x.id }) })
+    var g = L.gainOf(d, rules)
+    out.push(h("div", { class: "field" },
+      h("div", { class: "lab" }, h("span", { class: "m-label", text: t.taps }), g ? h("span", { class: "total" + (g < 0 ? " neg" : ""), id: "brings", text: t.brings(g) }) : null),
+      h("span", { class: "note", text: t.tapsHint }),
+      linked.length ? h("div", { class: "links", id: "linked" }, linked) : null,
+      !ruleList.length ? h("span", { class: "note", text: t.noRules })
+        : picking ? h("div", { class: "picker", id: "picker" }, free.map(function (x) {
+          return h("button", { class: "pick", "data-rule": x.id, onclick: function () {
+            d.taps.push({ rule: x.id, n: 1 })
+            picking = false
+            render()
+          } }, icon(x.icon, 22), h("span", { class: "main", text: x.name }),
+            h("span", { class: "val " + (x.kind === "dec" ? "neg" : "pos"), style: "font-size:13px", text: sign(L.ruleGain(x)) }))
+        }))
+          : free.length ? h("button", { class: "small-btn", id: "addRule", onclick: function () { picking = true; render() } }, "+ " + t.addRule) : null))
+    out.push(h("div", { class: "actions" },
+      d.id ? h("button", { class: "m-button ghost", id: "deleteTask", onclick: function () {
+        if (!sure) { sure = true; render(); return }
+        momentum.data.delete("tasks", d.id).then(function () {
+          tasks = tasks.filter(function (x) { return x.id !== d.id })
+          delete byId[d.id]
+          view = "list"
+          render()
+        }, fail)
+      } }, sure ? t.sure : t.del) : null,
+      h("button", { class: "m-button", id: "saveTask", onclick: save }, t.save)))
+    return out
+  }
+  /** the app's icon picker - the same icons and emojis as a rule's */
+  function chooseIcon() {
+    var d = draft
+    momentum.pickIcon(d.icon || null).then(function (x) {
+      if (x && draft === d && view === "task") { d.icon = x; render() }
+    }, function (e) {
+      momentum.toast(e && e.status === 400 ? t.iconOld : e && e.status === 0 ? t.offline : (e && e.message) || t.iconOld)
+    })
+  }
+  function save() {
+    var d = draft
+    d.name = d.name.trim()
+    if (!d.name) return momentum.toast(t.nameMissing)
+    if (d.repeat.type === "weekdays" && !d.repeat.days.length) return momentum.toast(t.daysMissing)
+    var old = d.id ? byId[d.id] : null
+    var task = { id: d.id || newId(), name: d.name, repeat: d.repeat, times: d.times || 1, taps: d.taps,
+      created: (old && old.created) || new Date().toISOString() }
+    if (d.icon) task.icon = d.icon
+    // "every n days" counts from the day it was set up (or changed)
+    task.start = old && old.start && JSON.stringify(old.repeat) === JSON.stringify(d.repeat) ? old.start : today
+    if (old && old.done && d.repeat.type === "once") task.done = old.done
+    saveTask(task).then(function () {
+      if (old) tasks = tasks.map(function (x) { return x.id === task.id ? task : x }); else tasks.push(task)
+      byId[task.id] = task
+      view = "list"
+      render()
+    }, fail)
+  }
+
+  function render() {
+    var nodes = view === "task" ? taskView() : mode === "done" ? doneView() : listView()
+    app.innerHTML = ""
+    nodes.forEach(function (n) { if (n) app.appendChild(n) })
+    slideNames()
+    justDone = null
+    pop = null                   // it rises once, not again with the next drawing
+    holdSwipe(view === "task")
+  }
+  /** creating / editing a task: a sideways swipe stays on the page instead of switching the app's tab (report #72) */
+  function holdSwipe(on) {
+    if (on === held) return
+    held = on
+    momentum.lockSwipe(on).catch(function () {})      // apps from before lockSwipe (400): they just keep swiping
+  }
+
+  function refresh() {
+    return load().then(function () { if (view !== "task") render() }, function (e) { fail(e); render() })
+  }
+  momentum.ready.then(function (ctx) {
+    lang = ctx.lang === "en" ? "en" : "de"
+    t = T[lang]
+    document.documentElement.lang = lang
+    mode = ctx.tab === "list" || ctx.tab === "done" ? ctx.tab : "all"
+    return refresh().then(tidy)
+  })
+  // back on the tab: the other tab, the widget or another phone may have changed things; a new day may have begun
+  momentum.on("show", function () { refresh() })
+  setInterval(function () { if (L.isoDay(new Date()) !== today && view !== "task") refresh() }, 60000)
+})()
+</script>
+</body>
+</html>

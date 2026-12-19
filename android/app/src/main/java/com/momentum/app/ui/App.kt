@@ -190,6 +190,13 @@ private fun MainScreen(vm: AppViewModel) {
             vm.openHistory = true
             return@LaunchedEffect
         }
+        if (r == -3) {                     // the to-do widget: its tab - not placed (or not there): where to place / get it
+            if (!showTab(com.momentum.app.data.TabLayout.extKey("todo", "list"), instant = true)) {
+                val has = vm.state?.extensions?.any { it.id == "todo" && it.enabled } == true
+                stack.add(Route.Settings(if (has) "tabs" else "extensions"))
+            }
+            return@LaunchedEffect
+        }
         showTab(if (r > 0) "chats" else "feed", instant = true)
         stack.add(if (r > 0) Route.ChatRoom(r) else Route.Notifications)
     }

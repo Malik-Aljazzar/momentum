@@ -11,4 +11,6 @@
     <string name="widget_friends_delta_description">Ranking with your friends: today</string>
     <string name="widget_history_label">Momentum · History</string>
     <string name="widget_history_description">Your momentum as a graph: week, month or year</string>
+    <string name="widget_todo_label">Momentum · To-do</string>
+    <string name="widget_todo_description">Your to-do list: tick off today\'s tasks right here</string>
 </resources>

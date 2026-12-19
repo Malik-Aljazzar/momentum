@@ -11,4 +11,6 @@
     <string name="widget_friends_delta_description">Rangliste mit deinen Freunden: heute</string>
     <string name="widget_history_label">Momentum · Verlauf</string>
     <string name="widget_history_description">Dein Momentum als Kurve: Woche, Monat oder Jahr</string>
+    <string name="widget_todo_label">Momentum · To-do</string>
+    <string name="widget_todo_description">Deine To-do-Liste: heutige Aufgaben direkt abhaken</string>
 </resources>

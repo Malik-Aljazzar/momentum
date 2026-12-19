@@ -136,6 +136,8 @@ export interface InstalledExtension {
 }
 export interface CatalogExtension extends InstalledExtension {
   description: Texts; author: string; collections: string[]; official: boolean; size: number; installed: boolean
+  /** the address of its cover (the catalog card's picture), null without one */
+  cover?: string | null
 }
 
 export interface StateResponse {

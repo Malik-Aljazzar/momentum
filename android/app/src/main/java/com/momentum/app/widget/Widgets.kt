@@ -58,6 +58,7 @@ import kotlin.math.roundToInt
  *   GroupRankingWidget / FriendsRankingWidget  ranking of a chosen group / of my friends
  *   GroupDeltaWidget / FriendsDeltaWidget      the same, ranked by today since 0:00 (+/-, reports #40, #45)
  *   HistoryWidget   4x2  the own momentum as a graph over a week / month / year (HistoryWidget.kt)
+ *   TodoWidget      4x2  today's tasks of the to-do extension, ticked off right here (TodoWidget.kt)
  * All of them can be resized; they draw for the size they get. They read the state the app caches
  * (works offline) and are refreshed whenever it changes; rankings are fetched in the background.
  */
@@ -89,6 +90,7 @@ object Widgets {
         mgr.getAppWidgetIds(ComponentName(ctx, GroupDeltaWidget::class.java)).forEach { drawGroupRanking(ctx, mgr, it, day = true) }
         mgr.getAppWidgetIds(ComponentName(ctx, FriendsDeltaWidget::class.java)).forEach { drawFriendsRanking(ctx, mgr, it, day = true) }
         updateHistoryWidgets(ctx, mgr, data)
+        updateTodoWidgets(ctx, mgr, data)
     }
 }
 

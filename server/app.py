@@ -1040,8 +1040,9 @@ def create_app(db_url=None, blobs=None, push_enabled=None, e2e_default=None, goo
         """Body (optional): {"at": ISO time of an offline tap, "op_id": unique id for de-duplication}."""
         data = await request.get_json(silent=True) or {}
         op_id = str(data.get("op_id") or "")[:40] or None
-        if op_id and await g.s.scalar(select(Event).where(Event.user_id == g.user.id, Event.op_id == op_id)):
-            return await state_response(delta=0, free_delta=0, milestone=False, capped=False, duplicate=True)
+        seen = op_id and await g.s.scalar(select(Event).where(Event.user_id == g.user.id, Event.op_id == op_id))
+        if seen:          # sent again (a retry): nothing new - its event still answers (the to-do widget keeps it for undo)
+            return await state_response(delta=0, free_delta=0, milestone=False, capped=False, duplicate=True, event_id=seen.id)
         at = None
         if data.get("at"):
             try:

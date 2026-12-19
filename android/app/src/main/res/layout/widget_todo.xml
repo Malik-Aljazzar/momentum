@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The to-do widget (widget/TodoWidget.kt): the head and up to six task rows, each a pixel-art bitmap with its own tap
+     (an open task ticks it off, anything else opens the to-do tab). Rows that don't fit the height are gone. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/todo_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:padding="6dp"
+    android:background="@drawable/widget_history_card">
+    <ImageView android:id="@+id/todo_head" android:layout_width="match_parent" android:layout_height="40dp" android:scaleType="fitXY" android:contentDescription="To-do" />
+    <ImageView android:id="@+id/todo_row_1" android:layout_width="match_parent" android:layout_height="38dp" android:layout_marginTop="2dp" android:scaleType="fitXY" android:contentDescription="1" />
+    <ImageView android:id="@+id/todo_row_2" android:layout_width="match_parent" android:layout_height="38dp" android:layout_marginTop="2dp" android:scaleType="fitXY" android:contentDescription="2" />
+    <ImageView android:id="@+id/todo_row_3" android:layout_width="match_parent" android:layout_height="38dp" android:layout_marginTop="2dp" android:scaleType="fitXY" android:contentDescription="3" />
+    <ImageView android:id="@+id/todo_row_4" android:layout_width="match_parent" android:layout_height="38dp" android:layout_marginTop="2dp" android:scaleType="fitXY" android:contentDescription="4" />
+    <ImageView android:id="@+id/todo_row_5" android:layout_width="match_parent" android:layout_height="38dp" android:layout_marginTop="2dp" android:scaleType="fitXY" android:contentDescription="5" />
+    <ImageView android:id="@+id/todo_row_6" android:layout_width="match_parent" android:layout_height="38dp" android:layout_marginTop="2dp" android:scaleType="fitXY" android:contentDescription="6" />
+</LinearLayout>

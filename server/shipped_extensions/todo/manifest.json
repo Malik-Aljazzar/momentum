@@ -1,16 +1,17 @@
 {
-  "id": "daylist",
-  "version": "1.2.0",
+  "id": "todo",
+  "version": "1.0.0",
   "api": 1,
-  "name": { "de": "Daylist", "en": "Daylist" },
+  "name": { "de": "To-do", "en": "To-do" },
   "description": {
-    "de": "Deine Aufgaben, die immer wiederkommen – jeden Tag, an bestimmten Wochentagen, einmal pro Woche oder Monat. Erledigst du eine, tippt sie die verknüpften Regeln für dich an. Ein zweiter Tab zeigt, was du heute geschafft hast.",
-    "en": "Your tasks that keep coming back – every day, on certain weekdays, once a week or a month. Done one, and it taps the linked rules for you. A second tab shows what you got done today."
+    "de": "Deine To-do-Liste: Aufgaben für einmal oder immer wieder – jeden Tag, an bestimmten Wochentagen, jede Woche oder jeden Monat. Jede mit eigenem Icon; erledigst du eine, tippt sie ihre Regeln für dich an. Auf Android auch als Widget.",
+    "en": "Your to-do list: tasks for once or again and again – every day, on certain weekdays, every week or month. Each with its own icon; get one done and it taps its rules for you. On Android also as a widget."
   },
   "author": "Momentum",
   "icon": "check",
+  "cover": "cover.png",
   "tabs": [
-    { "key": "list", "name": { "de": "Aufgaben", "en": "Tasks" }, "icon": "tab_list" },
+    { "key": "list", "name": { "de": "To-do", "en": "To-do" }, "icon": "tab_list" },
     { "key": "done", "name": { "de": "Erledigt", "en": "Done" }, "icon": "tab_check" }
   ],
   "permissions": ["rules"],

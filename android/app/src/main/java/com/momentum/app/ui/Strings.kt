@@ -689,6 +689,13 @@ interface Strings {
     val widgetHistoryPills: List<String>
     fun widgetHistorySays(value: String, change: String, range: String): String
     val widgetHistoryLogin: String
+    /** the to-do widget (widget/TodoWidget.kt, the extension "todo") */
+    val widgetTodoTitle: String
+    fun widgetTodoProgress(done: Int, total: Int): String
+    val widgetTodoAllDone: String
+    val widgetTodoEmpty: String
+    val widgetTodoGet: String
+    fun widgetTodoMore(n: Int): String
     fun challengeCreditLine(amount: String): String
     val challengeCreditHint: String
     fun rewardMax(max: String): String
@@ -874,6 +881,11 @@ interface Strings {
     val extensionPermRules: String
     /** the icon picker an extension opens (bridge pickIcon): the rules' icons and every emoji */
     val extensionPickIcon: String
+    /** the catalog's cards: the short download button, on / off, the details sheet's list of tabs */
+    val extensionGet: String
+    val extensionOn: String
+    val extensionOff: String
+    val extensionTabsTitle: String
     // content reports (report someone's post / comment / story / message / profile / group to the team)
     val reportAction: String
     fun reportTitleFor(kind: String): String
@@ -1680,6 +1692,12 @@ object De : Strings {
     override val widgetHistoryPills = listOf("W", "M", "J")
     override fun widgetHistorySays(value: String, change: String, range: String) = "Momentum $value, $change in: $range"
     override val widgetHistoryLogin = "Öffne die App und melde dich an"
+    override val widgetTodoTitle = "To-do"
+    override fun widgetTodoProgress(done: Int, total: Int) = "$done von $total"
+    override val widgetTodoAllDone = "Alles erledigt für heute!"
+    override val widgetTodoEmpty = "Heute steht nichts an – neue Aufgaben in der App"
+    override val widgetTodoGet = "Hol dir die To-do-Extension: Einstellungen → Extensions"
+    override fun widgetTodoMore(n: Int) = "+ $n weitere"
     override fun challengeCreditLine(amount: String) = "Challenge-Guthaben: $amount"
     override val challengeCreditHint = "Belohnungen kommen über die Tage: Jeder neue Tag füllt damit auf, was am Vortag unter dem Limit frei geblieben ist."
     override fun rewardMax(max: String) = "höchstens $max"
@@ -1848,6 +1866,10 @@ object De : Strings {
     override val extensionArrangeTabs = "Tabs anordnen"
     override val extensionPermRules = "Darf deine antippbaren Regeln sehen und für dich antippen"
     override val extensionPickIcon = "Icon wählen"
+    override val extensionGet = "Laden"
+    override val extensionOn = "An"
+    override val extensionOff = "Aus"
+    override val extensionTabsTitle = "Ihre Tabs"
     override val reportAction = "Melden"
     override fun reportTitleFor(kind: String) = when (kind) {
         "post" -> "Beitrag melden"
@@ -2668,6 +2690,12 @@ object En : Strings {
     override val widgetHistoryPills = listOf("W", "M", "Y")
     override fun widgetHistorySays(value: String, change: String, range: String) = "Momentum $value, $change in: $range"
     override val widgetHistoryLogin = "Open the app and log in"
+    override val widgetTodoTitle = "To-do"
+    override fun widgetTodoProgress(done: Int, total: Int) = "$done of $total"
+    override val widgetTodoAllDone = "All done for today!"
+    override val widgetTodoEmpty = "Nothing due today – add tasks in the app"
+    override val widgetTodoGet = "Get the To-do extension: Settings → Extensions"
+    override fun widgetTodoMore(n: Int) = "+ $n more"
     override fun challengeCreditLine(amount: String) = "Challenge credit: $amount"
     override val challengeCreditHint = "Rewards arrive over the days: each new day tops up whatever stayed free under the previous day's limit."
     override fun rewardMax(max: String) = "at most $max"
@@ -2836,6 +2864,10 @@ object En : Strings {
     override val extensionArrangeTabs = "Arrange tabs"
     override val extensionPermRules = "May see your tappable rules and tap them for you"
     override val extensionPickIcon = "Choose an icon"
+    override val extensionGet = "Get"
+    override val extensionOn = "On"
+    override val extensionOff = "Off"
+    override val extensionTabsTitle = "Its tabs"
     override val reportAction = "Report"
     override fun reportTitleFor(kind: String) = when (kind) {
         "post" -> "Report post"
