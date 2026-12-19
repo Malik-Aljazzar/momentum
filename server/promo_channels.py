@@ -84,10 +84,31 @@ def _request(method, url, data, headers, timeout):
         with urllib.request.urlopen(req, timeout=timeout) as r:
             return r.status, r.read()
     except urllib.error.HTTPError as e:
-        body = e.read()[:500].decode("utf-8", "replace")
-        raise ChannelError(f"HTTP {e.code}: {body}") from e
+        body = e.read()[:4000].decode("utf-8", "replace")
+        raise ChannelError(f"HTTP {e.code}: {platform_message(body)}") from e
     except (urllib.error.URLError, TimeoutError, OSError) as e:
         raise ChannelError(str(e)) from e
+
+
+def platform_message(body):
+    """A platform's own words from an error answer - Meta: error_user_title / error_user_msg / message with its code and
+    subcode; TikTok: message / code - else the raw text. Report #80: the admin app showed "ChannelError: HTTP" and the
+    reason (Meta's temporary block of 2026-12-11) stayed hidden in a cut-off JSON."""
+    try:
+        err = json.loads(body).get("error")
+    except (ValueError, AttributeError):
+        err = None
+    if isinstance(err, dict):
+        words = []
+        for k in ("error_user_title", "error_user_msg", "message"):
+            v = str(err.get(k) or "").strip()
+            if v and v not in words:
+                words.append(v)
+        codes = ", ".join(f"{k} {err[k]}" for k in ("code", "error_subcode") if err.get(k) not in (None, "", "ok"))
+        text = " - ".join(words)
+        if text or codes:
+            return (f"{text} ({codes})" if text and codes else text or codes)[:500]
+    return body[:500]
 
 
 async def _http(method, url, data=None, headers=None, timeout=HTTP_TIMEOUT):

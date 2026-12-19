@@ -246,10 +246,13 @@ fun clock(iso: String?): String = iso?.takeIf { it.isNotBlank() }?.let {
 } ?: "–"
 
 /** What the worker's error says, in short: its first sentence (the full text is on the post's screen). */
-fun shortError(error: String): String = error.trim().let { e ->
-    val cut = Regex("""[.:](\s|$)""").find(e)?.range?.first
-    if (cut != null && cut in 20..160) e.substring(0, cut) else e
-}
+/** An error for a list row: without the technical prefixes, cut at the first sentence end (report #80: cutting at the
+ *  first ":" left only "instagram: ChannelError: HTTP" and hid the reason). */
+fun shortError(error: String): String =
+    error.trim().replace(Regex("""\b(ChannelError|HTTP \d{3}):\s*"""), "").let { e ->
+        val cut = Regex("""\.(\s|$)""").find(e)?.range?.first
+        if (cut != null && cut in 20..200) e.substring(0, cut + 1) else e
+    }
 
 @Composable
 fun PromoRow(api: Api, p: PromoPost, onClick: () -> Unit) {
@@ -277,7 +280,7 @@ fun PromoRow(api: Api, p: PromoPost, onClick: () -> Unit) {
                 if (p.failed.isNotBlank() && p.working == null)
                     Text(S.t("Fehler: ", "Failed: ") + shortError(p.failed), style = T.small.copy(color = Px.Orange), maxLines = 2)
                 if (p.publish_error.isNotBlank())
-                    Text(S.t("Veröffentlichen fehlgeschlagen: ", "Publishing failed: ") + shortError(p.publish_error),
+                    Text(S.t("Veröffentlichen fehlgeschlagen: ", "Publishing failed: ") + shortError(p.publish_error), // the reason, not just "HTTP"
                         style = T.small.copy(color = Px.Red), maxLines = 2)
                 if (p.revisions_count > 1) Text("${p.revisions_count} " + S.t("Revisionen", "revisions"), style = T.label)
             }

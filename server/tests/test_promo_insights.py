@@ -215,3 +215,13 @@ def test_a_maker_reads_everything_about_our_posts_while_it_works(tmp_path, monke
         assert (await c.post(f"/api/promo-worker/revisions/{rid}/kb", headers=key)).status_code == 404
 
     run(tmp_path, scenario)
+
+
+def test_a_platforms_refusal_reads_as_its_own_words():
+    """Report #80: the admin app showed "ChannelError: HTTP" - the reason stayed in a cut-off JSON."""
+    meta = ('{"error":{"message":"Application request limit reached","type":"OAuthException","code":4,'
+            '"error_subcode":2207051,"error_user_title":"Action blocked","error_user_msg":"Try again later."}}')
+    assert promo_channels.platform_message(meta) == ("Action blocked - Try again later. - Application request limit reached "
+                                                     "(code 4, error_subcode 2207051)")
+    assert promo_channels.platform_message('{"error":{"code":"ok","message":""}}') == '{"error":{"code":"ok","message":""}}'
+    assert promo_channels.platform_message("<html>Bad Gateway</html>") == "<html>Bad Gateway</html>"

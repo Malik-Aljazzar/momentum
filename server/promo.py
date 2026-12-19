@@ -436,7 +436,9 @@ async def publish_now(s, app, post, resumed=False):
         except Exception as e:                        # noqa: BLE001 - one platform failing doesn't stop the other
             log.exception("publishing promo post %s to %s failed", post.id, ch.name)
             ok = False
-            await ctx.save(ch.name, {**ctx.state(ch.name), "error": f"{type(e).__name__}: {e}"[:300]})
+            # a platform's refusal in its own words (report #80); anything else with its type
+            said = str(e) if isinstance(e, ChannelError) else f"{type(e).__name__}: {e}"
+            await ctx.save(ch.name, {**ctx.state(ch.name), "error": said[:500]})
     if ok:
         later = [p for p in post.platforms.split(",") if p and not _entry_done(ctx.state(p))]
         for p in later:                               # a platform without a channel (or for photos): by hand
