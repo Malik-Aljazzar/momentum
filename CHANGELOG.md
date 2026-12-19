@@ -12,11 +12,13 @@ change gets a line, no empty versions.
 - Extensions sind da: Unter Einstellungen → Extensions zeigt jede ihre eigene Karte mit Bild. Laden und An/Aus gehen direkt auf der Karte, ein Tipp darauf zeigt alles Weitere.
 - Neue Extension „To-do“: deine To-do-Liste mit einmaligen und wiederkehrenden Aufgaben (jeden Tag, an Wochentagen, jede Woche, jeden Monat …). Jede Aufgabe hat ihr eigenes Icon und kann Regeln verknüpfen, die beim Erledigen automatisch für dich angetippt werden – neue Aufgaben kommen über „Neu“ oben dazu.
 - Auf Android gibt es die To-do-Liste auch als Widget: Hake deine heutigen Aufgaben direkt auf dem Startbildschirm ab.
+- Android: Widgets aktualisieren sich nicht mehr pausenlos, wenn die Benachrichtigungen aus sind – das spart Akku, und ein Tipp aufs Widget tut wieder, was er soll.
 
 ### EN
 - Extensions are here: Settings → Extensions shows each one as its own card with a picture. Download and on/off right on the card, a tap on it shows the rest.
 - New extension "To-do": your to-do list with one-off and recurring tasks (every day, on weekdays, every week, every month …). Every task has its own icon and can link rules that are tapped for you automatically once it's done – new tasks come in with "New" at the top.
 - On Android the to-do list is a widget too: tick off today's tasks right on your home screen.
+- Android: widgets no longer refresh non-stop while notifications are off – that saves battery, and a tap on a widget does what it should again.
 
 ## 2026-12-11
 

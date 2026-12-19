@@ -15,6 +15,8 @@ class MomentumApplication : Application() {
         Fonts.init(this)
         // calls: pushes can ring before any screen is open (data/Calls.kt)
         com.momentum.app.data.Calls.init(this)
+        // widgets: one dormant job, or WorkManager and the widgets' updates trigger each other endlessly (KeepWork)
+        com.momentum.app.widget.KeepWork.ensure(this)
         // Android 8/9 can't chain fonts: there the downloadable emoji font fills in emojis the phone doesn't know
         // (its automatic start is off in the manifest - it would draw its own emojis over the pixel ones)
         if (Build.VERSION.SDK_INT < 29) DefaultEmojiCompatConfig.create(this)?.let { EmojiCompat.init(it) }
