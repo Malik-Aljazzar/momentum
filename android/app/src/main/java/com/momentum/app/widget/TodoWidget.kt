@@ -475,19 +475,19 @@ internal fun drawTodo(ctx: Context, mgr: AppWidgetManager, id: Int, data: Widget
     val doneIds = snap?.let { TodoLogic.doneToday(it.days, today) }.orEmpty()
     val byId = snap?.tasks.orEmpty().associateBy { it.id }
     val total = open.size + doneIds.size
-    val rowsFit = ((hDp - 12 - 40) / 40).coerceIn(1, ROWS.size)
+    val rowsFit = ((hDp - 12 - 36) / 36).coerceIn(1, ROWS.size)            // widget_todo.xml: head 36 dp, rows 34 + 2
     val w = wDp - 12
 
     // the head: TO-DO, how many are done, a bar of them
     run {
-        val (bmp, d) = bitmapFor(ctx, w, 40)
+        val (bmp, d) = bitmapFor(ctx, w, 36)
         val c = Canvas(bmp)
         val head = paint(f.block, crisp(11 * d), YELLOW)
-        c.drawText(S.widgetTodoTitle.uppercase(), (8 * d).roundToInt().toFloat(), (20 * d).roundToInt().toFloat(), head)
+        c.drawText(S.widgetTodoTitle.uppercase(), (8 * d).roundToInt().toFloat(), (18 * d).roundToInt().toFloat(), head)
         if (total > 0) {
             val p = paint(f.body, 13 * d, MUTED)
             val t = S.widgetTodoProgress(doneIds.size, total)
-            c.drawText(t, c.width - 8 * d - p.measureText(t), 19 * d, p)
+            c.drawText(t, c.width - 8 * d - p.measureText(t), 17 * d, p)
             val segs = total.coerceAtMost(12)
             val gap = 2 * d
             val sw = (c.width - 16 * d - gap * (segs - 1)) / segs
@@ -496,7 +496,7 @@ internal fun drawTodo(ctx: Context, mgr: AppWidgetManager, id: Int, data: Widget
             for (i in 0 until segs) {
                 bar.color = if (i + 1 <= filled + .001f) LIME else 0x29FFFFFF
                 val x = 8 * d + i * (sw + gap)
-                c.drawRect(x, 28 * d, x + sw, 33 * d, bar)
+                c.drawRect(x, 25 * d, x + sw, 30 * d, bar)
             }
         }
         views.setImageViewBitmap(R.id.todo_head, bmp)
@@ -530,11 +530,11 @@ internal fun drawTodo(ctx: Context, mgr: AppWidgetManager, id: Int, data: Widget
         val r = shown.getOrNull(i)
         if (i >= rowsFit || r == null) { views.setViewVisibility(slot, View.GONE); return@forEachIndexed }
         views.setViewVisibility(slot, View.VISIBLE)
-        val (bmp, d) = bitmapFor(ctx, w, 38)
+        val (bmp, d) = bitmapFor(ctx, w, 34)
         val c = Canvas(bmp)
         if (r.message != null) {
             val p = paint(f.body, 13 * d, r.messageColor)
-            c.drawText(ellipsize(r.message, p, c.width - 16 * d), 8 * d, 24 * d, p)
+            c.drawText(ellipsize(r.message, p, c.width - 16 * d), 8 * d, 22 * d, p)
             views.setOnClickPendingIntent(slot, openTodo(ctx))
         } else {
             val t = r.task!!
@@ -558,17 +558,17 @@ internal fun drawTodo(ctx: Context, mgr: AppWidgetManager, id: Int, data: Widget
                 val g = (if (r.gain > 0) "+" else "−") + com.momentum.app.fmt(kotlin.math.abs(r.gain).toDouble())
                 val p = paint(f.block, crisp(11 * d), if (r.gain > 0) LIME else ORANGE).apply { alpha = fade }
                 right -= p.measureText(g)
-                c.drawText(g, right, 24 * d, p)
+                c.drawText(g, right, 22 * d, p)
                 right -= 8 * d
             }
             if (r.note != null) {
                 val p = paint(f.label, crisp(9 * d), MUTED)
                 right -= p.measureText(r.note)
-                c.drawText(r.note, right, 23 * d, p)
+                c.drawText(r.note, right, 21 * d, p)
                 right -= 8 * d
             }
             val np = paint(f.body, 14 * d, TEXT).apply { alpha = fade; isStrikeThruText = r.state == 2 }
-            c.drawText(ellipsize(r.name, np, right - 64 * d), 64 * d, 24 * d, np)
+            c.drawText(ellipsize(r.name, np, right - 64 * d), 64 * d, 22 * d, np)
             if (r.state == 0) {
                 val tick = Intent(ctx, TodoWidget::class.java).setAction(TodoWidget.ACTION_TICK).putExtra(TodoWidget.EXTRA_TASK, t.id)
                 views.setOnClickPendingIntent(slot, PendingIntent.getBroadcast(ctx, 48_000 + (t.id.hashCode() and 0xFFFF),
