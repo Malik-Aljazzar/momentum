@@ -66,17 +66,16 @@ async def tick(app, now):
         await promo.tick(s, app, now=now)
 
 
-def test_three_posts_a_day_are_planned_two_days_ahead(tmp_path, monkeypatch):
-    """Owner's call 2026-12-15: 3 posts a day (12:00, 17:00, 20:30 Berlin), videos (2026-12-16); posts are made
-    shortly before they go out; a day that already has a post keeps it and gets the others around it."""
+def test_one_post_a_day_is_planned_two_days_ahead(tmp_path, monkeypatch):
+    """Owner's call 2026-12-26: one video a day at 18:00 Berlin (was 3 a day since 2026-12-15); posts are made shortly
+    before they go out; a day that already has a post (another time, moved by hand) gets no second one."""
     monkeypatch.setenv("PROMO_WORKER_TOKEN", TOKEN)
 
     async def scenario(app, c):
         boss = await admin(app, c)
         cfg = (await boss.req("get", "/api/admin/promo/settings"))["settings"]
         assert cfg["on"] is False and cfg["lang"] == "en" and "batch" not in cfg and "limit" not in cfg
-        assert len(cfg["slots"]) == 21 and {x["kind"] for x in cfg["slots"]} == {"video"}
-        assert [x["time"] for x in cfg["slots"][:3]] == ["12:00", "17:00", "20:30"]
+        assert cfg["slots"] == [dict(day=d, time="18:00", kind="video") for d in range(7)]
         await boss.req("put", "/api/admin/promo/settings", json={"lang": "fr"}, status=400)
         await boss.req("put", "/api/admin/promo/settings", json={"slots": [{"day": 7, "time": "18:00", "kind": "video"}]}, status=400)
         await boss.req("put", "/api/admin/promo/settings", json={"slots": [{"day": 1, "time": "18:00", "kind": "reel"}]}, status=400)
@@ -84,24 +83,24 @@ def test_three_posts_a_day_are_planned_two_days_ahead(tmp_path, monkeypatch):
         monday_morning = datetime(2030, 1, 7, 8, 0, tzinfo=SERVER_TZ).astimezone(timezone.utc).replace(tzinfo=None)
         await tick(app, monday_morning)                                  # off: nothing
         assert (await boss.req("get", "/api/admin/promo?group=making"))["counts"]["making"] == 0
-        # an old once-a-day post on Tuesday 18:00 stays; Tuesday gets 12:00 and 20:30 around it
+        # a post moved by hand to Tuesday 12:00 stays; Tuesday gets no second one at 18:00
         async with app.db.session() as s:
-            tue = datetime(2030, 1, 8, 18, 0, tzinfo=SERVER_TZ).astimezone(timezone.utc).replace(tzinfo=None)
+            tue = datetime(2030, 1, 8, 12, 0, tzinfo=SERVER_TZ).astimezone(timezone.utc).replace(tzinfo=None)
             s.add(promo.PromoPost(kind="video", slot_at=tue, week=promo.week_of(tue), status="approved", revision=1))
             await s.commit()
         assert (await boss.req("put", "/api/admin/promo/settings", json={"on": True}))["settings"]["on"] is True
         await tick(app, monday_morning)
         res = await boss.req("get", "/api/admin/promo?group=making")
         berlin = sorted(promo._local(datetime.fromisoformat(p["slot_at"][:-1])).strftime("%a %H:%M") for p in res["posts"])
-        assert berlin == sorted(["Mon 12:00", "Mon 17:00", "Mon 20:30", "Tue 12:00", "Tue 20:30"])   # 48 h ahead
+        assert berlin == ["Mon 18:00"]                                   # 48 h ahead: Tuesday has its post
         assert {p["kind"] for p in res["posts"]} == {"video"}
         assert all(p["working"]["status"] == "queued" and p["current"] is None for p in res["posts"])
         await tick(app, monday_morning + timedelta(minutes=30))           # nothing twice
-        assert (await boss.req("get", "/api/admin/promo?group=making"))["counts"]["making"] == 5
+        assert (await boss.req("get", "/api/admin/promo?group=making"))["counts"]["making"] == 1
         # by hand: more days ahead, also while it's off
         await boss.req("put", "/api/admin/promo/settings", json={"on": False})
-        assert (await boss.req("post", "/api/admin/promo/batch", json={"days": 1}))["made"] == 3   # the next 24 h (real time)
-        assert (await boss.req("post", "/api/admin/promo/batch", json={"days": 1}))["made"] == 0   # once
+        assert (await boss.req("post", "/api/admin/promo/batch", json={"days": 2}))["made"] == 2   # the next 48 h (real time)
+        assert (await boss.req("post", "/api/admin/promo/batch", json={"days": 2}))["made"] == 0   # once
         assert (await boss.req("get", "/api/admin/promo?group=nope", status=400))
         assert (await c.get("/api/admin/promo")).status_code == 401
 
@@ -976,7 +975,8 @@ def test_the_calendar_shows_every_post_and_the_slots_still_to_come(tmp_path, mon
         assert res["slots"] == []                                        # automation off: nothing comes by itself
         assert [(berlin(p["slot_at"]), p["status"]) for p in res["posts"]] == [("Tue 18:00", "approved"),
                                                                               ("Thu 17:00", "skipped")]
-        await boss.req("put", "/api/admin/promo/settings", json={"on": True})
+        three = [dict(day=d, time=t, kind="video") for d in range(7) for t in ("12:00", "17:00", "20:30")]
+        await boss.req("put", "/api/admin/promo/settings", json={"on": True, "slots": three})
         await tick(app, utc(2030, 1, 7, 8))                              # Monday morning: 48 h ahead
         res = await boss.req("get", f"/api/admin/promo/calendar?{week}")
         made = [berlin(p["slot_at"]) for p in res["posts"]]
@@ -1010,6 +1010,24 @@ def test_free_slots_keep_berlin_time_across_the_clock_change():
     assert local == ["Fri 20:30", "Sat 12:00", "Sat 20:30", "Sun 12:00", "Sun 20:30", "Mon 12:00", "Mon 20:30",
                      "Tue 12:00"]
     assert got[0][0] == datetime(2030, 3, 29, 19, 30) and got[-1][0] == datetime(2030, 4, 2, 10, 0)
+
+
+def test_a_day_gets_no_more_posts_than_it_has_slots():
+    """One video a day (2026-12-26): a day with a post at another time (posted at noon, moved by hand) gets no second;
+    a day with two slots and one post far from both still gets one more."""
+    def utc(*a):
+        return datetime(*a, tzinfo=SERVER_TZ).astimezone(timezone.utc).replace(tzinfo=None)
+
+    def local(got):
+        return [promo._local(at).strftime("%a %H:%M") for at, _ in got]
+
+    daily = [(d, "18:00", "video") for d in range(7)]
+    start = utc(2030, 1, 7, 8)                                           # Monday 08:00
+    assert local(promo.free_slots(daily, [utc(2030, 1, 7, 12)], start, start + timedelta(days=3))) == \
+        ["Tue 18:00", "Wed 18:00"]
+    two = [(0, "12:00", "video"), (0, "18:00", "video")]
+    assert local(promo.free_slots(two, [utc(2030, 1, 7, 15)], start, start + timedelta(days=1))) == ["Mon 12:00"]
+    assert local(promo.free_slots(two, [utc(2030, 1, 7, 15), utc(2030, 1, 7, 9)], start, start + timedelta(days=1))) == []
 
 
 def test_the_nearest_slot_is_made_first(tmp_path, monkeypatch):

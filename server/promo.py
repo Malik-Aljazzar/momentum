@@ -1,9 +1,9 @@
 """Posts on the app's own social-media accounts (Instagram, TikTok), planned, made, approved and published here.
 
-- Plan: the slots of the next PLAN_AHEAD become posts as their time comes near - by default 3 videos a day
-  (`DEFAULT_SLOTS`, owner's call 2026-12-16: no carousels; "any" = the maker picks; changed in the admin app, tab
-  "Promo"); a slot within SLOT_GAP of a post that already exists that day is left out. Each post gets a first
-  revision in the queue. Owner's wish 2026-12-15:
+- Plan: the slots of the next PLAN_AHEAD become posts as their time comes near - by default one video a day at 18:00
+  (`DEFAULT_SLOTS`, owner's call 2026-12-26, was 3; 2026-12-16: no carousels; "any" = the maker picks; changed in the
+  admin app, tab "Promo"); a slot within SLOT_GAP of a post that already exists that day is left out, and no day gets
+  more posts than it has slots. Each post gets a first revision in the queue. Owner's wish 2026-12-15:
   a factory for viral posts - posts are made a day or two before they go out, by makers who know every earlier post.
 - Make: the promo worker (Claude Code + the render tools in their own container on the server, not part of this repo)
   polls `/api/promo-worker/next` with the shared `PROMO_WORKER_TOKEN`, gets one queued revision, finds its own idea
@@ -48,6 +48,7 @@ import logging
 import os
 import re
 import secrets
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 
 from quart import Response, g, jsonify, request
@@ -83,8 +84,8 @@ KEEP_DAYS = 90
 TICK_SECONDS = 30
 PREFIX = "promo/"
 
-# (weekday 0 = Monday, "HH:MM" Berlin, kind) - 3 a day, the maker picks the format (owner's call 2026-12-15)
-DEFAULT_SLOTS = [(d, t, "video") for d in range(7) for t in ("12:00", "17:00", "20:30")]   # only videos (2026-12-16)
+# (weekday 0 = Monday, "HH:MM" Berlin, kind) - one a day (owner's call 2026-12-26, was 3), only videos (2026-12-16)
+DEFAULT_SLOTS = [(d, "18:00", "video") for d in range(7)]
 PLAN_AHEAD = timedelta(hours=48)    # slots become posts this long before they go out
 SLOT_GAP = timedelta(minutes=90)    # a slot this close to a post of the same day that already exists is left out
 CALENDAR_DAYS = 62                  # the longest range the calendar answers (the admin app asks for a month's 6 weeks)
@@ -224,13 +225,17 @@ async def make_week(s, monday, now=None):
 
 def free_slots(slots, existing, start, end):
     """[(slot_at UTC, kind)] of the weekly `slots` in (start, end] that get a post: none within SLOT_GAP of an
-    `existing` post's slot (or of an earlier free one) on the same Berlin day."""
+    `existing` post's slot (or of an earlier free one) on the same Berlin day, and none on a day that already has as
+    many posts as slots (one a day: a day with a post at another time - posted, moved by hand - gets no second)."""
     taken, out = list(existing), []
+    per_day = Counter(d for d, _, _ in slots)
     monday = _monday(_local(start))
     while _utc(monday) <= end:
         for at, kind in week_slots(monday, slots):
-            if start < at <= end and not any(abs(at - x) <= SLOT_GAP and _local(at).date() == _local(x).date()
-                                             for x in taken):
+            day = _local(at).date()
+            same_day = [x for x in taken if _local(x).date() == day]
+            if start < at <= end and len(same_day) < per_day[day.weekday()] \
+                    and not any(abs(at - x) <= SLOT_GAP for x in same_day):
                 taken.append(at)
                 out.append((at, kind))
         monday = _monday(monday + timedelta(days=7, hours=12))       # DST: a week isn't always 168 h
@@ -245,8 +250,8 @@ async def slots_near(s, start, end):
 
 async def plan_ahead(s, now=None, ahead=PLAN_AHEAD, force=False):
     """The slots of the next `ahead` that have no post yet become posts (a first revision each in the queue). A slot
-    within SLOT_GAP of a post already planned that Berlin day is left out (the old once-a-day posts keep their time).
-    Off while the automation is off (unless forced from the admin app)."""
+    within SLOT_GAP of a post already planned that Berlin day is left out (the old once-a-day posts keep their time),
+    so is one on a day that has as many posts as slots already. Off while the automation is off (unless forced from the admin app)."""
     now = now or utcnow()
     cfg = await settings(s)
     if not cfg["on"] and not force:

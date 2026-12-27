@@ -175,7 +175,7 @@ def latest(per_platform):
 # ---------------------------------------------------------------- the makers' knowledge (one SQLite file)
 
 ABOUT = [
-    ("posts", "", "every promo post: one per slot (3 a day), made by a maker, approved by the admin, published"),
+    ("posts", "", "every promo post: one per slot (one a day at 18:00 Berlin since 2026-12-26, 3 a day before), made by a maker, approved by the admin, published"),
     ("posts", "status", "making | review (waits for the admin) | approved | publishing | posted | manual | failed | skipped | deleted"),
     ("posts", "kind", "video | carousel | any (not made yet: the maker picks)"),
     ("posts", "slot_at / slot_berlin", "when it goes out (UTC / Berlin local time)"),

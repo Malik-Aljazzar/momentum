@@ -74,7 +74,7 @@ import java.util.Locale
 
 /*
  * Promo: the posts for the app's own Instagram / TikTok (server/promo.py). The promo worker (Claude on the server)
- * makes them a day or two before their slot (3 a day); here they are watched (video with sound, slides swiped), approved for their slot or "now",
+ * makes them a day or two before their slot (one a day); here they are watched (video with sound, slides swiped), approved for their slot or "now",
  * revised with feedback (every revision stays viewable), skipped or - while no channel is connected - shared by hand.
  */
 

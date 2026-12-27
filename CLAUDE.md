@@ -573,7 +573,7 @@ keep the bell + chat info up there.
 
 ## Promo posts (`server/promo.py`, admin app `admin/Promo.kt`)
 
-Posts for the app's own Instagram / TikTok: 3 a day, planned 2 days ahead (the factory, below), each queues a revision; the promo worker (Claude Code + Remotion in its own container
+Posts for the app's own Instagram / TikTok: 1 a day, planned 2 days ahead (the factory, below), each queues a revision; the promo worker (Claude Code + Remotion in its own container
 `/opt/momentum-promo` on the server, joined to `momentum_default`; its code, prompts and assets are NOT in this repo -
 owner's call 2026-12-06) polls `/api/promo-worker/*` with `PROMO_WORKER_TOKEN` (refused through nginx: X-Real-IP).
 The worker makes up to `max` posts at once (it sends `max` / `take` with every poll; since 2026-12-15 Opus makes and the 3
@@ -608,10 +608,10 @@ TikTok's account is connected on the page `/tiktok` (`server/tiktok_connect.py`,
 verbinden" = Login Kit, redirect URI `<origin>/tiktok` must be registered in TikTok's portal; stores `promo_tt_*`, `TikTok.enabled` =
 key + secret only, a refresh token from .env is just a seed). A platform without a channel = "manual" (shared from the admin app by hand). Files under `promo/` (admin API only,
 category "promo").
-The factory (2026-12-15, owner: "a factory for viral posts, damn high quality - a mechanical AI monster"): 3 posts a day
-(`DEFAULT_SLOTS` 12:00 / 17:00 / 20:30 Berlin, kind "video" - owner's call 2026-12-16: no carousels), planned
+The factory (2026-12-15, owner: "a factory for viral posts, damn high quality - a mechanical AI monster"): 1 post a day
+(`DEFAULT_SLOTS` 18:00 Berlin, owner's call 2026-12-26, was 3; the stored `promo_slots` config wins; kind "video" - 2026-12-16: no carousels), planned
 `PLAN_AHEAD` (48 h) before they go out (`promo.plan_ahead`, no weekly batch; a slot within `SLOT_GAP` of a post already that
-day is skipped - `free_slots`, also used by the admin app's calendar `admin/PromoCalendar.kt` = `/api/admin/promo/calendar`,
+day is skipped, so is a day with as many posts as slots - `free_slots`, also used by the admin app's calendar `admin/PromoCalendar.kt` = `/api/admin/promo/calendar`,
 which shows the slots still to come as outlined squares). The worker gets the nearest slot first (feedback only breaks
 ties, since 2026-12-16). No ideas list, no playbook, no analyst (Fable, proposals, `PromoRule` / `PromoAnalysis` tables are unused),
 no usage limit of our own (only Claude's hard limit pauses). The maker (Opus, worker 8) reads everything itself with its
